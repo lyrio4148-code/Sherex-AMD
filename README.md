@@ -40,6 +40,16 @@ escuras, distorção de calor), que dependem do tradutor dela. Geração de quad
 Conhecido: o motor da VODKA ocupa quase toda a memória da placa (7,2 GB numa de 8) e joga o resto para a RAM; com OBS e outros
 programas abertos, `--card-budget=6144` na linha do `vodka.exe run` (ainda em teste) faz ele mirar em ~5,8 GB.
 
+## Baixar e jogar (release)
+
+Na página **Releases** deste repositório, baixe o `Sherex-AMD-<versão>-win64.zip` e o `SHA256SUMS.txt`, e confira:
+`Get-FileHash -Algorithm SHA256 .\Sherex-AMD-<versão>-win64.zip`. O zip já traz o `vodka.exe` compilado deste repositório, os shaders
+da tabela AMD, o Agility SDK 1.621.0 (Microsoft) e o FidelityFX SDK 2.4.0 (AMD). Extraia numa pasta fora da do jogo e dê dois
+cliques em **`JOGAR-Sherex-AMD.cmd`**: o launcher (`Sherex-AMD.ps1`, dá para ler no Bloco de Notas) **acha o jogo sozinho** (a pasta
+que tem o `MicrosoftGame.Config` do GTA VI, TitleId 7952987A; procura no seu usuário e nos discos), ou abre uma janela para você
+escolher o executável; guarda a escolha, confere os arquivos do motor, avisa navegador/Discord abertos e abre o jogo com o log.
+`JOGAR-Sherex-AMD.cmd -Escolher` escolhe o jogo de novo; `-SoProcurar` só confere, sem abrir.
+
 ## Compilar
 
 Precisa de: Rust (o `rust-toolchain.toml` pede o 1.98.1), Visual Studio Build Tools com C++ e o Windows SDK (o `dxc.exe` dele compila
@@ -62,10 +72,12 @@ Ao lado do `vodka.exe` (`target\release\`):
 - `fsr\amd_fidelityfx_loader_dx12.dll`, `fsr\amd_fidelityfx_upscaler_dx12.dll`, `fsr\amd_fidelityfx_framegeneration_dx12.dll`:
   **AMD FidelityFX SDK 2.4.0** (pasta `signedbin`).
 
-## Jogar
+## Jogar (compilado do repositório)
+
+O mesmo launcher funciona aqui (acha `target\release\vodka.exe` e `target\shader-replace-amd-wide`):
 
 ```
-jogar-sherex-amd.cmd "C:\caminho\do\jogo\Game.exe"
+JOGAR-Sherex-AMD.cmd
 ```
 
 Save, cache e log ficam em `%LOCALAPPDATA%\sherex-amd` (o motor não grava dado do jogo dentro da pasta do código). **F10** é o menu
@@ -80,7 +92,8 @@ shader translator (VODKA's own translator emits compute shaders that crash `amdx
 AMD's 2,097,152-descriptor view heap (VODKA loads builds made for 1,000,000, which read the wrong descriptors and hung the GPU on
 entering the world), and the larp AMD channel's AMD safeguards in the engine. Tested on an RX 6600 8 GB. No game files are included.
 Build with `cargo build --release --locked -p larp` (Rust 1.98.1, MSVC, Windows SDK `dxc`); put the Agility SDK 1.621.0 and FidelityFX
-SDK 2.4.0 runtimes beside `vodka.exe`; run `jogar-sherex-amd.cmd "<path to Game.exe>"`.
+SDK 2.4.0 runtimes beside `vodka.exe`; run `JOGAR-Sherex-AMD.cmd`. Or download the release zip (Releases page), which has all of
+that: its launcher finds the game by itself (the folder with GTA VI's `MicrosoftGame.Config`) or asks for the executable.
 
 ## Licença e créditos
 
