@@ -72,6 +72,10 @@ pub struct LaunchOptions {
     pub defer_lists: bool,
     /// Sherex AMD: frames that trace held back on entering the world (`LARP_RT_HOLD_FRAMES`).
     pub rt_hold_frames: Option<u64>,
+    /// Sherex AMD: install a newer Sherex AMD release from GitHub by itself (on start, and every
+    /// few hours while the launcher is open; after the game closes when it is running). Off: the
+    /// launcher only says that one is there.
+    pub auto_update: bool,
 }
 
 impl Default for LaunchOptions {
@@ -105,6 +109,7 @@ impl Default for LaunchOptions {
             async_compute: false,
             defer_lists: true,
             rt_hold_frames: Some(300),
+            auto_update: true,
         }
     }
 }

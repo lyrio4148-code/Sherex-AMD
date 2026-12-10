@@ -119,7 +119,7 @@ const TITLE_CASE: Values = {
 
 const MAX_LOG_LINES = 8000
 /** Sherex AMD: the VODKA release this Sherex build's engine is based on. */
-const VODKA_BASE = '0.5.0'
+const VODKA_BASE = '0.5.1'
 const app = document.querySelector<HTMLDivElement>('#app')!
 
 /* Application State */
@@ -2934,9 +2934,177 @@ async function pickPath(key: keyof Paths | 'mfgUnlocker'): Promise<void> {
   if (typeof chosen === 'string') await changePath(key, chosen)
 }
 
+/* ============================================================================
+ * Sherex AMD: the "Preparing shaders" window. Play prepares the game's shaders first while
+ * they were not prepared to the end for this install, game and driver (`shaders_prepared`),
+ * then starts the game; "Cancel and play" starts it at once (the game makes what is missing).
+ * ============================================================================ */
+
+interface PrepState {
+  open: boolean
+  thenPlay: boolean
+  cancelAsked: boolean
+  samples: { t: number; d: number }[]
+  error?: string
+}
+
+let prep: PrepState = { open: false, thenPlay: false, cancelAsked: false, samples: [] }
+
+function prepEl(): HTMLDivElement {
+  let el = document.getElementById('prep-window') as HTMLDivElement | null
+  if (!el) {
+    el = document.createElement('div')
+    el.id = 'prep-window'
+    el.className = 'prep-backdrop'
+    el.hidden = true
+    el.setAttribute('role', 'dialog')
+    el.setAttribute('aria-modal', 'true')
+    el.setAttribute('aria-labelledby', 'prep-title')
+    el.addEventListener('click', event => {
+      const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-prep]')
+      if (button) void prepAction(button.dataset.prep ?? '')
+    })
+    document.body.appendChild(el)
+  }
+  return el
+}
+
+function openPrep(thenPlay: boolean): void {
+  prep = { open: true, thenPlay, cancelAsked: false, samples: [] }
+  renderPrep()
+}
+
+function closePrep(): void {
+  prep.open = false
+  const el = prepEl()
+  el.hidden = true
+  el.innerHTML = ''
+}
+
+/** "under a minute" / "about 4 min left" from the last 30 s of progress. */
+function prepTimeLeft(done: number, total: number): string {
+  const now = performance.now()
+  const s = prep.samples
+  if (!s.length || s[s.length - 1].d !== done) s.push({ t: now, d: done })
+  while (s.length > 2 && now - s[0].t > 30_000) s.shift()
+  const first = s[0]
+  const last = s[s.length - 1]
+  const seconds = (last.t - first.t) / 1000
+  if (seconds < 3 || last.d <= first.d) return 'calculando o tempo…'
+  const left = (total - done) / ((last.d - first.d) / seconds)
+  if (left < 60) return 'menos de um minuto'
+  const minutes = Math.ceil(left / 60)
+  if (minutes < 60) return `cerca de ${minutes} min`
+  return `cerca de ${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+
+function renderPrep(): void {
+  const el = prepEl()
+  if (!prep.open) return
+  el.hidden = false
+  if (prep.error) {
+    el.innerHTML = `
+      <div class="prep-card">
+        <h1 class="prep-title" id="prep-title">A preparação parou</h1>
+        <p class="prep-sub">${esc(prep.error)}</p>
+        <p class="prep-hint">O que já ficou pronto está guardado: a próxima preparação continua de onde parou.${
+          prep.thenPlay ? ' Dá para jogar assim mesmo: o jogo faz o que faltar, com algumas travadas.' : ''
+        }</p>
+        <div class="prep-actions">
+          <button type="button" class="btn ghost" data-prep="close">Fechar</button>
+          ${prep.thenPlay ? '<button type="button" class="btn primary" data-prep="play">Jogar assim mesmo</button>' : ''}
+        </div>
+      </div>`
+    return
+  }
+  const done = process?.kind === 'shaders' ? process.done ?? null : null
+  const total = process?.kind === 'shaders' ? process.total ?? null : null
+  const counting = total !== null && total > 0
+  const pct = counting && done !== null ? Math.min(100, (done / total) * 100) : 0
+  const fmt = (n: number) => n.toLocaleString('pt-BR')
+  const stage = counting ? 'Traduzindo os shaders do jogo' : 'Procurando os shaders do jogo'
+  const counts = counting && done !== null ? `${fmt(done)} de ${fmt(total)} · ${prepTimeLeft(done, total)}` : 'lendo os arquivos do jogo…'
+  const cancelLabel = prep.cancelAsked ? (prep.thenPlay ? 'Abrindo o jogo…' : 'Cancelando…') : prep.thenPlay ? 'Cancelar e jogar' : 'Cancelar'
+  el.innerHTML = `
+    <div class="prep-card">
+      <h1 class="prep-title" id="prep-title">Preparando shaders</h1>
+      <p class="prep-sub">Com o jogo fechado, em todos os núcleos.${prep.thenPlay ? ' O jogo abre quando terminar.' : ''}</p>
+      <div class="prep-stage">${stage}</div>
+      <div class="prep-bar${counting ? '' : ' is-waiting'}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}">
+        <span style="width:${counting ? pct.toFixed(2) : 100}%"></span>
+      </div>
+      <div class="prep-counts">${esc(counts)}</div>
+      <p class="prep-hint">${
+        prep.thenPlay
+          ? 'Cancelar abre o jogo agora: ele faz o que faltar sozinho, com algumas travadas.<br>O próximo Play continua de onde parou.'
+          : 'Cancelar para agora; o que já ficou pronto está guardado e a próxima preparação continua daqui.'
+      }</p>
+      <div class="prep-actions">
+        <button type="button" class="btn" data-prep="cancel"${prep.cancelAsked ? ' disabled' : ''}>${cancelLabel}</button>
+      </div>
+    </div>`
+}
+
+async function prepAction(action: string): Promise<void> {
+  if (action === 'cancel' && !prep.cancelAsked) {
+    prep.cancelAsked = true
+    renderPrep()
+    try {
+      await invoke<void>('stop_process')
+    } catch (error) {
+      prep.cancelAsked = false
+      setNotice(error, true)
+      renderPrep()
+    }
+  } else if (action === 'close') {
+    closePrep()
+  } else if (action === 'play') {
+    closePrep()
+    await launchProcess('play')
+  }
+}
+
+/** The window's part of a `process-status` event. */
+function prepStatus(status: ProcessStatus, wasActive: boolean): void {
+  if (!prep.open || status.kind !== 'shaders') return
+  if (status.active) {
+    renderPrep()
+    return
+  }
+  if (!wasActive) return
+  const thenPlay = prep.thenPlay
+  if (prep.cancelAsked || !status.failed) {
+    closePrep()
+    if (thenPlay) void launchProcess('play')
+  } else {
+    prep.error = status.message || 'A preparação dos shaders falhou.'
+    renderPrep()
+  }
+}
+
+/** Play: prepare the shaders first where they are not prepared for this install. */
+async function playWithShaders(): Promise<void> {
+  if (isBusyProcess() || runtimeBusy || !ready) return
+  let prepared = true
+  try {
+    await flushSettingWrites()
+    await Promise.all([configQueue, settingsQueue])
+    prepared = await invoke<boolean>('shaders_prepared', { config })
+  } catch {
+    prepared = true
+  }
+  if (prepared) {
+    await launchProcess('play')
+    return
+  }
+  openPrep(true)
+  await launchProcess('shaders')
+}
+
 async function launchProcess(kind: ProcessKind): Promise<void> {
   if (isBusyProcess() || runtimeBusy) return
   if (kind === 'play' && !ready) return
+  if (kind === 'shaders' && !prep.open) openPrep(false)
   starting = true
   resetLiveMetrics(kind)
   updateChrome()
@@ -2948,6 +3116,8 @@ async function launchProcess(kind: ProcessKind): Promise<void> {
     await invoke<void>('start_process', { config, kind, changes: {} })
   } catch (error) {
     telemetry.startedAt = null
+    // Sherex AMD: the preparation did not start; its window shows nothing to wait for.
+    if (kind === 'shaders') closePrep()
     setNotice(error, true)
   } finally {
     starting = false
@@ -3479,7 +3649,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'hero-play':
     case 'topbar-launch':
       if (process?.active) await stopProcess()
-      else await launchProcess('play')
+      else await playWithShaders()
       break
     case 'stop-process':
       await stopProcess()
@@ -3658,6 +3828,10 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'check-update':
       await checkForUpdates(true)
       break
+    case 'update-now':
+      if (updateInfo?.updateAvailable) await installUpdate()
+      else await checkForUpdates(true)
+      break
     case 'install-update':
       await installUpdate()
       break
@@ -3672,23 +3846,46 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
  * Auto-Updater (GitHub Releases, git.gtahub.st mirror)
  * ============================================================================ */
 
+/** Sherex AMD: an update found while the game (or a preparation) ran, installed once it ends. */
+let autoUpdatePending = false
+
+/** Sherex AMD: with automatic updates on, installs a found update now or once nothing runs. */
+function maybeAutoUpdate(): void {
+  if (!config?.launch.autoUpdate || !updateInfo?.updateAvailable || updateInstalling) return
+  if (isBusyProcess() || runtimeBusy || prep.open) {
+    autoUpdatePending = true
+    return
+  }
+  autoUpdatePending = false
+  setNotice(`Atualizando automaticamente para o Sherex AMD v${updateInfo.latestVersion}…`)
+  void installUpdate()
+}
+
 function drawUpdateUi(): void {
   const version = boot?.appVersion || '0.2.0'
   const railBtn = el<HTMLButtonElement>('rail-update-btn')
   if (railBtn) {
     railBtn.disabled = updateChecking || updateInstalling
     railBtn.classList.toggle('has-update', Boolean(updateInfo?.updateAvailable))
+    railBtn.classList.toggle('primary', Boolean(updateInfo?.updateAvailable))
     if (updateInstalling) {
-      railBtn.innerHTML = `<span class="dot live"></span><span class="rail-update-label">Updating…</span>`
+      const p = updateProgress
+      const pct = p?.total ? ` ${Math.round((p.bytes / p.total) * 100)}%` : ''
+      railBtn.textContent = `Atualizando…${pct}`
     } else if (updateChecking) {
-      railBtn.innerHTML = `<span class="rail-update-ver">Sherex v${esc(version)}</span><span class="rail-update-label">Checking…</span>`
+      railBtn.textContent = 'Procurando…'
     } else if (updateInfo?.updateAvailable) {
-      railBtn.innerHTML = `<span class="dot live"></span><span class="rail-update-label">Update v${esc(updateInfo.latestVersion)}</span>`
-      railBtn.title = `Sherex v${updateInfo.latestVersion} is available — click to install`
+      railBtn.textContent = `Atualizar para v${updateInfo.latestVersion}`
+      railBtn.title = `Sherex AMD v${updateInfo.latestVersion} disponível no GitHub: baixa, confere e reabre`
     } else {
-      railBtn.innerHTML = `<span class="rail-update-ver">Sherex v${esc(version)}</span><span class="rail-update-label">VODKA ${VODKA_BASE}</span>`
-      railBtn.title = `Sherex AMD v${version} · base VODKA ${VODKA_BASE} (atualização automática desligada)`
+      railBtn.textContent = 'Procurar atualização'
+      railBtn.title = `Sherex AMD v${version} · base VODKA ${VODKA_BASE}: procura versão nova no GitHub`
     }
+  }
+  const auto = el<HTMLInputElement>('rail-auto-update')
+  if (auto && config) {
+    auto.checked = config.launch.autoUpdate !== false
+    auto.disabled = updateInstalling
   }
 
   const banner = el('update-banner')
@@ -3727,13 +3924,13 @@ function drawUpdateUi(): void {
     banner.innerHTML = `
       <div class="update-banner-head">
         <div class="update-banner-copy">
-          <strong>VODKA v${esc(updateInfo.latestVersion)} is available</strong>
-          <small>Installed v${esc(updateInfo.currentVersion)}${esc(sizeText)} · Verified with SHA-256 from ${esc(updateInfo.source ?? 'GitHub')}</small>
+          <strong>Sherex AMD v${esc(updateInfo.latestVersion)} disponível</strong>
+          <small>Instalada v${esc(updateInfo.currentVersion)}${esc(sizeText)} · conferida por SHA-256 (${esc(updateInfo.source ?? 'GitHub')}) · suas configurações, saves e cache ficam</small>
         </div>
         <div class="update-banner-actions">
-          <button type="button" class="btn sm ghost" data-action="dismiss-update">Later</button>
+          <button type="button" class="btn sm ghost" data-action="dismiss-update">Depois</button>
           <button type="button" class="btn sm primary" data-action="install-update"${busy ? ' disabled' : ''}>
-            <span>Update &amp; Restart</span>
+            <span>Atualizar e reabrir</span>
           </button>
         </div>
       </div>`
@@ -3754,8 +3951,9 @@ async function checkForUpdates(manual: boolean): Promise<void> {
     updateInfo = info
     if (info.updateAvailable) {
       updateDismissed = false
+      if (!manual) window.setTimeout(maybeAutoUpdate, 0)
     } else if (manual) {
-      setNotice(`Sherex AMD v${info.currentVersion} (base VODKA ${VODKA_BASE}) · atualização automática desligada.`)
+      setNotice(`Sherex AMD v${info.currentVersion} (base VODKA ${VODKA_BASE}) · já é a versão mais nova.`)
     }
   } catch (error) {
     if (manual) setNotice(error, true)
@@ -3768,7 +3966,7 @@ async function checkForUpdates(manual: boolean): Promise<void> {
 async function installUpdate(): Promise<void> {
   if (updateInstalling) return
   if (isBusyProcess()) {
-    setNotice('Stop VODKA before installing an update.', true)
+    setNotice('Feche o jogo antes de atualizar.', true)
     return
   }
   if (runtimeBusy) {
@@ -4285,10 +4483,18 @@ function mountShell(): void {
                 <span class="rail-link-text"><strong>Join Fluxer</strong><small>VODKA community</small></span>
               </button>
             </div>
-            <button type="button" class="rail-update-btn" id="rail-update-btn" data-action="check-update" title="Sherex AMD (base VODKA ${VODKA_BASE})">
-              <span class="rail-update-ver">Sherex v0.1.28</span>
-              <span class="rail-update-label">VODKA ${VODKA_BASE}</span>
-            </button>
+            <div class="rail-update" id="rail-update">
+              <div class="rail-update-head" title="Sherex AMD (base VODKA ${VODKA_BASE})">
+                <span class="rail-update-ver">Sherex v1.2.28</span>
+                <span class="rail-update-label">VODKA ${VODKA_BASE}</span>
+              </div>
+              <button type="button" class="btn sm rail-update-now" id="rail-update-btn" data-action="update-now">Procurar atualização</button>
+              <label class="rail-auto" title="Baixa do GitHub e instala sozinho as versões novas do Sherex AMD (suas configurações, saves e cache ficam). Desligado: só avisa.">
+                <input type="checkbox" id="rail-auto-update" />
+                <span>Atualização automática</span>
+              </label>
+              <button type="button" class="rail-releases" data-action="open-link" data-link="sherex-releases">Ver atualizações no GitHub</button>
+            </div>
           </div>
         </aside>
 
@@ -4349,6 +4555,7 @@ async function main(): Promise<void> {
     listen<ProcessStatus>('process-status', ({ payload }) => {
       const wasActive = !!process?.active
       process = payload
+      prepStatus(payload, wasActive)
       if (process.active && !wasActive) resetLiveMetrics(process.kind)
       if (!process.active) {
         stopping = false
@@ -4360,6 +4567,9 @@ async function main(): Promise<void> {
           setNotice(process.message, process.failed)
         }
         if (process.kind === 'play') void refreshSettings()
+        // Sherex AMD: an automatic update found while something ran goes in now (unless Play
+        // follows a preparation: that one starts first, and the update waits for the game).
+        if (autoUpdatePending) window.setTimeout(maybeAutoUpdate, 1500)
       }
       updateChrome()
     }),
@@ -4415,10 +4625,21 @@ async function main(): Promise<void> {
   if (config.paths.larpExe) {
     void refreshRuntimes(false)
   }
+  // Sherex AMD: the automatic update switch in the rail, saved with the launcher's settings.
+  el<HTMLInputElement>('rail-auto-update')?.addEventListener('change', event => {
+    config.launch.autoUpdate = (event.target as HTMLInputElement).checked
+    void saveConfig(config.launch.autoUpdate ? 'Atualização automática ligada' : 'Atualização automática desligada')
+    drawUpdateUi()
+    if (config.launch.autoUpdate) maybeAutoUpdate()
+  })
   drawUpdateUi()
   window.setTimeout(() => {
     void checkForUpdates(false)
   }, 1200)
+  // Sherex AMD: a launcher left open finds a release posted meanwhile (every 3 hours).
+  window.setInterval(() => {
+    if (!isBusyProcess()) void checkForUpdates(false)
+  }, 3 * 60 * 60 * 1000)
 
   // First start: open PC Setup once so new users see the recommended fixes.
   let setupSeen = true

@@ -1,14 +1,34 @@
 # Sherex AMD
 
-**O motor da VODKA 0.5.0 rodando em placa AMD.** A VODKA ([skuza-oss/vodka](https://github.com/skuza-oss/vodka)) é um fork do
+**O motor da VODKA 0.5.1 rodando em placa AMD.** A VODKA ([skuza-oss/vodka](https://github.com/skuza-oss/vodka)) é um fork do
 larp feito só para NVIDIA; em placa AMD ela cai. O Sherex AMD junta o **motor da VODKA** (a parte de processador, de onde vêm os
 ganhos dela) com o **tradutor de shaders do canal AMD do larp** e corrige a trava que a VODKA tem em placa AMD.
 
-**Versão atual: Sherex AMD 0.1.28, base VODKA 0.5.0** (a anterior, 0.28, era sobre a VODKA 0.4.14).
+**Versão atual: Sherex AMD 1.2.28, base VODKA 0.5.1** (antes: 0.1.28 sobre a VODKA 0.5.0, 0.28 sobre a 0.4.14).
 
 Feito e jogado numa **RX 6600 8 GB** (Ryzen 5 5600G, 16 GB de RAM, Windows 11, sem SAM/ReBAR), console Series S, 1080p com FSR 4.
 
 **Este repositório não tem nenhum arquivo do jogo** (nem código, nem dados, nem saves, nem caches). Use a sua própria cópia.
+
+## Novo na 1.2.28
+
+- **Motor da VODKA 0.5.1**: áudio sem estalos (o mixer do jogo volta a ter prioridade de tempo real), frame pacing suave a 30/40/60
+  fps, espera de fence de 25 ms (sem acordar a CPU a cada 1 ms). As proteções AMD do Sherex seguem iguais; os shaders da tabela AMD
+  saem iguais byte a byte aos da 0.1.28 (o cache de pipelines continua valendo).
+- **Placas de 8 GB: textura adaptativa** (`crates/larp-gpu/src/cardmem.rs`, `pressure_second`). Numa placa com orçamento abaixo de
+  10 GB, quando o uso da VRAM fica 5 s acima da meta do motor (os caches já foram descartados e não bastou), as texturas do streaming
+  descem um nível (no máximo dois, 30 s entre passos); voltam um nível quando sobra espaço por 2 minutos. É o caminho do Detalhe de
+  textura do menu: o jogo transmite os níveis pela própria escolha, então a VRAM e a RAM diminuem juntas; nada vai para a RAM.
+  `LARP_AUTO_TEXTURES=0` desliga. O launcher liga `LARP_MEM_LOG=1`: o log mostra a VRAM por parte a cada 10 s.
+- **Launcher**:
+  - **Janela "Preparando shaders"** no Play: se o motor, os shaders AMD, o jogo ou o driver mudaram desde a última preparação
+    completa, prepara antes de abrir (barra, X de Y, tempo restante); **Cancelar e jogar** abre na hora. Depois, o Play vai direto.
+  - **Atualização pelo GitHub** (painel no pé da barra lateral): **Procurar atualização** / **Atualizar para vX**, chave
+    **Atualização automática** (ligada por padrão: instala sozinho ao abrir e a cada 3 h, esperando o jogo fechar) e o link das
+    releases. Baixa só das releases deste repositório, confere o SHA-256, troca só os arquivos do programa e apaga os que a versão nova
+    não tem mais (`sherex-files.txt`); configurações, saves, logs e cache ficam. Sem a API do GitHub quando ela recusa (limite de
+    60 consultas por hora).
+- **Versão renomeada para 1.2.28** (a numeração 0.1.x fica para trás; a 1.2.28 conta como mais nova para o atualizador).
 
 ## Novo na 0.1.28
 
@@ -60,7 +80,8 @@ Feito e jogado numa **RX 6600 8 GB** (Ryzen 5 5600G, 16 GB de RAM, Windows 11, s
 6. **Tirados**: os `scripts/` da VODKA (empacotam a versão dela e baixam DLSS, Streamline, MFG-Unlocker) e o `.github/` dela.
 
 Os dois primeiros commits deste repositório são a VODKA 0.4.14 como veio do zip e o Sherex 0.28 sobre ela; o da 0.1.28 traz a VODKA
-0.5.0 com as mudanças do Sherex por cima (junção de três vias com a 0.4.14 como base).
+0.5.0 com as mudanças do Sherex por cima (junção de três vias com a 0.4.14 como base); o da 1.2.28, a VODKA 0.5.1 (junção do
+`v0.5.1` do upstream sobre a 0.1.28, sem conflito no motor).
 
 **Não tem**: DLSS, Streamline e geração de quadros da NVIDIA; os efeitos de tela desligáveis da VODKA (vinheta, desfoque, bordas
 escuras, distorção de calor), que dependem do tradutor dela. Geração de quadros: a do FSR (F11), a do XeSS, ou o Lossless Scaling por
@@ -73,11 +94,35 @@ em ~5,8 GB.
 
 ## Baixar e jogar (release)
 
-Na página **Releases** deste repositório, baixe o `Sherex-AMD-<versão>-win64.zip` e o `SHA256SUMS.txt`, e confira:
-`Get-FileHash -Algorithm SHA256 .\Sherex-AMD-<versão>-win64.zip`. O zip já traz o `vodka.exe` compilado deste repositório, o
-`sherex-launcher.exe`, os shaders da tabela AMD, o Agility SDK 1.621.0 (Microsoft) e o FidelityFX SDK 2.4.0 (AMD); não precisa da VODKA
-nem de mais nada. Extraia numa pasta fora da do jogo e abra o **`sherex-launcher.exe`**: na primeira vez, aponte a pasta do jogo (a que
-tem o `game_scarlett_master.exe`), ajuste o que quiser e clique em **Play**. Sem o launcher: `JOGAR-sem-launcher.cmd "<pasta do jogo>"`.
+Na página **[Releases](https://github.com/lyrio4148-code/Sherex-AMD/releases)** deste repositório, cada versão tem:
+
+| Arquivo | Para quê |
+|---|---|
+| `Sherex-AMD-<versão>-win64.zip` | **Instalação nova**: extraia numa pasta nova (fora da do jogo). |
+| `Sherex-AMD-<versão>-update.zip` | **Atualizar à mão** uma instalação que você já tem (ou vir da 0.1.28, que não se atualizava): extraia **dentro** da pasta do Sherex, substituindo tudo. |
+| `SHA256SUMS.txt` | Os hashes dos dois: `Get-FileHash -Algorithm SHA256 .\Sherex-AMD-<versão>-win64.zip` |
+
+O zip já traz o `vodka.exe` compilado deste repositório, o `sherex-launcher.exe`, os shaders da tabela AMD, o Agility SDK 1.621.0
+(Microsoft) e o FidelityFX SDK 2.4.0 (AMD); não precisa da VODKA nem de mais nada. Abra o **`sherex-launcher.exe`**: na primeira vez,
+aponte a pasta do jogo (a que tem o `game_scarlett_master.exe`), ajuste o que quiser e clique em **Play**. Sem o launcher:
+`JOGAR-sem-launcher.cmd "<pasta do jogo>"`.
+
+**Atualizar**: a partir da 1.2.28 o próprio launcher atualiza (painel no pé da barra lateral; automático por padrão). Nenhum dos dois
+zips traz configuração: o launcher guarda as dele em `%APPDATA%\app.sherex.amd` (ou `launcher-config.json` ao lado do exe), e save,
+F10, cache e logs ficam em `%LOCALAPPDATA%\sherex-amd`. Cada pacote leva um `sherex-files.txt` com a lista dos seus arquivos: ao
+atualizar (pelo launcher ou extraindo por cima), o que a versão antiga tinha em `shader-replace-amd-wide\` e `licencas\` e a nova não
+tem é apagado, então nunca sobra arquivo de versão velha.
+
+### Publicar uma atualização (mantenedor)
+
+O atualizador lê a release mais recente deste repositório. Para ela ser instalada:
+
+1. Suba a versão do launcher (`launcher/package.json`, `launcher/src-tauri/Cargo.toml`, `Cargo.lock`, `tauri.conf.json` e o rótulo
+   `Sherex v…` em `launcher/src/main.ts`) para a mesma da tag, e compile os dois com `VODKA_BUILD_ID=sherex-amd-<base>-<commit>`.
+2. Monte a pasta `Sherex-AMD-<versão>\` (os arquivos acima) com um `sherex-files.txt` que liste todos eles.
+3. Crie a release com a **tag igual à versão, sem "v"** (ex.: `1.2.29`, maior que a anterior) e os três arquivos:
+   `Sherex-AMD-<versão>-win64.zip` (com a pasta dentro), `Sherex-AMD-<versão>-update.zip` (os arquivos soltos) e `SHA256SUMS.txt`
+   (uma linha `<sha256>  <nome do zip>` para cada zip). O atualizador baixa o `-win64.zip` exato da versão e confere o hash.
 
 ## Compilar
 
@@ -121,27 +166,31 @@ JOGAR-Sherex-AMD.cmd
 ```
 
 Save, cache e log ficam em `%LOCALAPPDATA%\sherex-amd`. **F10** é o menu (resolução, FSR, detalhe; o que muda lá fica salvo), **F9** o
-painel de desempenho. A primeira abertura compila os pipelines no menu (pode passar de meia hora): espere, feche pelo X e abra de novo.
+painel de desempenho. Na primeira vez o launcher prepara os shaders antes de abrir o jogo (janela "Preparando shaders"; pode levar
+vários minutos); "Cancelar e jogar" abre na hora e o jogo faz o que faltar, com algumas travadas.
 Se a placa cair ("device removed"), reinicie o PC antes de abrir de novo. Feche navegador e Discord antes de jogar: numa placa de 8 GB
 cada MB conta.
 
 ## English
 
-Sherex AMD 0.1.28 is the VODKA 0.5.0 engine (an NVIDIA-only fork of larp) running on AMD cards: VODKA's engine with the larp AMD
+Sherex AMD 1.2.28 is the VODKA 0.5.1 engine (an NVIDIA-only fork of larp) running on AMD cards: VODKA's engine with the larp AMD
 channel's shader translator (VODKA's own translator emits compute shaders that crash `amdxc64.dll`), the larp AMD replacement shaders
 built for AMD's 2,097,152-descriptor view heap (VODKA loads builds made for 1,000,000, which read the wrong descriptors and hung the GPU
-on entering the world), and the larp AMD channel's AMD safeguards in the engine; VODKA 0.5.0's new async compute queue is off on AMD
-unless `LARP_ASYNC_COMPUTE=1`. It ships VODKA 0.5.0's launcher adapted for Sherex (no auto-update, AMD shaders only, Agility SDK 1.621,
-the tested AMD settings, a keyboard/controller switch). Tested on an RX 6600 8 GB. No game files are included. Download the release zip
-(Releases page), extract it and open `sherex-launcher.exe`; or build with `cargo build --release -p larp` (Rust 1.98.1, MSVC, Windows
-SDK `dxc`) and `pnpm tauri build` in `launcher/`.
+on entering the world), and the larp AMD channel's AMD safeguards in the engine; VODKA's async compute queue is off on AMD unless
+`LARP_ASYNC_COMPUTE=1`. New in 1.2.28: VODKA 0.5.1 (no audio crackle, smooth frame pacing), adaptive streamed-texture detail on cards
+under 10 GB (one or two levels coarser only while VRAM stays over target; `LARP_AUTO_TEXTURES=0` turns it off), a "Preparing shaders"
+window before Play, and self-update from this repository's releases (button and an on-by-default auto-update switch in the rail;
+SHA-256 checked, only program files replaced, files an older version shipped removed, settings/saves/cache kept). Tested on an RX 6600
+8 GB. No game files are included. Download `Sherex-AMD-<version>-win64.zip` (new install) or `Sherex-AMD-<version>-update.zip` (extract
+into an existing install) from the Releases page; or build with `cargo build --release -p larp` (Rust 1.98.1, MSVC, Windows SDK `dxc`)
+and `pnpm tauri build` in `launcher/`.
 
 ## Licença e créditos
 
 **GPL-3.0-or-later** (`LICENSE`), como tudo de onde ele vem. Modificado em dezembro de 2026 a partir de:
 
-- **VODKA** 0.5.0 (0.1.28) e 0.4.14 (0.28), por **skuza** e quem ela credita (`README-VODKA.md`, `CHANGELOG.md`):
-  [skuza-oss/vodka](https://github.com/skuza-oss/vodka). O launcher (`launcher/`) é o da VODKA 0.5.0, modificado.
+- **VODKA** 0.5.1 (1.2.28), 0.5.0 (0.1.28) e 0.4.14 (0.28), por **skuza** e quem ela credita (`README-VODKA.md`, `CHANGELOG.md`):
+  [skuza-oss/vodka](https://github.com/skuza-oss/vodka). O launcher (`launcher/`) é o da VODKA 0.5.1, modificado.
 - **larp** e o canal AMD do **LarpCity** ([larpcity/larp](https://github.com/larpcity/larp)), via [gamingwithhomie/larp](https://github.com/gamingwithhomie/larp)
   (`dfb8574`, larp 1.2.3-amd.2): o tradutor de shaders e os shaders de substituição AMD.
 - **port-gellhorn**, por **luannzin** ([luannzin/port-gellhorn](https://github.com/luannzin/port-gellhorn)) v0.10.0: o patch sobre o larp.

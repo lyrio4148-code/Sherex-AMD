@@ -46,6 +46,7 @@ export interface LaunchOptions {
   asyncCompute: boolean
   deferLists: boolean
   rtHoldFrames: number | null
+  autoUpdate: boolean
 }
 
 export interface Theme {

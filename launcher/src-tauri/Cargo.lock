@@ -3154,7 +3154,7 @@ dependencies = [
 
 [[package]]
 name = "sherex-launcher"
-version = "0.1.28"
+version = "1.2.28"
 dependencies = [
  "anyhow",
  "reqwest 0.12.28",

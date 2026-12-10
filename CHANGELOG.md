@@ -1,19 +1,17 @@
 # Changelog
 
-## Sherex AMD 0.1.28 — VODKA 0.5.0 engine on AMD, launcher back
+## 0.5.1 — Audio Crackling & Frame-Pacing Hotfix (No Shader Recompile)
 
-- VODKA 0.5.0 engine with the Sherex AMD changes on top (larp AMD shader translator, AMD view-heap replacement shaders, AMD
-  safeguards). VODKA 0.5.0's translator changes (`opt.rs`) are not taken: the translator is larp AMD's.
-- Async compute (`LARP_ASYNC_COMPUTE`, on by default in VODKA 0.5.0) is off on an AMD host unless set to `1`; the host vendor is
-  now known before the queues are made.
-- `LARP_PIPELINE_WORKERS` and `LARP_PRELOAD_THREADS` both set the pipeline compilers; unset, at most 8 on AMD.
-- VODKA 0.5.0's launcher, adapted: no automatic update, AMD replacement shaders only, Agility SDK 1.621.0, the tested AMD settings,
-  new switches (keyboard and mouse / controller, deferred lists, async compute, ray tracing hold), NVIDIA-only options hidden,
-  Sherex branding and version (Sherex 0.1.28, base VODKA 0.5.0), finds itself when its folder is moved.
+Drop-in hotfix over `v0.5.0` with **zero shader-cache or PSO-cache invalidation** (all `v0.5.0` compiled shaders stay intact):
 
-## Sherex AMD 0.28 — VODKA 0.4.14 engine on AMD
-
-- First Sherex AMD release (see README.md).
+- **Fixed audio crackling regression on 6-core / busy CPUs:**
+  - `placement::SetThreadPriority` now always preserves `THREAD_PRIORITY_TIME_CRITICAL` so the game's real-time audio mixer is never clamped down to `ABOVE_NORMAL` on `<=12T` CPUs.
+  - Restored `THREAD_PRIORITY_HIGHEST` for `larp-apu` (Opus audio decode) and `larp-dsp` (FFT convolution reverb) on all CPUs so heavy render/translator threads never preempt audio.
+- **Fixed frame pacing & micro-stutter across 30/40/60 FPS caps and 8C+ CPUs:**
+  - Restored frame-cap `SPIN_MARGIN` from `250 µs` back to `1500 µs` (`1.5 ms`) to absorb Windows `sleep()` timer overshoot for smooth capped frame pacing.
+  - Restored `larp-relay` (GPU submit) and `larp-land` (fence landing) worker priority to `ABOVE_NORMAL` on `<=12T` CPUs and full MMCSS `"Games"` on `>12T` CPUs instead of dropping them to `NORMAL`.
+  - Ported LarpCity `#5602`: raised `fence_wait_detour` `WaitOnAddress` safety-net timeout from `1 ms` to `25 ms`, eliminating tens of thousands of spurious 1 ms OS timer wakeups per session.
+  - Restored DirectStorage decompression workers to `BELOW_NORMAL` priority so streaming bursts never preempt frame submission or audio.
 
 ## 0.5.0 — Massive City CPU Speedup (+27%), Intel XeSS 3.0.2 (SR & FG), RTX 50 White Cutscenes Fix & NVIDIA Visual Overhaul
 

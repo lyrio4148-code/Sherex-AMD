@@ -77,6 +77,44 @@ pub fn detect() -> Hardware {
     }
 }
 
+/// Sherex AMD: the first hardware adapter's vendor, device and user-mode driver version
+/// (`vendor:device:driver`), for knowing when prepared pipelines go stale (a driver update).
+/// Empty when DXGI gives none.
+#[cfg(windows)]
+pub fn gpu_driver_identity() -> String {
+    use windows::{
+        Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIDevice, IDXGIFactory1},
+        core::Interface,
+    };
+    // SAFETY: DXGI calls on a live factory and the adapters it enumerates.
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return String::new() };
+        for index in 0.. {
+            let Ok(adapter) = factory.EnumAdapters1(index) else { break };
+            let Ok(desc) = adapter.GetDesc1() else { continue };
+            if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+                continue;
+            }
+            let driver = adapter.CheckInterfaceSupport(&IDXGIDevice::IID).unwrap_or(0) as u64;
+            return format!(
+                "{:04x}:{:04x}:{}.{}.{}.{}",
+                desc.VendorId,
+                desc.DeviceId,
+                driver >> 48,
+                (driver >> 32) & 0xFFFF,
+                (driver >> 16) & 0xFFFF,
+                driver & 0xFFFF
+            );
+        }
+        String::new()
+    }
+}
+
+#[cfg(not(windows))]
+pub fn gpu_driver_identity() -> String {
+    String::new()
+}
+
 #[cfg(not(windows))]
 pub fn detect() -> Hardware {
     Hardware {

@@ -1470,3 +1470,190 @@ select:disabled {
   color: var(--ok);
   border-color: color-mix(in srgb, var(--ok) 45%, transparent);
 }
+
+/* ============================================================================
+ * Sherex AMD: the "Preparing shaders" window (main.ts `renderPrep`).
+ * ============================================================================ */
+.prep-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: blur(3px);
+}
+.prep-backdrop[hidden] {
+  display: none;
+}
+.prep-card {
+  width: min(520px, 100%);
+  padding: 26px 28px 22px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+  color: var(--fg);
+}
+.prep-title {
+  margin: 0 0 6px;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.prep-sub {
+  margin: 0 0 22px;
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+.prep-stage {
+  margin-bottom: 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.prep-bar {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.prep-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+.prep-bar.is-waiting > span {
+  width: 30% !important;
+  animation: prep-wait 1.4s ease-in-out infinite;
+}
+@keyframes prep-wait {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(340%); }
+}
+.prep-counts {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.prep-hint {
+  margin: 20px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--fg-subtle);
+}
+.prep-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+.prep-actions .btn {
+  min-width: 150px;
+  min-height: 40px;
+  justify-content: center;
+}
+.prep-actions .btn:not(.primary) {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+}
+.prep-actions .btn:not(.primary):hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+/* ============================================================================
+ * Sherex AMD: the update panel at the foot of the rail (main.ts `drawUpdateUi`).
+ * ============================================================================ */
+.rail-update {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px 8px;
+  border-radius: var(--radius-md);
+  background: var(--raise);
+  border: 1px solid var(--line);
+}
+.rail-update-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.rail-update-head .rail-update-label {
+  font-size: 11px;
+  color: var(--fg-subtle);
+}
+.rail-update-now {
+  width: 100%;
+  justify-content: center;
+  min-height: 32px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rail-update-now:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.rail-update-now.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.rail-update-now:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+.rail-auto {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fg-muted);
+  cursor: pointer;
+  user-select: none;
+}
+.rail-auto input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.rail-releases {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 11.5px;
+  color: var(--fg-subtle);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.rail-releases:hover {
+  color: var(--accent);
+}
+@media (max-width: 820px) {
+  .rail-update {
+    padding: 6px;
+    background: none;
+    border: 0;
+  }
+  .rail-update-head,
+  .rail-auto,
+  .rail-releases {
+    display: none;
+  }
+  .rail-update-now {
+    padding: 0 4px;
+    font-size: 10px;
+  }
+}

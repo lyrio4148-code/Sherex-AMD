@@ -206,6 +206,70 @@ fn overlay_theme_env(theme: &config::Theme) -> String {
     parts.join(";")
 }
 
+/// Sherex AMD: what the prepared shaders depend on: this launcher, vodka.exe, the AMD replacement
+/// shaders, the game's executable and the card's driver (the pipelines are the driver's). When
+/// any of them changes, Play prepares the shaders again before the game starts (the translated
+/// shaders still in the cache make that run short).
+fn shaders_key(config: &Config, root: &Path) -> String {
+    fn stamp(path: &Path) -> String {
+        fs::metadata(path).map_or_else(
+            |_| "-".to_owned(),
+            |m| {
+                let at = m
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_secs());
+                format!("{} {at}", m.len())
+            },
+        )
+    }
+    let shaders = [config.paths.shader_replace.clone(), root.join("shader-replace-amd-wide")]
+        .into_iter()
+        .find(|path| !path.as_os_str().is_empty() && path.is_dir())
+        .unwrap_or_default();
+    let mut names: Vec<String> = fs::read_dir(&shaders)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| format!("{} {}", e.file_name().to_string_lossy(), stamp(&e.path())))
+        .collect();
+    names.sort();
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(&names, &mut hash);
+    format!(
+        "launcher {}\nvodka {}\nshaders {} {:016x}\ngame {}\ngpu {}\n",
+        crate::updater::CURRENT_VERSION,
+        stamp(&config.paths.larp_exe),
+        names.len(),
+        std::hash::Hasher::finish(&hash),
+        stamp(&config.paths.game_dir.join(GAME_EXE)),
+        crate::hardware::gpu_driver_identity(),
+    )
+}
+
+/// Sherex AMD: the file that records the last finished preparation's [`shaders_key`].
+fn shaders_mark(config: &Config) -> PathBuf {
+    config.paths.cache_dir.join("shaders").join("sherex-prepared.txt")
+}
+
+/// Sherex AMD: whether the shaders were prepared, to the end, for this install, game and driver.
+pub fn shaders_prepared(config: &Config) -> bool {
+    let Ok(root) = runtime_dir(&config.paths.larp_exe) else { return false };
+    if config.paths.cache_dir.as_os_str().is_empty() {
+        return false;
+    }
+    fs::read_to_string(shaders_mark(config)).is_ok_and(|mark| mark == shaders_key(config, &root))
+}
+
+fn mark_shaders_prepared(config: &Config, root: &Path) {
+    let mark = shaders_mark(config);
+    if let Some(dir) = mark.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    let _ = fs::write(mark, shaders_key(config, root));
+}
+
 fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> {
     let paths = &config.paths;
     ensure!(
@@ -428,6 +492,9 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions) {
         .env("LARP_FSR_VERSION", "4")
         .env("LARP_NO_MODS", "1")
         .env("LARP_KEPT_MIPS_MB", "256")
+        // The card's memory by pool in the log every 10 s: what fills an 8 GB card, seen in
+        // a player's log (one line, no cost in the frame).
+        .env("LARP_MEM_LOG", "1")
         // VODKA paths that change the card's work, off in the configuration tested on AMD.
         .env("LARP_SEND_AS_PREPARED", "0")
         .env("LARP_RT_FAST_TRACE", "0")
@@ -590,6 +657,12 @@ impl Runner {
             ));
             let result = runner.run(first, &config, &root, &mut output);
             let mut active = runner.active.lock().unwrap();
+            if kind == Kind::Shaders
+                && !active.cancelled
+                && result.as_ref().is_ok_and(|r| r.exit.success() && !r.compatibility_mode)
+            {
+                mark_shaders_prepared(&config, &root);
+            }
             output.status.active = false;
             let message = if active.cancelled {
                 if kind == Kind::Play {
@@ -946,6 +1019,37 @@ fn diagnose_cpp_exception(kind: Kind, crash_tail: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shaders_mark_follows_the_install_and_the_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let install = dir.path().join("Sherex");
+        let game = dir.path().join("Jogo");
+        fs::create_dir_all(install.join("shader-replace-amd-wide")).unwrap();
+        fs::create_dir_all(&game).unwrap();
+        fs::write(install.join("vodka.exe"), b"core").unwrap();
+        fs::write(install.join("shader-replace-amd-wide").join("a.compute.dxil"), b"s").unwrap();
+        fs::write(game.join(GAME_EXE), b"game").unwrap();
+        let mut config = Config::initial(dir.path());
+        config.paths.larp_exe = install.join("vodka.exe");
+        config.paths.game_dir = game.clone();
+        config.paths.cache_dir = dir.path().join("cache");
+        config.paths.shader_replace = PathBuf::new();
+
+        assert!(!shaders_prepared(&config), "nothing prepared yet");
+        mark_shaders_prepared(&config, &install);
+        assert!(shaders_prepared(&config));
+
+        // A new game executable (a game update) asks for a new preparation.
+        fs::write(game.join(GAME_EXE), b"game v2").unwrap();
+        assert!(!shaders_prepared(&config));
+        mark_shaders_prepared(&config, &install);
+        assert!(shaders_prepared(&config));
+
+        // So does a new AMD shader set (a Sherex update).
+        fs::write(install.join("shader-replace-amd-wide").join("b.compute.dxil"), b"t").unwrap();
+        assert!(!shaders_prepared(&config));
+    }
 
     #[test]
     fn cpp_exceptions_show_what_was_thrown() {

@@ -16,7 +16,9 @@ use zip::ZipArchive;
 
 use crate::{config::Config, process};
 
-pub const REPO: &str = "skuza-oss/vodka";
+/// Sherex AMD: updates come from the Sherex AMD releases (AMD engine, translator and shaders),
+/// never from VODKA's (NVIDIA builds).
+pub const REPO: &str = "lyrio4148-code/Sherex-AMD";
 
 /// Where releases are published. GitHub is asked first; the mirror on
 /// git.gtahub.st (Forgejo, same release JSON shape) is used when GitHub
@@ -24,6 +26,8 @@ pub const REPO: &str = "skuza-oss/vodka";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     GitHub,
+    /// Sherex AMD: unused (VODKA's mirror publishes VODKA's NVIDIA builds).
+    #[allow(dead_code)]
     Mirror,
 }
 
@@ -49,11 +53,80 @@ impl Source {
         }
     }
 }
-pub const ASSET_NAME: &str = "vodka-win64.zip";
+/// Sherex AMD: the release zip is `Sherex-AMD-<version>-win64.zip` ([`is_release_asset`]).
+const ASSET_PREFIX: &str = "sherex-amd-";
+const ASSET_SUFFIX: &str = "-win64.zip";
 pub const CHECKSUMS_NAME: &str = "SHA256SUMS.txt";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-/// Sherex AMD: automatic updates (which would install VODKA's NVIDIA release) are off.
-const SHEREX_NO_UPDATES: bool = true;
+/// Sherex AMD: the launcher's file name in the release.
+const LAUNCHER_EXE: &str = "sherex-launcher.exe";
+/// Sherex AMD: the AMD replacement shaders' folder (pruned of shaders a release no longer ships).
+const SHADER_DIR: &str = "shader-replace-amd-wide";
+
+/// Sherex AMD: the list of a release's own files, shipped in every package
+/// ([`prune_stale_files`]).
+const MANIFEST: &str = "sherex-files.txt";
+/// Sherex AMD: folders that hold the package's files and nothing else: there a file the new
+/// release does not list is an old version's, and goes. (D3D12, fsr and xess are left alone:
+/// the Runtimes page and players put files there.)
+const OWNED_DIRS: [&str; 2] = [SHADER_DIR, "licencas"];
+
+/// Sherex AMD: whether a release asset is the Sherex zip (the full package, not the
+/// `-update.zip` one made to be extracted over an install by hand).
+fn is_release_asset(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with(ASSET_PREFIX) && lower.ends_with(ASSET_SUFFIX) && !lower.contains("-update")
+}
+
+/// Sherex AMD: a package-relative path as the manifest and the prune compare it.
+fn key(rel: &Path) -> String {
+    rel.to_string_lossy().replace('\\', "/").to_ascii_lowercase()
+}
+
+/// Sherex AMD: deletes what an older version left in [`OWNED_DIRS`]: every file there that
+/// `keep` (the new release's files, by [`key`]) does not list. A folder `keep` names nothing in
+/// is left as it is. Returns how many files went.
+fn prune_owned(install_dir: &Path, keep: &std::collections::HashSet<String>) -> usize {
+    let mut removed = 0;
+    for dir in OWNED_DIRS {
+        let prefix = format!("{}/", dir.to_ascii_lowercase());
+        if !keep.iter().any(|k| k.starts_with(&prefix)) {
+            continue;
+        }
+        let mut stack = vec![install_dir.join(dir)];
+        while let Some(folder) = stack.pop() {
+            for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if let Ok(rel) = path.strip_prefix(install_dir)
+                    && !keep.contains(&key(rel))
+                    && fs::remove_file(&path).is_ok()
+                {
+                    removed += 1;
+                }
+            }
+        }
+    }
+    removed
+}
+
+/// Sherex AMD: on start, the install's own files are the ones its [`MANIFEST`] lists: what an
+/// older version left in [`OWNED_DIRS`] (a release extracted over an older one by hand) goes.
+/// Nothing happens without a manifest.
+pub fn prune_stale_files() {
+    let Some(install_dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_owned)) else {
+        return;
+    };
+    let Ok(text) = fs::read_to_string(install_dir.join(MANIFEST)) else { return };
+    let keep: std::collections::HashSet<String> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| key(Path::new(l)))
+        .collect();
+    let _ = prune_owned(&install_dir, &keep);
+}
 
 const MAX_RELEASE_ZIP: u64 = 256 * 1024 * 1024;
 const MAX_RELEASE_MEMBER: u64 = 128 * 1024 * 1024;
@@ -68,6 +141,8 @@ pub struct UpdateInfo {
     pub release_url: String,
     pub notes: String,
     pub asset_url: Option<String>,
+    /// Sherex AMD: the zip's file name (its line in SHA256SUMS.txt).
+    pub asset_name: Option<String>,
     pub asset_size: Option<u64>,
     pub checksums_url: Option<String>,
     /// Which release host this came from ("GitHub" or "git.gtahub.st").
@@ -206,7 +281,7 @@ fn http_client(timeout: Duration) -> Result<Client> {
     Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .timeout(timeout)
-        .user_agent(format!("VODKA-Launcher/{CURRENT_VERSION}"))
+        .user_agent(format!("Sherex-AMD-Launcher/{CURRENT_VERSION}"))
         .build()
         .context("Creating HTTP client for updater")
 }
@@ -232,30 +307,55 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(os)
 }
 
-/// The latest release, from GitHub or, when GitHub fails, from the mirror.
+/// The latest Sherex AMD release on GitHub. (Sherex AMD: no mirror: the one VODKA uses
+/// publishes VODKA's NVIDIA builds.)
 pub fn check() -> Result<UpdateInfo> {
-    // Sherex AMD: no automatic updates. VODKA's releases are NVIDIA builds and would replace
-    // the AMD engine, translator and shaders; updates are made by hand from the Sherex sources.
-    if SHEREX_NO_UPDATES {
-        return Ok(UpdateInfo {
-            current_version: CURRENT_VERSION.to_owned(),
-            latest_version: CURRENT_VERSION.to_owned(),
-            update_available: false,
-            release_name: format!("Sherex AMD {CURRENT_VERSION}"),
-            release_url: String::new(),
-            notes: "Atualizacao automatica desligada no Sherex AMD.".to_owned(),
-            asset_url: None,
-            asset_size: None,
-            checksums_url: None,
-            source: "local".to_owned(),
-        });
-    }
-    match check_source(Source::GitHub) {
-        Ok(info) => Ok(info),
-        Err(github) => check_source(Source::Mirror).map_err(|mirror| {
-            anyhow!("Could not check for updates. GitHub: {github:#}. git.gtahub.st: {mirror:#}")
-        }),
-    }
+    check_source(Source::GitHub).or_else(|api| {
+        check_by_redirect().map_err(|page| anyhow!("Could not check for updates on GitHub: {api:#}; the release page: {page:#}"))
+    })
+}
+
+/// Sherex AMD: the latest release without GitHub's API (which allows 60 calls an hour to an
+/// address, often shared by a whole provider's customers): `releases/latest` redirects to the
+/// latest tag's page, and the release's files are at their usual download addresses.
+fn check_by_redirect() -> Result<UpdateInfo> {
+    let client = Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(20))
+        .user_agent(format!("Sherex-AMD-Launcher/{CURRENT_VERSION}"))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .context("Creating HTTP client for updater")?;
+    let page = Source::GitHub.latest_page();
+    let response = client.get(&page).send().context("Opening the latest release page")?;
+    let location = response
+        .headers()
+        .get(reqwest::header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .context("The latest release page did not redirect to a release")?;
+    let tag = tag_from_release_url(location).context("No release tag in the latest release page's redirect")?;
+    let latest_version = tag.trim_start_matches(['v', 'V']).to_owned();
+    let asset_name = format!("Sherex-AMD-{latest_version}-win64.zip");
+    let download = format!("https://github.com/{REPO}/releases/download/{tag}");
+    Ok(UpdateInfo {
+        current_version: CURRENT_VERSION.to_owned(),
+        update_available: is_newer(CURRENT_VERSION, &latest_version),
+        release_name: format!("Sherex AMD {latest_version}"),
+        release_url: format!("https://github.com/{REPO}/releases/tag/{tag}"),
+        notes: String::new(),
+        asset_url: Some(format!("{download}/{asset_name}")),
+        asset_name: Some(asset_name),
+        asset_size: None,
+        checksums_url: Some(format!("{download}/{CHECKSUMS_NAME}")),
+        source: "GitHub".to_owned(),
+        latest_version,
+    })
+}
+
+/// Sherex AMD: the tag in `https://github.com/<repo>/releases/tag/<tag>`.
+fn tag_from_release_url(url: &str) -> Option<String> {
+    let tag = url.split("/releases/tag/").nth(1)?.split(['?', '#', '/']).next()?;
+    (!tag.is_empty() && tag.bytes().all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))).then(|| tag.to_owned())
 }
 
 fn check_source(source: Source) -> Result<UpdateInfo> {
@@ -270,7 +370,7 @@ fn check_source(source: Source) -> Result<UpdateInfo> {
     let name = source.name();
     let response = request
         .send()
-        .with_context(|| format!("Checking {name} for VODKA updates"))?;
+        .with_context(|| format!("Checking {name} for Sherex AMD updates"))?;
     ensure!(
         response.status().is_success(),
         "{name} returned HTTP {}",
@@ -286,10 +386,13 @@ fn check_source(source: Source) -> Result<UpdateInfo> {
         .trim()
         .trim_start_matches(['v', 'V'])
         .to_owned();
+    // Sherex AMD: the full package named after this release first, any full package else.
+    let exact = format!("{ASSET_PREFIX}{latest_version}{ASSET_SUFFIX}");
     let asset = release
         .assets
         .iter()
-        .find(|a| a.name.eq_ignore_ascii_case(ASSET_NAME));
+        .find(|a| a.name.eq_ignore_ascii_case(&exact))
+        .or_else(|| release.assets.iter().find(|a| is_release_asset(&a.name)));
     let checksums = release
         .assets
         .iter()
@@ -312,6 +415,7 @@ fn check_source(source: Source) -> Result<UpdateInfo> {
         },
         notes: release.body,
         asset_url: asset.map(|a| a.browser_download_url.clone()),
+        asset_name: asset.map(|a| a.name.clone()),
         asset_size: asset.map(|a| a.size),
         checksums_url: checksums.map(|a| a.browser_download_url.clone()),
         source: name.to_owned(),
@@ -339,7 +443,8 @@ fn download_verified_zip(
     let asset_url = info
         .asset_url
         .as_deref()
-        .context("Release is missing vodka-win64.zip")?;
+        .context("Release is missing Sherex-AMD-<version>-win64.zip")?;
+    let asset_name = info.asset_name.as_deref().context("Release is missing Sherex-AMD-<version>-win64.zip")?;
     ensure!(
         allowed_update_url(asset_url),
         "Refusing download from an unknown host"
@@ -371,20 +476,20 @@ fn download_verified_zip(
         sums_resp.status()
     );
     let sums_text = sums_resp.text().context("Reading SHA256SUMS.txt")?;
-    let expected_hash = parse_checksum(&sums_text, ASSET_NAME)
-        .with_context(|| format!("SHA256SUMS.txt did not contain a SHA-256 entry for {ASSET_NAME}"))?;
+    let expected_hash = parse_checksum(&sums_text, asset_name)
+        .with_context(|| format!("SHA256SUMS.txt did not contain a SHA-256 entry for {asset_name}"))?;
 
     emit_progress(
         app,
         "downloading",
-        format!("Downloading VODKA v{}…", info.latest_version),
+        format!("Downloading Sherex AMD v{}…", info.latest_version),
         0,
         info.asset_size,
     );
     let mut response = client
         .get(asset_url)
         .send()
-        .context("Downloading vodka-win64.zip")?;
+        .with_context(|| format!("Downloading {asset_name}"))?;
     ensure!(
         response.status().is_success(),
         "Update download returned HTTP {}",
@@ -421,7 +526,7 @@ fn download_verified_zip(
             emit_progress(
                 app,
                 "downloading",
-                format!("Downloading VODKA v{}…", info.latest_version),
+                format!("Downloading Sherex AMD v{}…", info.latest_version),
                 downloaded,
                 total,
             );
@@ -441,14 +546,16 @@ fn download_verified_zip(
     let actual_hash = format!("{:x}", hasher.finalize());
     ensure!(
         actual_hash.eq_ignore_ascii_case(&expected_hash),
-        "SHA-256 mismatch for {ASSET_NAME}: expected {expected_hash}, got {actual_hash}"
+        "SHA-256 mismatch for {asset_name}: expected {expected_hash}, got {actual_hash}"
     );
 
     Ok(temp)
 }
 
-/// Relative path allowed to be extracted from a VODKA release archive.
-/// Never touches `data/`, `cache/`, runtime DLL folders, `launcher-config.json`, or game files.
+/// Relative path allowed to be extracted from a Sherex AMD release archive (the zip's top
+/// folder, `Sherex-AMD-<version>/`, is taken off). Only the program's own files: never
+/// `launcher-config.json`, `logs/`, `webview/`, `jogo.txt`, `data/`, `cache/` or game files
+/// (saves, F10 settings and caches live in `%LOCALAPPDATA%\sherex-amd` anyway).
 fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
     let normalized = raw.replace('\\', "/");
     let trimmed = normalized.trim_start_matches("./");
@@ -463,16 +570,21 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
             _ => return None,
         }
     }
+    // The release zip holds one folder named after the release.
+    if clean
+        .components()
+        .next()
+        .and_then(|c| c.as_os_str().to_str())
+        .is_some_and(|top| top.to_ascii_lowercase().starts_with("sherex-amd") && clean.components().count() > 1)
+    {
+        clean = clean.components().skip(1).collect();
+    }
     let mut iter = clean.components();
     let first = iter.next()?.as_os_str().to_str()?;
     let second = iter.next();
     match (first, second) {
-        (
-            "vodka.exe" | "larp.exe" | "vodka-launcher.exe" | "LICENSE" | "README.md"
-            | "CHANGELOG.md",
-            None,
-        ) => Some(clean),
-        ("scripts" | "licenses" | "shader-replace", Some(_)) => Some(clean),
+        ("vodka.exe" | LAUNCHER_EXE | "LEIA-ME.txt" | "JOGAR-sem-launcher.cmd" | MANIFEST, None) => Some(clean),
+        (SHADER_DIR | "D3D12" | "fsr" | "xess" | "licencas", Some(_)) => Some(clean),
         _ => None,
     }
 }
@@ -577,7 +689,7 @@ fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u
             "Archive member {} exceeded size limit",
             rel.display()
         );
-        if rel == Path::new("vodka-launcher.exe") {
+        if rel == Path::new(LAUNCHER_EXE) {
             launcher_bytes = Some(bytes);
         } else {
             if rel == Path::new("vodka.exe") {
@@ -589,38 +701,23 @@ fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u
 
     ensure!(
         !entries.is_empty() || launcher_bytes.is_some(),
-        "Downloaded release archive contained no VODKA files"
+        "Downloaded release archive contained no Sherex AMD files"
     );
 
     // Replace vodka.exe first so if an external game process holds a lock we abort cleanly
     // before touching shader-replace/ or the launcher executable.
     entries.sort_by_key(|(rel, _)| if rel == Path::new("vodka.exe") { 0 } else { 1 });
 
-    // Track shipped shader-replace/ files so retired .dxil/.views files left over from
-    // older releases are pruned once the new release is written.
-    let mut new_shader_files = std::collections::HashSet::new();
+    // Sherex AMD: every file of the new release replaces the old one; what an older release
+    // shipped in the package's own folders and this one does not (retired shaders, an old
+    // licence) is removed once the new release is written.
+    let mut shipped = std::collections::HashSet::new();
     for (rel, bytes) in entries {
-        if let Ok(inner) = rel.strip_prefix("shader-replace") {
-            if let Some(name) = inner.file_name() {
-                new_shader_files.insert(name.to_ascii_lowercase());
-            }
-        }
+        shipped.insert(key(&rel));
         let dest = install_dir.join(&rel);
         write_atomic_file(&dest, &bytes)?;
     }
-    if !new_shader_files.is_empty() {
-        let shader_dir = install_dir.join("shader-replace");
-        if let Ok(read_dir) = fs::read_dir(&shader_dir) {
-            for entry in read_dir.flatten() {
-                let path = entry.path();
-                if path.is_file()
-                    && !new_shader_files.contains(&entry.file_name().to_ascii_lowercase())
-                {
-                    let _ = fs::remove_file(&path);
-                }
-            }
-        }
-    }
+    prune_owned(install_dir, &shipped);
 
     Ok((launcher_bytes, installed_vodka_exe))
 }
@@ -629,46 +726,25 @@ fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u
 pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path) -> Result<UpdateInfo> {
     let info = check()?;
     if !info.update_available {
-        bail!("VODKA v{} is already up to date", info.current_version);
+        bail!("Sherex AMD v{} is already up to date", info.current_version);
     }
 
     let current_exe = std::env::current_exe().context("Locating current launcher executable")?;
-    let install_dir = if !core_exe.as_os_str().is_empty() {
-        core_exe
-            .parent()
-            .map(Path::to_owned)
-            .or_else(|| current_exe.parent().map(Path::to_owned))
-            .context("Could not determine VODKA install directory")?
-    } else {
-        current_exe
-            .parent()
-            .map(Path::to_owned)
-            .context("Could not determine VODKA install directory")?
-    };
+    // Sherex AMD: the launcher and vodka.exe ship side by side, so the install is the launcher's
+    // own folder (a saved vodka.exe path may still name the folder the install was moved from).
+    let _ = core_exe;
+    let install_dir = current_exe
+        .parent()
+        .map(Path::to_owned)
+        .context("Could not determine the Sherex AMD install directory")?;
 
     let client = http_client(Duration::from_secs(300))?;
-    let temp = match download_verified_zip(app, &client, &info, &install_dir) {
-        Ok(temp) => temp,
-        // GitHub answered the check but the download failed: take the same
-        // version from the mirror, verified against the mirror's checksums.
-        Err(github) if info.source == Source::GitHub.name() => {
-            let mirror = check_source(Source::Mirror).map_err(|e| {
-                anyhow!("Download from GitHub failed ({github:#}); the mirror could not be reached either ({e:#})")
-            })?;
-            ensure!(
-                mirror.latest_version == info.latest_version,
-                "Download from GitHub failed ({github:#}); the mirror does not have v{} yet",
-                info.latest_version
-            );
-            download_verified_zip(app, &client, &mirror, &install_dir)?
-        }
-        Err(error) => return Err(error),
-    };
+    let temp = download_verified_zip(app, &client, &info, &install_dir)?;
 
     emit_progress(
         app,
         "installing",
-        format!("Installing VODKA v{}…", info.latest_version),
+        format!("Installing Sherex AMD v{}…", info.latest_version),
         0,
         None,
     );
@@ -693,7 +769,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path) -> Res
     let mut relaunch_target = current_exe.clone();
     if let Some(new_launcher) = launcher_bytes {
         self_replace_executable(&current_exe, &new_launcher)?;
-        let canonical_launcher = install_dir.join("vodka-launcher.exe");
+        let canonical_launcher = install_dir.join(LAUNCHER_EXE);
         if canonical_launcher != current_exe {
             let _ = write_atomic_file(&canonical_launcher, &new_launcher);
             relaunch_target = canonical_launcher;
@@ -703,7 +779,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path) -> Res
     emit_progress(
         app,
         "restarting",
-        format!("Updated to v{} — restarting VODKA…", info.latest_version),
+        format!("Updated to v{} — restarting Sherex AMD…", info.latest_version),
         0,
         None,
     );
@@ -733,81 +809,185 @@ mod tests {
     }
 
     #[test]
-    fn parses_sha256sums_lines() {
-        let hash = "6d8e088e9e26c112fccf49f4655b974637f537947412da59fe8942ec71a720ae";
-        let text = format!("# release sums\n{hash}  vodka-win64.zip\n");
-        assert_eq!(parse_checksum(&text, ASSET_NAME).as_deref(), Some(hash));
-        let star = format!("{} *dist/vodka-win64.zip\n", hash.to_uppercase());
-        assert_eq!(parse_checksum(&star, ASSET_NAME).as_deref(), Some(hash));
-        assert_eq!(parse_checksum("badhash  vodka-win64.zip", ASSET_NAME), None);
+    fn manifest_prune_removes_only_old_package_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join(SHADER_DIR)).unwrap();
+        fs::write(root.join(SHADER_DIR).join("new.compute.dxil"), b"N").unwrap();
+        fs::write(root.join(SHADER_DIR).join("old.compute.dxil"), b"O").unwrap();
+        fs::create_dir_all(root.join("fsr")).unwrap();
+        fs::write(root.join("fsr/old-but-shared.dll"), b"S").unwrap();
+        fs::write(root.join("launcher-config.json"), b"{}").unwrap();
+        let keep: std::collections::HashSet<String> =
+            [format!("{SHADER_DIR}/NEW.compute.dxil"), "vodka.exe".to_owned()].iter().map(|k| key(Path::new(k))).collect();
+        assert_eq!(prune_owned(root, &keep), 1);
+        assert!(root.join(SHADER_DIR).join("new.compute.dxil").exists());
+        assert!(!root.join(SHADER_DIR).join("old.compute.dxil").exists());
+        assert!(root.join("fsr/old-but-shared.dll").exists());
+        assert!(root.join("launcher-config.json").exists());
+        // A manifest that names nothing in a folder leaves that folder alone.
+        fs::write(root.join(SHADER_DIR).join("other.compute.dxil"), b"X").unwrap();
+        let none: std::collections::HashSet<String> = ["vodka.exe".to_owned()].into_iter().collect();
+        assert_eq!(prune_owned(root, &none), 0);
     }
 
     #[test]
-    fn archive_extraction_updates_release_files_and_preserves_user_data() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_dir = dir.path().join("data");
-        fs::create_dir_all(&data_dir).unwrap();
-        let save_file = data_dir.join("settings.ini");
-        fs::write(&save_file, b"heat_haze=off\n").unwrap();
+    fn reads_the_tag_from_the_release_redirect() {
+        assert_eq!(
+            tag_from_release_url("https://github.com/lyrio4148-code/Sherex-AMD/releases/tag/1.2.28").as_deref(),
+            Some("1.2.28")
+        );
+        assert_eq!(tag_from_release_url("https://github.com/x/y/releases/tag/v1.3.0?x=1").as_deref(), Some("v1.3.0"));
+        assert_eq!(tag_from_release_url("https://github.com/x/y/releases"), None);
+        assert_eq!(tag_from_release_url("https://github.com/x/y/releases/tag/a%20b"), None);
+    }
 
-        let zip_path = dir.path().join("release.zip");
+    /// Network, with no API: `cargo test -- --ignored release_page_redirect_is_usable`.
+    #[test]
+    #[ignore]
+    fn release_page_redirect_is_usable() {
+        let info = check_by_redirect().expect("the release page redirects");
+        println!("latest v{} {:?} {:?}", info.latest_version, info.asset_url, info.checksums_url);
+        assert!(info.asset_url.as_deref().is_some_and(allowed_update_url));
+    }
+
+    #[test]
+    fn sherex_versions_order() {
+        // The old 0.1.x / 0.28 numbering is below the 1.2.x one.
+        assert!(is_newer("0.1.28", "1.2.28"));
+        assert!(is_newer("1.2.28", "1.2.29"));
+        assert!(!is_newer("1.2.28", "0.1.28"));
+        assert!(!is_newer("1.2.28", "0.28"));
+    }
+
+    #[test]
+    fn finds_the_sherex_zip_and_its_checksum() {
+        assert!(is_release_asset("Sherex-AMD-1.2.28-win64.zip"));
+        assert!(is_release_asset("sherex-amd-1.3.0-win64.zip"));
+        assert!(!is_release_asset("vodka-win64.zip"));
+        assert!(!is_release_asset("SHA256SUMS.txt"));
+        // The by-hand update zip is never taken for the full package.
+        assert!(!is_release_asset("Sherex-AMD-1.2.28-update.zip"));
+        assert!(!is_release_asset("Sherex-AMD-1.2.28-update-win64.zip"));
+        let hash = "d9a1cc1b8aee1407420aa2c38b6b8f5e163d7f19919a6bb43a646b1280ee9a12";
+        let text = format!("{hash}  Sherex-AMD-1.2.28-win64.zip\n");
+        assert_eq!(parse_checksum(&text, "Sherex-AMD-1.2.28-win64.zip").as_deref(), Some(hash));
+        assert_eq!(parse_checksum(&text, "Sherex-AMD-1.2.27-win64.zip"), None);
+    }
+
+    #[test]
+    fn sherex_zip_updates_program_files_and_keeps_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        // What a player's install holds besides the program.
+        fs::write(root.join("launcher-config.json"), b"{\"mine\":true}").unwrap();
+        fs::write(root.join("jogo.txt"), b"D:\\Jogo\n").unwrap();
+        fs::create_dir_all(root.join("logs")).unwrap();
+        fs::write(root.join("logs/launcher.log"), b"old log").unwrap();
+        fs::create_dir_all(root.join("webview")).unwrap();
+        fs::write(root.join("webview/Cookies"), b"web").unwrap();
+        fs::create_dir_all(root.join(SHADER_DIR)).unwrap();
+        fs::write(root.join(SHADER_DIR).join("retired.compute.dxil"), b"OLD").unwrap();
+        // An older version's licence, and files the player or the Runtimes page put in the
+        // folders the package shares.
+        fs::create_dir_all(root.join("licencas")).unwrap();
+        fs::write(root.join("licencas/VODKA-0.5.0-GPL-3.0-LICENSE.txt"), b"OLD").unwrap();
+        fs::create_dir_all(root.join("D3D12")).unwrap();
+        fs::write(root.join("D3D12/extra.dll"), b"MINE").unwrap();
+        fs::create_dir_all(root.join("xess")).unwrap();
+        fs::write(root.join("xess/libxess.dll"), b"MINE").unwrap();
+
+        let zip_path = root.join("release.zip");
         {
             let f = File::create(&zip_path).unwrap();
             let mut zw = zip::ZipWriter::new(f);
             let opts = SimpleFileOptions::default();
-            zw.start_file("vodka.exe", opts).unwrap();
-            zw.write_all(b"NEW-VODKA-CORE").unwrap();
-            zw.start_file("vodka-launcher.exe", opts).unwrap();
-            zw.write_all(b"NEW-LAUNCHER").unwrap();
-            zw.start_file("shader-replace/0123456789abcdef.pixel.dxil", opts)
-                .unwrap();
-            zw.write_all(b"SHADER").unwrap();
-            // Disallowed entries (traversal and user data) must be ignored.
-            zw.start_file("../escape.txt", opts).unwrap();
-            zw.write_all(b"NOPE").unwrap();
-            zw.start_file("data/settings.ini", opts).unwrap();
-            zw.write_all(b"OVERWRITE").unwrap();
+            let top = "Sherex-AMD-1.2.29/";
+            for (name, body) in [
+                ("vodka.exe", "NEW-CORE"),
+                ("sherex-launcher.exe", "NEW-LAUNCHER"),
+                ("LEIA-ME.txt", "LEIA"),
+                ("shader-replace-amd-wide/0123456789abcdef.compute.dxil", "SHADER"),
+                ("D3D12/D3D12Core.dll", "AGILITY"),
+                ("fsr/amd_fidelityfx_loader_dx12.dll", "FSR"),
+                ("licencas/LICENSE.txt", "GPL"),
+                // Never taken from a release:
+                ("launcher-config.json", "OVERWRITE"),
+                ("logs/launcher.log", "OVERWRITE"),
+                ("webview/Cookies", "OVERWRITE"),
+                ("jogo.txt", "OVERWRITE"),
+                ("data/7952987A/settings.ini", "OVERWRITE"),
+                ("../escape.txt", "NOPE"),
+            ] {
+                zw.start_file(format!("{top}{name}"), opts).unwrap();
+                zw.write_all(body.as_bytes()).unwrap();
+            }
             zw.finish().unwrap();
         }
 
-        let (launcher, installed_vodka) =
-            apply_archive(File::open(&zip_path).unwrap(), dir.path()).unwrap();
+        let (launcher, installed_vodka) = apply_archive(File::open(&zip_path).unwrap(), root).unwrap();
         assert!(installed_vodka);
         assert_eq!(launcher.as_deref(), Some(b"NEW-LAUNCHER".as_slice()));
-        assert_eq!(fs::read(dir.path().join("vodka.exe")).unwrap(), b"NEW-VODKA-CORE");
-        assert_eq!(
-            fs::read(dir.path().join("shader-replace/0123456789abcdef.pixel.dxil")).unwrap(),
-            b"SHADER"
-        );
-        // User data untouched!
-        assert_eq!(fs::read(&save_file).unwrap(), b"heat_haze=off\n");
-        assert!(!dir.path().parent().unwrap().join("escape.txt").exists());
+        assert_eq!(fs::read(root.join("vodka.exe")).unwrap(), b"NEW-CORE");
+        assert_eq!(fs::read(root.join("LEIA-ME.txt")).unwrap(), b"LEIA");
+        assert_eq!(fs::read(root.join("D3D12/D3D12Core.dll")).unwrap(), b"AGILITY");
+        assert_eq!(fs::read(root.join("fsr/amd_fidelityfx_loader_dx12.dll")).unwrap(), b"FSR");
+        assert_eq!(fs::read(root.join(SHADER_DIR).join("0123456789abcdef.compute.dxil")).unwrap(), b"SHADER");
+        // A shader and a licence the release no longer ships are removed (old files replaced).
+        assert!(!root.join(SHADER_DIR).join("retired.compute.dxil").exists());
+        assert!(!root.join("licencas/VODKA-0.5.0-GPL-3.0-LICENSE.txt").exists());
+        assert_eq!(fs::read(root.join("licencas/LICENSE.txt")).unwrap(), b"GPL");
+        // Folders shared with the Runtimes page and the player keep their extra files.
+        assert_eq!(fs::read(root.join("D3D12/extra.dll")).unwrap(), b"MINE");
+        assert_eq!(fs::read(root.join("xess/libxess.dll")).unwrap(), b"MINE");
+        // The player's settings, logs and browser data are untouched.
+        assert_eq!(fs::read(root.join("launcher-config.json")).unwrap(), b"{\"mine\":true}");
+        assert_eq!(fs::read(root.join("jogo.txt")).unwrap(), b"D:\\Jogo\n");
+        assert_eq!(fs::read(root.join("logs/launcher.log")).unwrap(), b"old log");
+        assert_eq!(fs::read(root.join("webview/Cookies")).unwrap(), b"web");
+        assert!(!root.join("data").exists());
+        // Nothing went into a nested release folder or outside the install.
+        assert!(!root.join("Sherex-AMD-1.2.29").exists());
+        assert!(!root.parent().unwrap().join("escape.txt").exists());
     }
 
     #[test]
     fn allowed_github_hosts_rejects_untrusted_urls() {
         assert!(allowed_update_url(
-            "https://github.com/skuza-oss/vodka/releases/download/v0.2.0/vodka-win64.zip"
+            "https://github.com/lyrio4148-code/Sherex-AMD/releases/download/1.2.28/Sherex-AMD-1.2.28-win64.zip"
         ));
-        assert!(allowed_update_url(
-            "https://objects.githubusercontent.com/abc/vodka-win64.zip"
-        ));
-        assert!(!allowed_update_url("http://github.com/skuza-oss/vodka"));
-        assert!(allowed_update_url(
-            "https://git.gtahub.st/attachments/0b5a598c-ceb8-453a-b96b-795148bcf850"
-        ));
-        assert!(!allowed_update_url("https://git.gtahub.st.evil.example/x.zip"));
-        assert!(!allowed_update_url("https://evil.example.com/vodka-win64.zip"));
+        assert!(allowed_update_url("https://objects.githubusercontent.com/abc/Sherex-AMD-1.2.28-win64.zip"));
+        assert!(!allowed_update_url("http://github.com/lyrio4148-code/Sherex-AMD"));
+        assert!(!allowed_update_url("https://evil.example.com/Sherex-AMD-1.2.28-win64.zip"));
     }
 
-    /// Network: `cargo test -- --ignored mirror_release_is_usable`.
+    /// A real release zip (`SHEREX_ZIP=<path> cargo test -- --ignored real_release_zip_applies`):
+    /// every program file lands at the install's root, nothing else is written.
     #[test]
     #[ignore]
-    fn mirror_release_is_usable() {
-        let info = check_source(Source::Mirror).expect("mirror answers");
-        assert_eq!(info.source, "git.gtahub.st");
+    fn real_release_zip_applies() {
+        let zip = std::env::var("SHEREX_ZIP").expect("SHEREX_ZIP names a release zip");
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("launcher-config.json"), b"{}").unwrap();
+        let (launcher, vodka) = apply_archive(File::open(&zip).unwrap(), dir.path()).unwrap();
+        assert!(vodka && launcher.is_some());
+        for must in ["vodka.exe", "LEIA-ME.txt", "D3D12/D3D12Core.dll", "fsr/amd_fidelityfx_loader_dx12.dll"] {
+            assert!(dir.path().join(must).is_file(), "{must} missing");
+        }
+        assert!(fs::read_dir(dir.path().join(SHADER_DIR)).unwrap().count() > 100);
+        assert_eq!(fs::read(dir.path().join("launcher-config.json")).unwrap(), b"{}");
+        let tops: Vec<_> = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        println!("{tops:?}");
+        assert!(!tops.iter().any(|t| t.to_string_lossy().to_ascii_lowercase().starts_with("sherex-amd")));
+    }
+
+    /// Network: `cargo test -- --ignored github_release_is_usable`.
+    #[test]
+    #[ignore]
+    fn github_release_is_usable() {
+        let info = check_source(Source::GitHub).expect("GitHub answers");
         assert!(info.asset_url.as_deref().is_some_and(allowed_update_url));
         assert!(info.checksums_url.as_deref().is_some_and(allowed_update_url));
-        println!("mirror latest v{} {:?}", info.latest_version, info.asset_url);
+        println!("latest v{} {:?} (update: {})", info.latest_version, info.asset_name, info.update_available);
     }
 }

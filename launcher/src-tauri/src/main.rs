@@ -208,6 +208,15 @@ async fn import_runtime(
     .map_err(|error| error.to_string())?
 }
 
+/// Sherex AMD: whether Play may skip preparing the shaders (they were prepared to the end for
+/// this install, game and driver).
+#[tauri::command]
+async fn shaders_prepared(config: Config) -> Reply<bool> {
+    async_runtime::spawn_blocking(move || Ok(process::shaders_prepared(&config)))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 async fn check_update() -> Reply<updater::UpdateInfo> {
     async_runtime::spawn_blocking(|| reply(updater::check()))
@@ -244,6 +253,8 @@ const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("fluxer", "https://fluxer.gg/KWtkSeP9"),
     ("larpcity-releases", "https://github.com/larpcity/larp/releases"),
     ("nvidia-driver", "https://www.nvidia.com/en-us/geforce/drivers/"),
+    // Sherex AMD: where the Sherex AMD updates are published (the updater downloads from here).
+    ("sherex-releases", "https://github.com/lyrio4148-code/Sherex-AMD/releases"),
 ];
 
 /// The folder `vodka.exe` runs from (its runtimes, the MFG ini), or the
@@ -328,6 +339,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             updater::cleanup_old_launcher();
+            // Sherex AMD: a release extracted over an older one by hand leaves no old files behind.
+            updater::prune_stale_files();
             let user_data = Path::new("F:/UserData");
             let portable = std::env::current_exe()
                 .ok()
@@ -375,6 +388,7 @@ fn main() {
             install_runtimes,
             import_runtime,
             check_update,
+            shaders_prepared,
             install_update,
             open_logs,
             open_link,
