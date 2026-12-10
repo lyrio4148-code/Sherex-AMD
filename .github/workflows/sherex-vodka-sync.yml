@@ -252,3 +252,20 @@ jobs:
           if ('${{ vars.SHEREX_DRAFT }}' -eq 'true') { $draft = @('--draft') }
           gh release create $v --repo $env:GITHUB_REPOSITORY --target ${{ github.ref_name }} --title "Sherex AMD $v" --notes-file notes.md @draft "dist\Sherex-AMD-$v-win64.zip" "dist\Sherex-AMD-$v-update.zip" "dist\SHA256SUMS.txt"
           exit $LASTEXITCODE
+
+      # Qualquer outra falha (testes, compilacao, pacote, publicacao) tambem vira issue: versao com
+      # problema nunca sobe, e a issue aberta segura as proximas tentativas ate alguem resolver.
+      - name: Falhou - abre issue
+        if: failure() && steps.merge.outputs.code != '2' && steps.merge.outputs.code != '3'
+        shell: powershell
+        run: |
+          $run = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+          $body = @"
+          A VODKA $env:TO saiu, mas o Sherex AMD novo nao foi publicado: um passo falhou (testes, compilacao, pacote ou publicacao).
+
+          Log: $run
+
+          Depois de corrigir, feche esta issue e rode o workflow de novo (Actions -> Sherex segue a VODKA -> Run workflow).
+          "@
+          $body | Out-File -Encoding utf8 issue.md
+          gh issue create --repo $env:GITHUB_REPOSITORY --title "VODKA $env:TO precisa de revisao" --body-file issue.md
