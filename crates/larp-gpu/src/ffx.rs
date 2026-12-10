@@ -26,6 +26,9 @@ pub const PARAMETER: u32 = 6;
 /// Description types (`ffx_api.h`, `ffx_api_dx12.h`, `ffx_upscale.h`,
 /// `ffx_framegeneration.h`).
 pub const QUERY_GET_VERSIONS: u64 = 4;
+/// VIctory 8 GB: `FFX_API_DESC_TYPE_OVERRIDE_VERSION` (`ffxOverrideVersion`), chained to a
+/// create description to pick a provider by id (`LARP_FSR_VERSION`, from the larp AMD channel).
+pub const OVERRIDE_VERSION: u64 = 5;
 pub const QUERY_GET_PROVIDER_VERSION: u64 = 6;
 pub const CREATE_BACKEND_DX12: u64 = 0x0000_0002;
 pub const CREATE_UPSCALE: u64 = 0x0001_0000;
@@ -198,6 +201,13 @@ impl Header {
 pub struct BackendDx12 {
     pub header: Header,
     pub device: *mut c_void,
+}
+
+/// VIctory 8 GB: `ffxOverrideVersion`, a provider version id to make in place of the newest.
+#[repr(C)]
+pub struct OverrideVersion {
+    pub header: Header,
+    pub version_id: u64,
 }
 
 /// `ffxQueryDescGetVersions`.

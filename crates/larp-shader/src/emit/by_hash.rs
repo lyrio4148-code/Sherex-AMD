@@ -60,7 +60,7 @@ const S_NOP: u32 = 0xBF80_0000;
 
 /// The rules of [`CODE`] for a program's GFX10 code as stored, on this host, in the table's
 /// order: a program may have several, each a stretch of its own.
-pub(super) fn code_rules(code: &[u8]) -> impl Iterator<Item = &'static Code> {
+fn code_rules(code: &[u8]) -> impl Iterator<Item = &'static Code> {
     let (len, fnv) = (code.len(), code_key(code));
     CODE.iter()
         .filter(|r| r.every_host || super::host_uses_wave32())
@@ -363,19 +363,9 @@ fn lowering_of(h: u64) -> Lowering {
         ordered_views: ORDERED_VIEWS.contains(&h),
         exchanged_adds: EXCHANGED_ADDS.contains(&h),
         // The shadow and raster classifiers access packed tile flags through R32_UINT.
-        // Off by default (LARP_CLASSIFIER_UINT=1 turns it back on): with it on the
-        // tiled shadows broke on the RTX 5060 (the scene lost most of its shadows).
-        uint_buffer: (classifier_uint()
-            && matches!(h, 0x9991e29feaa26e3e | 0x67353810417f6c19 | 0x4e9b58cc637d9272))
+        uint_buffer: matches!(h, 0x9991e29feaa26e3e | 0x67353810417f6c19 | 0x4e9b58cc637d9272)
             .then_some((4, 480)),
     }
-}
-
-/// Whether the classifiers' packed tile flags are typed R32_UINT
-/// (`LARP_CLASSIFIER_UINT`): off unless asked, see [`lowering_of`].
-fn classifier_uint() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LARP_CLASSIFIER_UINT").is_some())
 }
 
 thread_local! {
@@ -425,28 +415,6 @@ pub(super) fn current_lowering() -> Lowering {
 /// (d3e5b737ea7cc150), whose APPROXIMATE local-waves form also leaves early-outs out, chose
 /// another form with it and stays as it was.
 pub(super) const STRIPPED_GONE: &[u64] = include!("by_hash/stripped_gone.rs");
-
-/// Programs of [`STRIPPED_GONE`] whose stripped forms also leave out the cautious half of the
-/// stall guard (`ir::loops_open`): the tiled shadow programs, which keep skips to it and fall
-/// to the approximate local-waves form with them (5 each in the first three). Their marks already end every loop
-/// of a region for a wave with no lane left. Keyed by hash so that the water program the guard
-/// was written for (CS_TransmissionVolumetrics_Tiled, dark 8 x 8 slabs without it) keeps it.
-pub(super) const LOOPS_OPEN: &[u64] = &[
-    0xd7db57731ada919b, // CS_ShadowRenderTiledCascadesAlphaPPPC
-    0xb4b0427232707598, // CS_ShadowRenderTiledMiscHairPPPC
-    0xabd7a22106898c66, // CS_ShadowRenderTiledMiscHairAlphaPPPC
-    0xf133e35efed2a48a, // CS_ShadowRenderTiledCascadesAlphaCBPPPC
-    0x20b78ee12ecdb57d, // CS_ShadowRenderTiledCascadesCBPPPC
-    0xce79e9eba7ae0348, // CS_ShadowRenderTiledCascadesPPPC
-    0xfa0bd10a35bfef3c, // CS_ShadowRenderTiledMiscAlphaPPPC
-    0x922e1d0ee1e19a85, // CS_ShadowRenderTiledCascadesAlphaCB
-    0xbe6ce5d849d51127, // CS_ShadowRenderTiledCascadesCB
-];
-
-/// Whether the program in `c` is one of [`LOOPS_OPEN`].
-pub(super) fn loops_open(c: &Container) -> bool {
-    LOOPS_OPEN.contains(&hash(c))
-}
 
 /// Whether the program in `c` is one of [`STRIPPED_GONE`].
 pub(super) fn stripped_gone(c: &Container) -> bool {
@@ -618,52 +586,17 @@ impl Feed {
 }
 
 #[cfg(test)]
-mod loops_open_tests {
+mod tests {
     use super::*;
 
-    /// The nine tiled shadow programs that leave the cautious stall guard out.
-    const SHADOWS: [u64; 9] = [
-        0xd7db57731ada919b,
-        0xb4b0427232707598,
-        0xabd7a22106898c66,
-        0xf133e35efed2a48a,
-        0x20b78ee12ecdb57d,
-        0xce79e9eba7ae0348,
-        0xfa0bd10a35bfef3c,
-        0x922e1d0ee1e19a85,
-        0xbe6ce5d849d51127,
-    ];
-
-    /// CS_TV_Tiled, the water program the cautious guard was written for.
-    const WATER: u64 = 0x5dc3b25986622949;
-
-    #[test]
-    fn the_table_holds_the_nine_shadow_programs_and_nothing_else() {
-        let mut table = LOOPS_OPEN.to_vec();
-        table.sort_unstable();
-        let mut shadows = SHADOWS.to_vec();
-        shadows.sort_unstable();
-        assert_eq!(table, shadows);
-    }
-
-    #[test]
-    fn every_shadow_program_is_also_stripped_gone() {
-        // The table only narrows STRIPPED_GONE: a program outside it never reaches the guard.
-        for h in SHADOWS {
-            assert!(stripped_gone_of(h), "{h:#018x}");
-        }
-    }
-
-    #[test]
-    fn the_water_program_keeps_the_cautious_guard() {
-        // It is stripped like the shadows, so only this table keeps the guard on for it.
-        assert!(stripped_gone_of(WATER));
-        assert!(!LOOPS_OPEN.contains(&WATER));
-    }
-
+    /// Each program once per table: of a hash [`TABLE`], [`WHOLE`] or [`OWN_BARRIERS`] names
+    /// twice only the first entry would be read, and a list that names one twice holds a copy
+    /// meant for another program. ([`CODE`] may hold several stretches of one program's code.)
+    /// The tables are grouped by program family, not sorted; lookups and [`rules_for`] do not
+    /// depend on the order.
     #[test]
     fn tables_name_each_program_once() {
-        let tables: [(&str, Vec<u64>); 13] = [
+        let tables: [(&str, Vec<u64>); 12] = [
             ("TABLE", TABLE.iter().map(|e| e.0).collect()),
             ("WHOLE", WHOLE.iter().map(|e| e.0).collect()),
             ("OWN_BARRIERS", OWN_BARRIERS.iter().map(|e| e.0).collect()),
@@ -676,7 +609,6 @@ mod loops_open_tests {
             ("ORDERED_VIEWS", ORDERED_VIEWS.to_vec()),
             ("EXCHANGED_ADDS", EXCHANGED_ADDS.to_vec()),
             ("STRIPPED_GONE", STRIPPED_GONE.to_vec()),
-            ("LOOPS_OPEN", LOOPS_OPEN.to_vec()),
         ];
         for (name, table) in tables {
             let mut seen = std::collections::HashSet::new();
@@ -686,32 +618,6 @@ mod loops_open_tests {
                 .map(|h| format!("{h:016x}"))
                 .collect();
             assert!(twice.is_empty(), "{name} names {twice:?} more than once");
-        }
-    }
-}
-
-#[cfg(test)]
-mod tiled_shadow_tests {
-    use super::stripped_gone_of;
-
-    #[test]
-    fn tiled_shadows_keep_distinct_routes_and_guarded_fallbacks() {
-        let paired = [
-            0xab5455fc6abb804f, 0x31d703207b51549a, 0x1d44a723bdebbf27,
-            0x65de113e23fa4fdd, 0x466ec41d3f9d24c0, 0x56f3bf2d9388e5a7,
-            0x240cb516c1af0bc3, 0xb4b0427232707598, 0xabd7a22106898c66,
-            0xd7db57731ada919b, 0x804b342cb4b9d1e9, // existing MiscCB route
-        ];
-        for h in paired {
-            assert_eq!(super::rule_of(h), Some(super::Rule::LanePairs), "{h:016x}");
-            assert!(stripped_gone_of(h), "missing guarded fallback: {h:016x}");
-        }
-        // The six #432 routes, plus the translated fallback for plain Cascades.
-        for h in [0xf133e35efed2a48a, 0x20b78ee12ecdb57d, 0xce79e9eba7ae0348,
-                  0xfa0bd10a35bfef3c, 0x922e1d0ee1e19a85, 0xbe6ce5d849d51127,
-                  0x191ecaed66eea3b1] {
-            assert_eq!(super::rule_of(h), None, "{h:016x}");
-            assert!(stripped_gone_of(h), "missing guarded form: {h:016x}");
         }
     }
 }

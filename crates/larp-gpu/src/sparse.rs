@@ -246,6 +246,32 @@ fn tier(device: &ID3D12Device) -> i32 {
     tier
 }
 
+/// VIctory 8 GB, from the larp AMD channel: `LARP_WHOLE` (`positions`, `structures`, `geometry`,
+/// comma-separated; `none`): buffers of these classes are made whole, the others reserved where
+/// the device can. Unset: `structures` on an AMD host, none elsewhere.
+///
+/// On AMD the title's structure memory in reserved buffers stopped the card at the world's first
+/// frames (DXGI_ERROR_DEVICE_HUNG; an RX 7600 on Windows 10, a boot into a house, most boots).
+/// With it whole: 6 boots of 6 passed.
+fn whole_asked(class: Class) -> bool {
+    static ASKED: std::sync::OnceLock<[bool; CLASSES]> = std::sync::OnceLock::new();
+    ASKED.get_or_init(|| {
+        let v = std::env::var("LARP_WHOLE")
+            .unwrap_or_else(|_| if larp_shader::emit::host_amd() { "structures".into() } else { String::new() });
+        let has = |name: &str| v.split(',').any(|w| w.trim() == name);
+        let asked = [has("positions"), has("structures"), has("geometry")];
+        if asked.iter().any(|&a| a) {
+            tracing::info!(
+                positions = asked[0],
+                structures = asked[1],
+                geometry = asked[2],
+                "reserved buffers: these classes are made whole (LARP_WHOLE; structures by default on AMD)"
+            );
+        }
+        asked
+    })[class as usize]
+}
+
 /// A buffer of `class` was made whole where a reserved one was asked for (counted).
 pub(crate) fn whole(class: Class) {
     WHOLE[class as usize].fetch_add(1, Ordering::Relaxed);
@@ -258,7 +284,7 @@ impl Sparse {
     /// whole.
     pub(crate) fn new(size: u64, chunk: u64, state: D3D12_RESOURCE_STATES, class: Class) -> Option<Arc<Sparse>> {
         let host = crate::host::host()?;
-        if tier(&host.device) < class.tier() || chunk == 0 || !chunk.is_multiple_of(TILE) {
+        if tier(&host.device) < class.tier() || chunk == 0 || !chunk.is_multiple_of(TILE) || whole_asked(class) {
             return None;
         }
         let width = size.max(1).next_multiple_of(chunk);

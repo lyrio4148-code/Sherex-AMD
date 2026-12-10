@@ -233,8 +233,35 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
     let Some(mut backend) = ffx::backend() else { return refused("no host device", ffx::ERROR) };
     let version = title_version(desc);
     let mut version_desc = UpscaleVersion { header: Header::new(ffx::CREATE_UPSCALE_VERSION), version: version.unwrap_or(0) };
+    // VIctory 8 GB, from the larp AMD channel: `LARP_FSR_VERSION` (`4`, `3`, `4.1.2`, ...) picks
+    // the newest upscaler the runtime offers whose name is it or starts with it plus a dot (FSR
+    // 4.1.2 on an RX 6600, as our other ports run it), in place of the runtime's own pick.
+    let mut override_desc = std::env::var("LARP_FSR_VERSION")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .and_then(|want| {
+            let offered = ffx::versions(ffx::CREATE_UPSCALE);
+            let found = offered.iter().find(|(_, name)| name == &want || name.starts_with(&format!("{want}.")));
+            match found {
+                Some((id, name)) => {
+                    tracing::info!(requested = %want, selected = %name, id = format_args!("{id:#x}"), "FSR: overriding upscaler version (LARP_FSR_VERSION)");
+                    Some(ffx::OverrideVersion { header: Header::new(ffx::OVERRIDE_VERSION), version_id: *id })
+                }
+                None => {
+                    let names: Vec<&str> = offered.iter().map(|(_, n)| n.as_str()).collect();
+                    tracing::warn!(requested = %want, offered = ?names, "FSR: LARP_FSR_VERSION names no offered upscaler; the runtime's own pick is made");
+                    None
+                }
+            }
+        });
     if version.is_some() {
+        if let Some(ov) = override_desc.as_mut() {
+            version_desc.header.next = &mut ov.header;
+        }
         backend.header.next = &mut version_desc.header;
+    } else if let Some(ov) = override_desc.as_mut() {
+        backend.header.next = &mut ov.header;
     }
     let mut create = CreateUpscale {
         header: Header { kind: ffx::CREATE_UPSCALE, next: &mut backend.header },

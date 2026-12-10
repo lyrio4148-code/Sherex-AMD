@@ -99,6 +99,25 @@ fn build() -> &'static [u8; 32] {
         // And whether the host is NVIDIA's, whose graphics stages read user
         // data at rows the driver cannot know (`larp_shader::emit::USER_ZERO`).
         hash.update(&[u8::from(larp_shader::emit::host_nvidia())]);
+        // VIctory 8 GB: and the AMD forms as they come out on this host (the host
+        // device is made by now): AMD under Windows, the structure builder's fences,
+        // the pixel heap index's first lane, killed lanes leaving at the kill, and
+        // `LARP_COHERENT_VIEWS` (read by name in the loop below as well).
+        hash.update(b"vodka-engine-larp-amd-translator");
+        hash.update(&[
+            u8::from(larp_shader::emit::host_amd()),
+            u8::from(larp_shader::emit::bvh_fences_enabled()),
+            u8::from(larp_shader::emit::heap_first_lane_enabled()),
+        ]);
+        // (the larp AMD channel's translator: `LARP_NO_LIVE_QUADS` as it comes out on this host)
+        if let Some(value) = larp_shader::emit::no_live_quads_key() {
+            hash.update(b"LARP_NO_LIVE_QUADS=");
+            hash.update(value.as_bytes());
+            hash.update(&[0]);
+        }
+        if let Some(value) = std::env::var_os("LARP_COHERENT_VIEWS") {
+            hash.update(value.as_encoded_bytes());
+        }
         // So are the switches a translation reads: without them here a
         // run with a translator switch set is served the translations an
         // earlier run of the same executable cached with the switch unset.

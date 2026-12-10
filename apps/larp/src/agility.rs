@@ -14,10 +14,12 @@
 //! `larp.exe`. vkd3d-proton reads neither export.
 
 /// The version of the runtime in `D3D12\` (`D3D12_SDK_VERSION` of package
-/// 1.620.2).
+/// 1.620.2 upstream). VIctory 8 GB: 621, the package 1.621.0 every larp of
+/// ours runs with (`D3D12Core.dll` 1.621.0, signed by Microsoft, checked):
+/// asking for another version than the file's makes Windows refuse it.
 #[unsafe(no_mangle)]
 #[used]
-pub static D3D12SDKVersion: u32 = 620;
+pub static D3D12SDKVersion: u32 = 621;
 
 /// A pointer to a constant string, as the export is declared in C
 /// (`const char*`).

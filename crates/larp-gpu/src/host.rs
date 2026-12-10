@@ -1746,6 +1746,19 @@ fn create() -> windows::core::Result<Host> {
             .and_then(|a| a.GetDesc1().ok())
             .is_some_and(|d| d.VendorId == 0x10de);
         larp_shader::emit::set_host_nvidia(nvidia);
+        // VIctory 8 GB: the AMD forms of the larp AMD channel (Windows only: under Wine the
+        // programs go to vkd3d-proton and RADV, which those forms were not measured on).
+        let amd = adapter.as_ref().and_then(|a| a.GetDesc1().ok()).is_some_and(|d| d.VendorId == 0x1002) && !on_wine();
+        larp_shader::emit::set_host_amd(amd);
+        if amd {
+            tracing::info!(
+                bvh_fences = larp_shader::emit::bvh_fences_enabled(),
+                heap_first_lane = larp_shader::emit::heap_first_lane_enabled(),
+                no_live_quads = ?larp_shader::emit::no_live_quads_key(),
+                coherent_views = std::env::var("LARP_COHERENT_VIEWS").unwrap_or_else(|_| "default (on)".into()),
+                "VIctory RX 6600: AMD host; translator: the larp AMD channel's (VODKA engine + larp AMD translator)"
+            );
+        }
         if nvidia && larp_shader::emit::host_float_bits() != 0 {
             tracing::info!(
                 bits = larp_shader::emit::host_float_bits(),

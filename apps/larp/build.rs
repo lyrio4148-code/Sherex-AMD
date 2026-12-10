@@ -33,6 +33,87 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
     }
     replacements();
+    amd_wide_replacements();
+}
+
+/// Sherex AMD: the larp AMD channel's replacement shaders (`shaders/replace-amd/`, from larp
+/// 1.2.3-amd.2 + port-gellhorn), compiled for an AMD card's view heap of 2,097,152 descriptors
+/// into `target/shader-replace-amd-wide/` (what `LARP_SHADER_REPLACE` names in `jogar-sherex-amd.cmd`).
+///
+/// A replacement shader that includes `view_heap_layout.hlsli` finds the heap's null slot and its
+/// reserved slots from `LARP_VIEW_HEAP_SIZE`, fixed when it is compiled. VODKA's engine makes the
+/// host view heap 2,097,152 views on AMD (`descriptor::host` `UNCAPPED_VIEWS`; NVIDIA: 1,000,000)
+/// but loads one build only, made for 1,000,000: on an RX 6600 `CS_FormulaOperation`
+/// (0aa7934094794dbf) then read the wrong descriptors, looped and hung the card on entering the
+/// world (DXGI_ERROR_DEVICE_HUNG). The larp AMD channel builds a `heap-2097152` variant beside the
+/// default one and picks it on such a host; here that variant is the only build, with the same dxc
+/// flags as there (-O3, -Qstrip_reflect, -Qstrip_debug), and the `.views`/`.interface` files beside it.
+fn amd_wide_replacements() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+    let shaders = repo.join("shaders");
+    let sources = shaders.join("replace-amd");
+    let out = repo.join("target").join("shader-replace-amd-wide");
+    println!("cargo:rerun-if-changed={}", out.display());
+    let Ok(entries) = std::fs::read_dir(&sources) else {
+        return;
+    };
+    let mut files: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    files.sort();
+    std::fs::create_dir_all(&out).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
+    let mut include = None;
+    newest_include(&shaders, &mut include);
+    let mut compiler: Option<PathBuf> = None;
+    let mut failed: Vec<String> = Vec::new();
+    for path in &files {
+        let (Some(name), Some(kind)) =
+            (path.file_stem().and_then(|s| s.to_str()), path.extension().and_then(|e| e.to_str()))
+        else {
+            continue;
+        };
+        if !matches!(kind, "hlsl" | "views" | "interface") {
+            continue;
+        }
+        let Some(profile) = profile(name) else {
+            failed.push(format!("{}: not named <16 hex digits>.<compute|pixel|vertex|mesh>.{kind}", path.display()));
+            continue;
+        };
+        let from = modified(path);
+        if kind != "hlsl" {
+            let to = out.join(format!("{name}.{kind}"));
+            if modified(&to) < from
+                && let Err(e) = std::fs::copy(path, &to)
+            {
+                failed.push(format!("{}: {e}", to.display()));
+            }
+            continue;
+        }
+        let to = out.join(format!("{name}.dxil"));
+        if modified(&to).is_some_and(|made| Some(made) >= from && Some(made) >= include) {
+            continue;
+        }
+        let source = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let wide = source.lines().any(|line| line.trim() == "#include \"view_heap_layout.hlsli\"");
+        let dxc = compiler.get_or_insert_with(dxc).clone();
+        let part = to.with_extension("dxil.part");
+        let mut command = Command::new(&dxc);
+        command.args(["-nologo", "-T", profile, "-E", "main", "-HV", "2021", "-O3", "-Qstrip_reflect", "-Qstrip_debug"]);
+        if wide {
+            command.arg("-DLARP_VIEW_HEAP_SIZE=2097152u");
+        }
+        let run = command.arg(path).arg("-Fo").arg(&part).output();
+        match run {
+            Err(e) => failed.push(format!("dxc ({}) did not start: {e}; name the compiler in DXC", dxc.display())),
+            Ok(r) if !r.status.success() => {
+                failed.push(format!("{}:\n{}", path.display(), String::from_utf8_lossy(&r.stderr)))
+            }
+            Ok(_) => {
+                if let Err(e) = std::fs::rename(&part, &to) {
+                    failed.push(format!("{}: {e}", to.display()));
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "AMD replacement shaders:\n{}", failed.join("\n"));
 }
 
 /// A replacement's stage names and dxc's target profiles.

@@ -246,6 +246,45 @@ fn made() -> Option<&'static Ready> {
     READY.get().and_then(Option::as_ref)
 }
 
+/// VIctory 8 GB, from the larp AMD channel: whether the dispatches that trace are held back now
+/// (dropped, as before [`Ready`]): for `LARP_RT_HOLD_FRAMES` frames (60 on an AMD host, else 0)
+/// from the first one that traces, and again from the first after [`HOLD_GAP`] frames with none
+/// (a loading screen).
+///
+/// On AMD the device hung (DXGI_ERROR_DEVICE_HUNG) at the first frames that traced on entering
+/// the world (an RX 7600 on Windows 10; most boots into a house): not with those dispatches
+/// dropped, nor with them held back 300 frames. So it is the first tracing frames meeting the
+/// world's loading, not what is traced.
+fn held() -> bool {
+    static FRAMES: OnceLock<u64> = OnceLock::new();
+    let frames = *FRAMES.get_or_init(|| {
+        let asked = std::env::var("LARP_RT_HOLD_FRAMES").ok().and_then(|v| v.trim().parse().ok());
+        let n = asked.unwrap_or(if larp_shader::emit::host_amd() { 60 } else { 0 });
+        if n > 0 {
+            tracing::info!(
+                frames = n,
+                "host ray tracing: the first frames that trace after a stretch without are held back \
+                 (LARP_RT_HOLD_FRAMES)"
+            );
+        }
+        n
+    });
+    if frames == 0 {
+        return false;
+    }
+    static START: AtomicU64 = AtomicU64::new(0);
+    static LAST: AtomicU64 = AtomicU64::new(u64::MAX);
+    let now = crate::frame::current();
+    let last = LAST.swap(now, Ordering::Relaxed);
+    if last == u64::MAX || now > last.saturating_add(HOLD_GAP) {
+        START.store(now, Ordering::Relaxed);
+    }
+    now < START.load(Ordering::Relaxed) + frames
+}
+
+/// Frames without a dispatch that traces after which [`held`] holds the next ones back again.
+const HOLD_GAP: u64 = 30;
+
 fn make_ready() -> Option<Ready> {
     let _zone = larp_tracy::zone!("ray tracing: set-up");
     let host = host()?;
@@ -1359,6 +1398,10 @@ pub(crate) fn structure(list: &HostList, title: Option<u64>, hash: &str, view: u
     #[cfg(not(feature = "diagnostics"))]
     let _ = view;
     let ready = made();
+    if ready.is_some() && held() {
+        count(hash, P_DROPPED);
+        return None;
+    }
     let Some(ready) = ready else {
         count(hash, P_DROPPED);
         static ONCE: std::sync::Once = std::sync::Once::new();
@@ -2001,7 +2044,7 @@ impl Drop for Remake {
 /// (an in-place rebuild changes what a top level holds). False before [`Ready`] is made: the
 /// dispatch is dropped (counted for `hash`).
 pub(crate) fn heap_structures(list: &HostList, hash: &str) -> bool {
-    if made().is_none() {
+    if made().is_none() || held() {
         count(hash, P_DROPPED);
         return false;
     }

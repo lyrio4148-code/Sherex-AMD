@@ -117,6 +117,16 @@ impl Pending {
         if self.made.get().is_some() {
             return;
         }
+        // VIctory 8 GB, from the larp AMD channel: a pipeline AMD's compiler crashes on is left
+        // out (as one that does not translate), without asking the driver.
+        if let Some(why) = amd_left_out(&self.shaders) {
+            tracing::info!(shaders = ?self.shaders, reason = why, "pipeline: left out");
+            let _ = self.made.set(None);
+            let (lock, done) = &DONE;
+            let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+            done.notify_all();
+            return;
+        }
         let host = || match &self.base {
             None => HostPipeline::new(&self.shaders, self.graphics.as_deref(), false),
             Some(base) => {
@@ -1273,10 +1283,33 @@ fn next() -> Arc<Pending> {
 /// translation on the same threads, 2.06 times): 8 / 1.24 = 6.5 and
 /// 24 / 2.06 = 11.7 compiles' worth at once. Offline, 32 threads made the
 /// 83,579 listed pipelines anew in 253 s.
+///
+/// VIctory 8 GB, from the larp AMD channel: the breakable glass's alpha prepass pixel program,
+/// which crashes AMD's `amdxc64` compiler (RX 9060 XT / 9070 XT reports), is left out on an AMD
+/// host unless `LARP_AMD_GLASS_PREPASS=1`.
+const AMD_GLASS_PREPASS: &str = "cad3ecfdcdcf2a7d";
+
+fn amd_left_out(shaders: &[Arc<Shader>]) -> Option<&'static str> {
+    static KEEP: OnceLock<bool> = OnceLock::new();
+    if *KEEP.get_or_init(|| std::env::var_os("LARP_AMD_GLASS_PREPASS").is_some_and(|v| v == "1")) {
+        return None;
+    }
+    (larp_shader::emit::host_amd() && shaders.iter().any(|s| s.hash.eq_ignore_ascii_case(AMD_GLASS_PREPASS)))
+        .then_some("AMD amdxc64 breakable-glass prepass crash workaround (LARP_AMD_GLASS_PREPASS=1 keeps it)")
+}
+
 fn worker_count() -> usize {
     let logical = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let workers = (logical * 3 / 4).clamp(2, 24);
-    tracing::info!(workers, "host pipeline workers: started");
+    let mut workers = (logical * 3 / 4).clamp(2, 24);
+    // VIctory 8 GB, from the larp AMD channel: `LARP_PRELOAD_THREADS` (a number) wins; unset, an
+    // AMD host gets at most 8 (amdxc64's compiler crashed with more at once, larp #208).
+    let asked = std::env::var("LARP_PRELOAD_THREADS").ok().and_then(|v| v.trim().parse::<usize>().ok());
+    if let Some(n) = asked {
+        workers = n.clamp(1, 32);
+    } else if larp_shader::emit::host_amd() {
+        workers = workers.min(8);
+    }
+    tracing::info!(workers, logical, amd = larp_shader::emit::host_amd(), "host pipeline workers: started");
     workers
 }
 

@@ -908,10 +908,47 @@ pub fn prepare_shaders(
                     .then(|| Host::new().ok().map(|h| (h, host::stub_ps())))
                     .flatten();
                 while let Some(bytes) = containers.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    // VIctory 8 GB (diagnostics): `LARP_PREPARE_ONLY=<hash>,...` takes those
+                    // programs alone (the rest are counted done untouched); with
+                    // `LARP_PREPARE_DUMP=<folder>` each one taken is written there as
+                    // `<hash>.dxbc`, so a later run reads only them (that folder as the path).
+                    let tag = blake3::hash(bytes).to_hex()[..16].to_owned();
+                    if let Ok(only) = std::env::var("LARP_PREPARE_ONLY")
+                        && !only.split(',').any(|h| h.trim().eq_ignore_ascii_case(&tag))
+                    {
+                        done.fetch_add(1, Ordering::Relaxed);
+                        continue;
+                    }
+                    if let Some(dir) = std::env::var_os("LARP_PREPARE_DUMP") {
+                        let _ = std::fs::write(Path::new(&dir).join(format!("{tag}.dxbc")), bytes);
+                    }
                     match larp_hle::modules::d3d12x::warm_container(bytes) {
                         Ok(shader) => {
                             ok_count.fetch_add(1, Ordering::Relaxed);
-                            if let Some((h, stub_ps)) = &host {
+                            // VIctory 8 GB (diagnostics, to find the program AMD's compiler
+                            // crashes on): `LARP_PREPARE_CS_ONLY=1` makes compute pipelines
+                            // alone; `LARP_PREPARE_TRACE=1` prints each program's hash (the
+                            // first 8 bytes of its BLAKE3, as the layer logs it) to stderr
+                            // before and after its pipeline, so a crash leaves its hash last.
+                            let cs_only = std::env::var_os("LARP_PREPARE_CS_ONLY").is_some();
+                            let trace = std::env::var_os("LARP_PREPARE_TRACE").is_some();
+                            // `LARP_PREPARE_SKIP=<file>`: no pipeline for the hashes listed there
+                            // (one a line), the programs already known to crash the compiler.
+                            static SKIP: std::sync::OnceLock<HashSet<String>> = std::sync::OnceLock::new();
+                            let skip = SKIP.get_or_init(|| {
+                                std::env::var_os("LARP_PREPARE_SKIP")
+                                    .and_then(|f| std::fs::read_to_string(f).ok())
+                                    .map(|t| t.lines().map(|l| l.trim().to_ascii_lowercase()).filter(|l| !l.is_empty()).collect())
+                                    .unwrap_or_default()
+                            });
+                            let host = host
+                                .as_ref()
+                                .filter(|_| !cs_only || shader.stage == HwStage::Cs)
+                                .filter(|_| !skip.contains(&tag));
+                            if trace && host.is_some() {
+                                eprintln!("PIPE-BEGIN {tag} {:?}", shader.stage);
+                            }
+                            if let Some((h, stub_ps)) = host {
                                 let made = match shader.stage {
                                     HwStage::Vs => h.pipeline(&shader, stub_ps).map(drop),
                                     HwStage::Cs => h.compute_pipeline(&shader).map(drop),
@@ -919,6 +956,9 @@ pub fn prepare_shaders(
                                     _ => host::stub_vs(&shader)
                                         .and_then(|vs| h.pipeline(&vs, &shader).map(drop)),
                                 };
+                                if trace {
+                                    eprintln!("PIPE-END {tag} {}", if made.is_ok() { "made" } else { "refused" });
+                                }
                                 if made.is_ok() {
                                     pipe_count.fetch_add(1, Ordering::Relaxed);
                                 }

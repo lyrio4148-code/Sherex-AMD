@@ -5,7 +5,7 @@
 //! it is written: functions, then constants (all at module level), then the
 //! instructions of `main` in block order.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
 pub mod opt;
@@ -296,16 +296,6 @@ pub(crate) struct Module {
     blocks: Vec<Block>,
     mds: Vec<MdDef>,
     named: Vec<(String, Vec<Md>)>,
-    fast_fp: bool,
-    /// Output signature IDs whose arithmetic must stay strictly IEEE-exact
-    /// (`SV_Position`, `SV_Depth*`, `SV_ClipDistance`, `SV_CullDistance`) so
-    /// depth prepass and G-buffer passes match bit-for-bit (`DepthFunc = EQUAL`).
-    strict_outputs: Vec<u32>,
-    /// Allows contracting single-use same-block non-strict `fmul + fadd` into
-    /// `dx.op.tertiary.f32(FMad)` during optimisation (enabled by `Shader::finish`).
-    allow_fmad_contract: bool,
-    /// Pixel blocks where the lowerer proved the quad executes together.
-    whole_quad: HashSet<usize>,
 }
 
 impl Module {
@@ -439,203 +429,27 @@ impl Module {
         }
     }
 
-    /// The value of an f32 constant; `None` for anything else.
-    pub fn f32_value(&self, v: V) -> Option<f32> {
-        match v {
-            V::Const(i) => match self.consts[i as usize].1 {
-                Const::Float(bits) => Some(f32::from_bits(bits)),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-
-    /// The value of an f32 constant (unwrapping `bitcast` from `i32`); `None` for anything else.
-    pub fn float_k(&self, mut v: V) -> Option<f32> {
-        loop {
-            match v {
-                V::Const(i) => {
-                    return match self.consts[i as usize].1 {
-                        Const::Float(bits) => Some(f32::from_bits(bits)),
-                        Const::Int(bits)
-                            if matches!(self.types[self.consts[i as usize].0.0 as usize], TypeDef::Int(32)) =>
-                        {
-                            Some(f32::from_bits(bits as u32))
-                        }
-                        _ => None,
-                    };
-                }
-                V::Inst(i) => match self.insts[i as usize].op {
-                    Op::Cast(Cast::Bitcast, inner) => v = inner,
-                    _ => return None,
-                },
-                _ => return None,
+    #[cfg(all(test, windows))]
+    pub(super) fn typed_buffer_accesses(&self) -> impl Iterator<Item = (&str, [i64; 2], Option<i64>)> {
+        self.insts.iter().filter_map(move |inst| {
+            let Op::Call(func, args) = &inst.op else { return None };
+            let name = self.funcs[*func as usize].name.as_str();
+            let store = name.starts_with("dx.op.bufferStore.");
+            if !store && !name.starts_with("dx.op.bufferLoad.") {
+                return None;
             }
-        }
-    }
-
-    /// Enables LLVM/DXIL `fast` math flags on non-position/non-depth f32 binary
-    /// instructions and fast-math algebraic folding in [`Module::optimise`].
-    pub fn set_fast_fp(&mut self, on: bool) {
-        self.fast_fp = on;
-    }
-
-    /// Marks output signature IDs whose backward dataflow cone must stay
-    /// strictly IEEE-exact (no LLVM `fast` flags and no `FMad` contraction).
-    pub fn set_strict_outputs(&mut self, ids: Vec<u32>) {
-        self.strict_outputs = ids;
-    }
-
-    /// Enables safe non-strict `fmul + fadd -> FMad` contraction in
-    /// [`Module::optimise`] (always skipping [`Self::strict_fp_insts`]).
-    pub fn set_allow_fmad_contract(&mut self, on: bool) {
-        self.allow_fmad_contract = on;
-    }
-
-    /// Whether `v` may hold a non-finite float (`±Inf` or `NaN`) from a direct
-    /// non-finite-producing op (`fdiv`/`v_rcp_f32`, `log2`, `rsqrt`, `exp2`, or
-    /// a non-finite constant), traced up to `depth` hops through selects, phis,
-    /// bitcasts, negations, and `fabs`.
-    pub(crate) fn may_be_non_finite(&self, v: V, depth: u32) -> bool {
-        match v {
-            V::Const(_) => self.f32_value(v).is_some_and(|x| !x.is_finite()),
-            V::Inst(idx) => {
-                let inst = &self.insts[idx as usize];
-                match &inst.op {
-                    Op::Bin(Bin::SDiv, _, _) => {
-                        matches!(self.types[inst.ty.0 as usize], TypeDef::Float)
-                    }
-                    Op::Call(f, args) => {
-                        let name = self.funcs[*f as usize].name.as_str();
-                        if name == "dx.op.unary.f32" {
-                            match args.first().and_then(|&op| self.int_value(op)) {
-                                // 21 = Exp, 23 = Log, 25 = Rsqrt
-                                Some(21 | 23 | 25) => true,
-                                // 6 = FAbs
-                                Some(6) if depth > 0 => {
-                                    args.get(1).is_some_and(|&a| self.may_be_non_finite(a, depth - 1))
-                                }
-                                _ => false,
-                            }
-                        } else {
-                            false
-                        }
-                    }
-                    Op::Bin(Bin::Sub, a, b)
-                        if depth > 0
-                            && matches!(self.types[inst.ty.0 as usize], TypeDef::Float)
-                            && self.f32_value(*a) == Some(0.0) =>
-                    {
-                        self.may_be_non_finite(*b, depth - 1)
-                    }
-                    Op::Select(_, t, f) if depth > 0 => {
-                        self.may_be_non_finite(*t, depth - 1)
-                            || self.may_be_non_finite(*f, depth - 1)
-                    }
-                    Op::Phi(arms) if depth > 0 => {
-                        arms.iter().any(|&(a, _)| self.may_be_non_finite(a, depth - 1))
-                    }
-                    Op::Cast(Cast::Bitcast, x) if depth > 0 => {
-                        self.may_be_non_finite(*x, depth - 1)
-                    }
-                    _ => false,
-                }
+            let V::Inst(handle) = *args.get(1)? else { return None };
+            let Op::Call(annotate, props) = &self.insts[handle as usize].op else { return None };
+            if self.funcs[*annotate as usize].name != "dx.op.annotateHandle" {
+                return None;
             }
-            _ => false,
-        }
-    }
-
-    /// Instructions whose f32 binary ops must stay strictly IEEE-exact (no
-    /// LLVM `fast` flags and no `FMad` contraction):
-    /// - The full backward dataflow cone of every `storeOutput` /
-    ///   `storeVertexOutput` targeting `self.strict_outputs` (`SV_Position`,
-    ///   `SV_Depth*`, `SV_ClipDistance`, `SV_CullDistance`), including through
-    ///   LDS loads/stores.
-    /// - The full backward dataflow cone of `dx.op.isSpecialFloat.*` and
-    ///   `fcmp ord` / `uno` so `nnan`/`ninf` never eliminates NaN/Inf checks
-    ///   in iterative simulations (`ShallowWaterSim`, `PS_InteractionFoam`).
-    /// - Float `fdiv` (`v_rcp_f32`) and float binary ops directly consuming a
-    ///   potentially non-finite operand (`fdiv`, `log2`, `rsqrt`, `exp2`) so
-    ///   expected `±Inf` values (e.g. `log2(0.0) * 0.25 -> exp2(-Inf) = 0.0`
-    ///   in `PS_FoamIntensity`, or `1.0 / 0.0` in `ShallowWaterSim`) are never
-    ///   poisoned by LLVM `ninf`/`nnan`.
-    pub(super) fn strict_fp_insts(&self) -> Vec<bool> {
-        let mut strict = vec![false; self.insts.len()];
-        let mut work: Vec<u32> = Vec::new();
-        let mark = |v: V, strict: &mut [bool], work: &mut Vec<u32>| {
-            if let V::Inst(idx) = v
-                && !strict[idx as usize]
-            {
-                strict[idx as usize] = true;
-                work.push(idx);
-            }
-        };
-        let mut has_stores = false;
-        for blk in &self.blocks {
-            for &i in &blk.body {
-                let inst = &self.insts[i as usize];
-                match &inst.op {
-                    Op::Store(..) => has_stores = true,
-                    Op::Bin(Bin::SDiv, _, _)
-                        if matches!(self.types[inst.ty.0 as usize], TypeDef::Float) =>
-                    {
-                        strict[i as usize] = true;
-                    }
-                    Op::Bin(Bin::Add | Bin::Sub | Bin::Mul, a, b)
-                        if matches!(self.types[inst.ty.0 as usize], TypeDef::Float)
-                            && (self.may_be_non_finite(*a, 2)
-                                || self.may_be_non_finite(*b, 2)) =>
-                    {
-                        strict[i as usize] = true;
-                    }
-                    Op::Cmp(p, a, b) if matches!(*p, pred::ORD | pred::UNO) => {
-                        mark(*a, &mut strict, &mut work);
-                        mark(*b, &mut strict, &mut work);
-                    }
-                    Op::Call(f, args) => {
-                        let name = self.funcs[*f as usize].name.as_str();
-                        if !self.strict_outputs.is_empty()
-                            && (name.starts_with("dx.op.storeOutput.")
-                                || name.starts_with("dx.op.storeVertexOutput."))
-                            && let Some(&sig_v) = args.get(1)
-                            && let Some(sig_id) = self.int_value(sig_v)
-                            && u32::try_from(sig_id)
-                                .ok()
-                                .is_some_and(|id| self.strict_outputs.contains(&id))
-                            && let Some(&val) = args.get(4)
-                        {
-                            mark(val, &mut strict, &mut work);
-                        } else if name.starts_with("dx.op.isSpecialFloat.")
-                            && let Some(&val) = args.get(1)
-                        {
-                            mark(val, &mut strict, &mut work);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        let mut seeded_lds = false;
-        while let Some(i) = work.pop() {
-            if matches!(self.insts[i as usize].op, Op::Load(..)) && has_stores && !seeded_lds {
-                seeded_lds = true;
-                for blk in &self.blocks {
-                    for &s in &blk.body {
-                        if let Op::Store(_, val) = self.insts[s as usize].op {
-                            mark(val, &mut strict, &mut work);
-                        }
-                    }
-                }
-            }
-            for_each_operand(&self.insts[i as usize].op, |v| {
-                mark(v, &mut strict, &mut work);
-            });
-        }
-        strict
-    }
-
-    pub fn mark_whole_quad(&mut self, block: usize) {
-        self.whole_quad.insert(block);
+            let V::Const(props) = *props.get(2)? else { return None };
+            let Const::Aggregate(values) = &self.consts[props as usize].1 else { return None };
+            let [kind, format] = values.as_slice() else { return None };
+            let props = [self.int_value(V::Const(*kind))?, self.int_value(V::Const(*format))?];
+            let mask = if store { self.int_value(*args.last()?) } else { None };
+            Some((name, props, mask))
+        })
     }
 
     /// Gives constant `old` the content of `new` (both stay valid).
@@ -727,16 +541,6 @@ impl Module {
     pub fn new_block(&mut self) -> usize {
         self.blocks.push(Block::default());
         self.blocks.len() - 1
-    }
-
-    /// Blocks made so far.
-    pub fn block_count(&self) -> usize {
-        self.blocks.len()
-    }
-
-    /// Instructions made so far (`LARP_F16_NATIVE`'s operation counts).
-    pub fn inst_count(&self) -> usize {
-        self.insts.len()
     }
 
     pub fn type_of(&self, v: V) -> Ty {
@@ -902,6 +706,81 @@ impl Module {
         live
     }
 
+    /// The blocks block `b` branches to.
+    fn successors(&self, b: usize) -> Succs {
+        successors(self.blocks[b].term)
+    }
+
+    /// `LARP_JOIN_EDGES` (on by default on Windows, `super::join_edges`): a block with no phi
+    /// and no instruction that only jumps on (the lowering gives every forward edge into a
+    /// join a block of its own, for what it computes on that edge, and most stay empty) is
+    /// left out: the block before it goes straight on and the target's phis name that block.
+    /// A loop whose exits all lead to one join then has one exit block, as DXC's code has, not
+    /// one empty block per exit, which the AMD compiler joined behind per-lane flags. Not
+    /// where the block before already reaches the target (its two sides would be one block
+    /// with two values), nor for the entry. Exact: no instruction moves. A block left out
+    /// keeps no way in, so [`Self::write`] (blocks reached from the entry) leaves it out.
+    /// Ported from cool_fox 1e316adbe.
+    pub fn skip_empty_edges(&mut self) {
+        let n = self.blocks.len();
+        let reached = {
+            let mut seen = vec![false; n];
+            let mut stack = Vec::new();
+            if n > 0 {
+                seen[0] = true;
+                stack.push(0usize);
+            }
+            while let Some(b) = stack.pop() {
+                for &s in self.successors(b).iter() {
+                    if !seen[s] {
+                        seen[s] = true;
+                        stack.push(s);
+                    }
+                }
+            }
+            seen
+        };
+        let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n];
+        for b in (0..n).filter(|&b| reached[b]) {
+            for &s in self.successors(b).iter() {
+                preds[s].push(b);
+            }
+        }
+        for t in 1..n {
+            if !reached[t] || !self.blocks[t].phis.is_empty() || !self.blocks[t].body.is_empty() {
+                continue;
+            }
+            let Some(Term::Br(target)) = self.blocks[t].term else {
+                continue;
+            };
+            let [p] = preds[t][..] else { continue };
+            if target == t || p == t || self.successors(p).contains(&target) {
+                continue;
+            }
+            let to = |x: usize| if x == t { target } else { x };
+            self.blocks[p].term = match self.blocks[p].term {
+                Some(Term::Br(x)) => Some(Term::Br(to(x))),
+                Some(Term::CondBr(c, x, y)) => Some(Term::CondBr(c, to(x), to(y))),
+                other => other,
+            };
+            for &id in &self.blocks[target].phis {
+                if let Op::Phi(incoming) = &mut self.insts[id as usize].op {
+                    for (_, from) in incoming.iter_mut() {
+                        if *from == t {
+                            *from = p;
+                        }
+                    }
+                }
+            }
+            // (no way in: not written)
+            preds[t].clear();
+            if let Some(k) = preds[target].iter().position(|&q| q == t) {
+                preds[target][k] = p;
+            }
+            self.blocks[t].term = Some(Term::Ret);
+        }
+    }
+
     /// Gives every loop one latch ([`Self::split_shared_latches`],
     /// [`Self::unify_latches`]) and changes nothing else: no value is
     /// rerouted or left undefined. dxil-spirv's structurizer (vkd3d-proton
@@ -920,6 +799,152 @@ impl Module {
         } else {
             self.unify_latches(&analysis.0, &analysis.1, &analysis.2);
         }
+    }
+
+    /// Moves active pixel-shader discard calls from eligible return blocks
+    /// into one exit block. This keeps killed lanes participating in
+    /// derivative/quad work until the shader has finished, avoiding an AMD
+    /// RDNA 2 driver miscompile triggered by early discard-and-return exits.
+    ///
+    /// Blocks with observable side effects after a discard are left unchanged.
+    /// Returns the number of discard calls moved.
+    pub fn unify_pixel_discards(&mut self) -> usize {
+        let Some(&discard_fn) = self.func_ids.get("dx.op.discard") else {
+            return 0;
+        };
+        let (rpo, _, _) = self.analyze();
+        let returns: Vec<usize> = rpo
+            .into_iter()
+            .filter(|&block| matches!(self.blocks[block].term, Some(Term::Ret)))
+            .collect();
+        if returns.len() < 2 {
+            return 0;
+        }
+
+        struct Deferred {
+            block: usize,
+            always_true: bool,
+            conditions: Vec<V>,
+            discards: usize,
+        }
+
+        let mut plan = Vec::with_capacity(returns.len());
+        let mut moved = 0usize;
+        let mut active_moved = 0usize;
+
+        for block in returns {
+            let mut saw_active_discard = false;
+            let mut blocked = false;
+            let mut always_true = false;
+            let mut conditions = Vec::new();
+            let mut discards = 0usize;
+            let mut active_discards = 0usize;
+
+            for &id in &self.blocks[block].body {
+                match &self.insts[id as usize].op {
+                    Op::Call(function, args) if *function == discard_fn && args.len() >= 2 => {
+                        discards += 1;
+                        match self.int_value(args[1]) {
+                            Some(0) => {}
+                            Some(_) => {
+                                saw_active_discard = true;
+                                active_discards += 1;
+                                always_true = true;
+                            }
+                            None => {
+                                saw_active_discard = true;
+                                active_discards += 1;
+                                if !always_true && !conditions.contains(&args[1]) {
+                                    conditions.push(args[1]);
+                                }
+                            }
+                        }
+                    }
+                    op if saw_active_discard => {
+                        let has_effect = match op {
+                            Op::Store(..) | Op::AtomicRmw(..) | Op::CmpXchg(..) => true,
+                            Op::Call(function, _) => {
+                                let function = &self.funcs[*function as usize];
+                                let name = function
+                                    .name
+                                    .strip_prefix("dx.op.")
+                                    .unwrap_or(&function.name);
+                                let lane_sensitive = name.starts_with("wave")
+                                    || name.starts_with("quad")
+                                    || name.starts_with("isHelperLane");
+                                // Pixel outputs are suppressed by the unified discard at exit.
+                                // Wave/quad operations remain blocked even when marked ReadNone:
+                                // their result depends on which lanes are live.
+                                !name.starts_with("storeOutput")
+                                    && (lane_sensitive
+                                        || matches!(
+                                            opt::effect(function),
+                                            opt::Effect::Lanes | opt::Effect::Writes
+                                        ))
+                            }
+                            _ => false,
+                        };
+                        if has_effect {
+                            blocked = true;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+
+            if blocked {
+                continue;
+            }
+            moved += discards;
+            active_moved += active_discards;
+            plan.push(Deferred {
+                block,
+                always_true,
+                conditions,
+                discards,
+            });
+        }
+
+        if active_moved == 0 || plan.len() < 2 {
+            return 0;
+        }
+
+        let exit = self.new_block();
+        let i1 = self.int(1);
+        let killed = self.phi(exit, i1);
+        let mut incoming = Vec::with_capacity(plan.len());
+
+        for deferred in plan {
+            if deferred.discards > 0 {
+                self.blocks[deferred.block].body.retain(|&id| {
+                    !matches!(
+                        &self.insts[id as usize].op,
+                        Op::Call(function, _) if *function == discard_fn
+                    )
+                });
+            }
+
+            let condition = if deferred.always_true {
+                self.bool(true)
+            } else if deferred.conditions.is_empty() {
+                self.bool(false)
+            } else {
+                let mut combined = deferred.conditions[0];
+                for &condition in &deferred.conditions[1..] {
+                    combined = self.bin(deferred.block, Bin::Or, combined, condition);
+                }
+                combined
+            };
+            incoming.push((condition, deferred.block));
+            self.terminate(deferred.block, Term::Br(exit));
+        }
+
+        self.set_phi(killed, incoming);
+        let opcode = self.i32(82);
+        self.call(exit, V::Func(discard_fn), vec![opcode, killed]);
+        self.terminate(exit, Term::Ret);
+        moved
     }
 
     /// A block that branches back to two loop headers (the inner loop's,
@@ -1372,12 +1397,6 @@ impl Module {
         }
         w.exit();
 
-        let strict_fp = if self.fast_fp {
-            self.strict_fp_insts()
-        } else {
-            Vec::new()
-        };
-
         w.enter(FUNCTION_BLOCK, 4);
         w.record(1, &[layout.len() as u64]);
         let mut inst_id = base;
@@ -1390,25 +1409,7 @@ impl Module {
                     u64::from(inst_id - a)
                 };
                 match &inst.op {
-                    Op::Bin(op, a, b) => {
-                        // Emit LLVM 3.7 `fast` (`0x1f`) on non-position/non-depth f32
-                        // arithmetic so NVIDIA's DXIL->SASS backend can emit 1-inst
-                        // `MUFU.RCP` for `1.0 / x` and fuse `FFMA`, while keeping the
-                        // entire `SV_Position` / `SV_Depth*` / clip / cull backward cone,
-                        // `isSpecialFloat` / `ord` / `uno` inputs, and `fsub -0.0, x`
-                        // sign-bit negations strictly IEEE-exact.
-                        let is_fneg = *op == Bin::Sub && self.f32_value(*a) == Some(0.0);
-                        if self.fast_fp
-                            && !strict_fp[i as usize]
-                            && !is_fneg
-                            && matches!(self.types[inst.ty.0 as usize], TypeDef::Float)
-                            && matches!(op, Bin::Add | Bin::Sub | Bin::Mul | Bin::SDiv)
-                        {
-                            w.record(2, &[rel(*a), rel(*b), *op as u64, 0x1f]);
-                        } else {
-                            w.record(2, &[rel(*a), rel(*b), *op as u64]);
-                        }
-                    }
+                    Op::Bin(op, a, b) => w.record(2, &[rel(*a), rel(*b), *op as u64]),
                     Op::Cast(op, v) => w.record(3, &[rel(*v), u64::from(inst.ty.0), *op as u64]),
                     Op::Cmp(p, a, b) => w.record(28, &[rel(*a), rel(*b), u64::from(*p)]),
                     Op::Select(c, t, f) => w.record(29, &[rel(*t), rel(*f), rel(*c)]),
@@ -1706,16 +1707,7 @@ mod tests {
         let i1t = m.int(1);
         let i8t = m.int(8);
         let void = m.void();
-        assert_eq!(
-            m.types,
-            vec![
-                TypeDef::Float,
-                TypeDef::Int(32),
-                TypeDef::Int(1),
-                TypeDef::Int(8),
-                TypeDef::Void,
-            ]
-        );
+        assert_eq!(m.types, vec![TypeDef::Float, TypeDef::Int(32), TypeDef::Int(1), TypeDef::Int(8), TypeDef::Void]);
         assert_eq!(m.float(), f);
         assert_eq!(m.int(32), i32t);
         assert_eq!(m.int(1), i1t);
@@ -1749,5 +1741,244 @@ mod tests {
         m.single_latches();
         let bytes = m.write();
         assert!(bytes.starts_with(b"BC\xC0\xDE"));
+    }
+}
+
+#[cfg(test)]
+mod edge_block_tests {
+    use super::*;
+
+    #[test]
+    fn empty_edge_blocks_are_left_out() {
+        let mut m = Module::default();
+        let i32t = m.int(32);
+        let void = m.void();
+        let fty = m.func_ty(i32t, vec![i32t, i32t]);
+        let f = m.function("dx.op.synthetic", fty, Some(Attr::ReadNone), false);
+        let main_ty = m.func_ty(void, vec![]);
+        m.function("main", main_ty, None, true);
+        let (b0, e1, b2, e2, j, e3, k) = (
+            m.new_block(),
+            m.new_block(),
+            m.new_block(),
+            m.new_block(),
+            m.new_block(),
+            m.new_block(),
+            m.new_block(),
+        );
+        let (zero, one) = (m.i32(0), m.i32(1));
+        let c = m.cmp(b0, pred::EQ, zero, one);
+        m.terminate(b0, Term::CondBr(c, e1, b2));
+        m.terminate(e1, Term::Br(j));
+        let x = m.call(b2, f, vec![zero, one]);
+        m.terminate(b2, Term::Br(e2));
+        m.terminate(e2, Term::Br(j));
+        let p = m.phi(j, i32t);
+        m.set_phi(p, vec![(zero, e1), (x, e2)]);
+        // j also reaches k directly: its edge block on the other side stays
+        m.terminate(j, Term::CondBr(c, e3, k));
+        m.terminate(e3, Term::Br(k));
+        let q = m.phi(k, i32t);
+        m.set_phi(q, vec![(p, e3), (one, j)]);
+        let _ = m.call(k, f, vec![q, p]);
+        m.terminate(k, Term::Ret);
+        m.skip_empty_edges();
+        assert!(matches!(m.blocks[b0].term, Some(Term::CondBr(_, t, f)) if t == j && f == b2));
+        assert!(matches!(m.blocks[b2].term, Some(Term::Br(t)) if t == j));
+        let V::Inst(pi) = p else { unreachable!() };
+        let Op::Phi(inc) = &m.insts[pi as usize].op else { panic!() };
+        assert_eq!(inc.iter().map(|&(_, b)| b).collect::<Vec<_>>(), [b0, b2]);
+        assert!(matches!(m.blocks[j].term, Some(Term::CondBr(_, t, f)) if t == e3 && f == k));
+        assert!(matches!(m.blocks[e3].term, Some(Term::Br(t)) if t == k));
+        let _ = m.write();
+    }
+}
+
+#[cfg(test)]
+mod pixel_discard_tests {
+    use super::*;
+
+    fn module_with_discard() -> (Module, V) {
+        let mut module = Module::default();
+        let void = module.void();
+        let main_ty = module.func_ty(void, vec![]);
+        let _ = module.ptr(main_ty);
+        module.function("main", main_ty, None, true);
+
+        let i32_ty = module.int(32);
+        let i1_ty = module.int(1);
+        let discard_ty = module.func_ty(void, vec![i32_ty, i1_ty]);
+        let _ = module.ptr(discard_ty);
+        let discard = module.function("dx.op.discard", discard_ty, Some(Attr::NoUnwind), false);
+        (module, discard)
+    }
+
+    fn declare_void_fn(module: &mut Module, name: &str) -> V {
+        let void = module.void();
+        let ty = module.func_ty(void, vec![]);
+        let _ = module.ptr(ty);
+        module.function(name, ty, Some(Attr::NoUnwind), false)
+    }
+
+    fn reachable_returns(module: &Module) -> Vec<usize> {
+        let (rpo, _, _) = module.analyze();
+        rpo.into_iter()
+            .filter(|&block| matches!(module.blocks[block].term, Some(Term::Ret)))
+            .collect()
+    }
+
+    #[test]
+    fn merges_multiple_returns_and_or_combines_discard_conditions() {
+        let (mut module, discard) = module_with_discard();
+        let store_output = declare_void_fn(&mut module, "dx.op.storeOutput.f32");
+        let entry = module.new_block();
+        let early = module.new_block();
+        let middle = module.new_block();
+        let normal = module.new_block();
+        let opcode = module.i32(82);
+        let zero = module.i32(0);
+        let one = module.i32(1);
+        let first = module.cmp(entry, pred::EQ, zero, one);
+        let second = module.cmp(entry, pred::NE, zero, one);
+        module.terminate(entry, Term::CondBr(first, early, middle));
+
+        let always = module.bool(true);
+        module.call(early, discard, vec![opcode, first]);
+        module.call(early, discard, vec![opcode, always]);
+        module.terminate(early, Term::Ret);
+
+        let conditional = module.new_block();
+        module.terminate(middle, Term::CondBr(second, conditional, normal));
+        module.call(conditional, discard, vec![opcode, first]);
+        module.call(conditional, discard, vec![opcode, first]);
+        module.call(conditional, discard, vec![opcode, second]);
+        module.call(conditional, store_output, vec![]);
+        module.terminate(conditional, Term::Ret);
+        let never = module.bool(false);
+        module.call(normal, discard, vec![opcode, never]);
+        module.call(normal, store_output, vec![]);
+        module.terminate(normal, Term::Ret);
+
+        assert_eq!(module.unify_pixel_discards(), 6);
+        assert_eq!(module.blocks[normal].body.len(), 1);
+        let returns = reachable_returns(&module);
+        assert_eq!(returns.len(), 1);
+        let exit = returns[0];
+        assert_eq!(module.blocks[exit].phis.len(), 1);
+        let phi = module.blocks[exit].phis[0];
+        let Op::Phi(incoming) = &module.insts[phi as usize].op else {
+            panic!("expected unified discard phi");
+        };
+        assert_eq!(incoming.len(), 3);
+        let early_condition = incoming
+            .iter()
+            .find(|&&(_, block)| block == early)
+            .unwrap()
+            .0;
+        assert_eq!(module.int_value(early_condition), Some(-1));
+        let normal_condition = incoming
+            .iter()
+            .find(|&&(_, block)| block == normal)
+            .unwrap()
+            .0;
+        assert_eq!(module.int_value(normal_condition), Some(0));
+        let combined = incoming
+            .iter()
+            .find(|&&(_, block)| block == conditional)
+            .unwrap()
+            .0;
+        let V::Inst(or_id) = combined else {
+            panic!("expected combined OR condition");
+        };
+        assert!(matches!(
+            module.insts[or_id as usize].op,
+            Op::Bin(Bin::Or, left, right) if left == first && right == second
+        ));
+        assert_eq!(module.blocks[exit].body.len(), 1);
+        assert!(!module.write().is_empty());
+    }
+
+    #[test]
+    fn one_return_is_left_unchanged() {
+        let (mut module, discard) = module_with_discard();
+        let block = module.new_block();
+        let opcode = module.i32(82);
+        let always = module.bool(true);
+        module.call(block, discard, vec![opcode, always]);
+        module.terminate(block, Term::Ret);
+
+        assert_eq!(module.unify_pixel_discards(), 0);
+        assert_eq!(module.blocks.len(), 1);
+        assert_eq!(module.blocks[block].body.len(), 1);
+    }
+
+    #[test]
+    fn entry_only_discard_is_left_unchanged() {
+        let (mut module, discard) = module_with_discard();
+        let entry = module.new_block();
+        let first_return = module.new_block();
+        let second_return = module.new_block();
+        let opcode = module.i32(82);
+        let zero = module.i32(0);
+        let condition = module.cmp(entry, pred::EQ, zero, zero);
+        module.call(entry, discard, vec![opcode, condition]);
+        module.terminate(entry, Term::CondBr(condition, first_return, second_return));
+        module.terminate(first_return, Term::Ret);
+        module.terminate(second_return, Term::Ret);
+
+        assert_eq!(module.unify_pixel_discards(), 0);
+        assert_eq!(module.blocks.len(), 3);
+        assert_eq!(reachable_returns(&module).len(), 2);
+    }
+
+    #[test]
+    fn blocks_with_memory_or_wave_effects_after_discard_are_not_rewritten() {
+        let (mut module, discard) = module_with_discard();
+        let buffer_store = declare_void_fn(&mut module, "dx.op.rawBufferStore.i32");
+        let void = module.void();
+        let wave_ty = module.func_ty(void, vec![]);
+        let _ = module.ptr(wave_ty);
+        let wave_op = module.function(
+            "dx.op.waveActiveBallot",
+            wave_ty,
+            Some(Attr::ReadNone),
+            false,
+        );
+        let entry = module.new_block();
+        let buffer = module.new_block();
+        let middle = module.new_block();
+        let wave = module.new_block();
+        let middle2 = module.new_block();
+        let clean = module.new_block();
+        let normal = module.new_block();
+        let opcode = module.i32(82);
+        let always = module.bool(true);
+        let zero = module.i32(0);
+        let condition = module.cmp(entry, pred::EQ, zero, zero);
+
+        module.terminate(entry, Term::CondBr(condition, buffer, middle));
+        module.call(buffer, discard, vec![opcode, always]);
+        module.call(buffer, buffer_store, vec![]);
+        module.terminate(buffer, Term::Ret);
+
+        module.terminate(middle, Term::CondBr(condition, wave, middle2));
+        module.call(wave, discard, vec![opcode, always]);
+        module.call(wave, wave_op, vec![]);
+        module.terminate(wave, Term::Ret);
+
+        module.terminate(middle2, Term::CondBr(condition, clean, normal));
+        module.call(clean, discard, vec![opcode, always]);
+        module.terminate(clean, Term::Ret);
+        module.terminate(normal, Term::Ret);
+
+        assert_eq!(module.unify_pixel_discards(), 1);
+        assert!(matches!(module.blocks[buffer].term, Some(Term::Ret)));
+        assert_eq!(module.blocks[buffer].body.len(), 2);
+        assert!(matches!(module.blocks[wave].term, Some(Term::Ret)));
+        assert_eq!(module.blocks[wave].body.len(), 2);
+        assert!(matches!(module.blocks[clean].term, Some(Term::Br(_))));
+        assert!(matches!(module.blocks[normal].term, Some(Term::Br(_))));
+        assert_eq!(reachable_returns(&module).len(), 3);
+        assert!(!module.write().is_empty());
     }
 }
