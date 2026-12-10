@@ -485,16 +485,28 @@ struct State {
     kept: u32,
 }
 
+/// Sherex AMD: the returned arena pages kept committed by default for a PC of `ram_gib` GiB:
+/// 64 MB on 16 GB (each MB is the PC's, held while nothing uses it), 256 MB on 24 and 32 GB
+/// (VODKA's default), 512 MB above (fewer commits and decommits where memory is plenty).
+fn default_keep_mb(ram_gib: Option<u64>) -> u64 {
+    match ram_gib {
+        Some(gb) if gb < 20 => 64,
+        Some(gb) if gb < 40 => 256,
+        Some(_) => 512,
+        None => 256,
+    }
+}
+
 /// Up to this many arena pages given back stay committed instead of being
 /// decommitted (`VirtualFree`) and re-committed on the next allocation.
-/// Default 256 MB; set `LARP_ARENA_KEEP=0` to disable.
+/// By the PC's memory ([`default_keep_mb`]); set `LARP_ARENA_KEEP=0` to disable.
 fn keep_pages() -> u32 {
     static PAGES: OnceLock<u32> = OnceLock::new();
     *PAGES.get_or_init(|| {
         let mb: u64 = std::env::var("LARP_ARENA_KEEP")
             .ok()
             .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(256);
+            .unwrap_or_else(|| default_keep_mb(crate::pipeline::make_total_ram_gib()));
         let pages = (mb.min(1 << 20) << 20) / PAGE as u64;
         if pages > 0 {
             tracing::info!(
@@ -1468,6 +1480,15 @@ pub(crate) fn line(frames: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kept_arena_pages_follow_the_pcs_memory() {
+        assert_eq!(default_keep_mb(Some(15)), 64, "16 GB");
+        assert_eq!(default_keep_mb(Some(23)), 256, "24 GB");
+        assert_eq!(default_keep_mb(Some(31)), 256, "32 GB: VODKA's default");
+        assert_eq!(default_keep_mb(Some(63)), 512, "64 GB");
+        assert_eq!(default_keep_mb(None), 256);
+    }
 
     fn with_map_pool(budget: u64, pages: u32, test: impl FnOnce(&Locked, &mut State)) {
         use windows_sys::Win32::System::Memory::{

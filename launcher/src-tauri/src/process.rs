@@ -96,6 +96,28 @@ pub(crate) fn run_nvprofile_elevated(_exe: &Path, _root: &Path) -> bool {
     false
 }
 
+/// Warns in the launcher console before Play / Prepare Shaders when foreign
+/// files (such as Victory/ReVictory or LarpCity shader packs) are mixed into
+/// VODKA's `shader-replace/` folder.
+fn warn_foreign_shaders(config: &Config, root: &Path, output: &mut Output) {
+    let Some(dir) = crate::pcsetup::resolve_shader_replace_dir(config, root) else {
+        return;
+    };
+    let audit = crate::pcsetup::audit_shader_replace(&dir);
+    if audit.foreign_files.is_empty() {
+        return;
+    }
+    let marker = if audit.has_victory_marker {
+        " (Victory / ReVictory shader pack detected)"
+    } else {
+        ""
+    };
+    output.note(&format!(
+        "Warning: found {} foreign file(s) in shader-replace{marker} — foreign shader packs can cause missing pipelines or a black 3D world. Open PC Setup -> Remove foreign shaders to clean it.",
+        audit.foreign_files.len(),
+    ));
+}
+
 /// Silently ensures the NVIDIA driver shader-heap profile is registered for
 /// `vodka.exe` before launching Play; prompts UAC once only when exit code 2
 /// indicates the profile needs administrator privileges to be created/updated.
@@ -270,6 +292,73 @@ fn mark_shaders_prepared(config: &Config, root: &Path) {
     let _ = fs::write(mark, shaders_key(config, root));
 }
 
+/// The `LARP_*` variables `prepare_command` sets (or leaves unset on purpose) from the
+/// launcher's settings. The settings page's own launch keys (`SETTINGS` entries with an `env`,
+/// such as `LARP_RESOLUTION`) are managed too, through [`is_managed_larp_env`].
+const MANAGED_LARP_ENV_KEYS: &[&str] = &[
+    "LARP_LOG",
+    "LARP_GAME_DIR",
+    "LARP_CACHE_DIR",
+    "LARP_SHADER_REPLACE",
+    "LARP_DATA_DIR",
+    "LARP_DLSS_PATH",
+    "LARP_FSR_PATH",
+    "LARP_XESS_PATH",
+    "LARP_STREAMLINE_DIR",
+    "LARP_MNK_BINDINGS",
+    "LARP_OVERLAY_THEME",
+    "LARP_XESS_FG",
+    "LARP_MFG_UNLOCKER",
+    "LARP_DLSS_PRESET",
+    "LARP_DLSS_INT8",
+    "LARP_DLSS_INT8_DIR",
+    "LARP_OWNED",
+    "LARP_RT",
+    "LARP_SUBRENDER_WORKERS",
+    "LARP_LAZY_PIPELINES",
+    "LARP_PERF_OVERLAY",
+    "LARP_ULTRAWIDE",
+    "LARP_NO_TEARING",
+    "LARP_VSYNC",
+    "LARP_WEATHER_FIX",
+    "LARP_DS_TRIGGERS",
+    "LARP_DS_HAPTICS",
+    "LARP_DS_TRIGGER_STRENGTH",
+    "LARP_DS_LIGHTBAR",
+    "LARP_MIP_BIAS",
+    "LARP_DSTORAGE_CACHE_GB",
+];
+
+/// Sherex AMD: the `LARP_*` variables `sherex_amd_env` sets on every launch (the configuration
+/// tested on AMD). They are the launcher's: an older value in its own environment never reaches
+/// a launch.
+const SHEREX_LARP_ENV_KEYS: &[&str] = &[
+    "LARP_FSR_VERSION",
+    "LARP_NO_MODS",
+    "LARP_KEPT_MIPS_MB",
+    "LARP_MEM_LOG",
+    "LARP_SEND_AS_PREPARED",
+    "LARP_RT_FAST_TRACE",
+    "LARP_ALIAS_DIRECT",
+    "LARP_PLACE_MOVE",
+    "LARP_ASYNC_COMPUTE",
+    "LARP_DEFER_LISTS",
+    "LARP_MNK",
+    "LARP_RT_HOLD_FRAMES",
+];
+
+/// A `LARP_*` variable (its name in upper case) the launcher owns: cleared before each launch
+/// so a value from an earlier run or the launcher's own environment cannot leak into this one.
+/// Any other `LARP_*` variable is a user's diagnostic or tuning override and passes through.
+fn is_managed_larp_env(upper_name: &str) -> bool {
+    MANAGED_LARP_ENV_KEYS.contains(&upper_name)
+        || SHEREX_LARP_ENV_KEYS.contains(&upper_name)
+        || SETTINGS
+            .iter()
+            .filter_map(|def| def.env)
+            .any(|key| key.eq_ignore_ascii_case(upper_name))
+}
+
 fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> {
     let paths = &config.paths;
     ensure!(
@@ -283,9 +372,11 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
+    // Clear only the launcher's own `LARP_*` keys: user overrides such as
+    // `LARP_PIPELINE_WORKERS` or `LARP_RT_FAST_TRACE` reach the game (#57, #66).
     for (key, _) in std::env::vars_os() {
         let name = key.to_string_lossy().to_ascii_uppercase();
-        if name.starts_with("LARP_") {
+        if is_managed_larp_env(&name) {
             child.env_remove(key);
         }
     }
@@ -425,7 +516,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     }
 
     child
-        .env("LARP_RT", &launch.rt)
+        .env("LARP_RT", "hardware")
         .env(
             "LARP_SUBRENDER_WORKERS",
             launch.subrender_workers.to_string(),
@@ -441,6 +532,12 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         .env("LARP_ULTRAWIDE", if launch.ultrawide { "1" } else { "0" });
     if !launch.allow_tearing {
         child.env("LARP_NO_TEARING", "1");
+    }
+    if launch.vsync {
+        child.env("LARP_VSYNC", "1");
+    }
+    if launch.weather_fix {
+        child.env("LARP_WEATHER_FIX", "1");
     }
     // DualSense: left unset when on, so they turn on only while a PlayStation
     // pad is connected (`1` would force the PS5 rumble curve on Xbox pads too).
@@ -484,6 +581,11 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     Ok(child)
 }
 
+/// Sherex AMD: `LARP_KEPT_MIPS_MB` for a card of `vram` bytes (unknown: as on 8 GB).
+fn kept_mips_mb(vram: usize) -> &'static str {
+    if vram != 0 && vram < 7 << 30 { "128" } else { "256" }
+}
+
 /// Sherex AMD: the configuration tested on an RX 6600 (the Sherex AMD 0.28 launcher's), plus the
 /// launcher's switches for VODKA 0.5.0's new engine paths and the controller.
 fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions) {
@@ -491,7 +593,9 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions) {
         // FSR 4.1.2 (FidelityFX SDK 2.4.0) in place of the FSR 3.1 the runtime picks on an RX 6000.
         .env("LARP_FSR_VERSION", "4")
         .env("LARP_NO_MODS", "1")
-        .env("LARP_KEPT_MIPS_MB", "256")
+        // Sherex AMD: the kept mip textures (a cache on the card): 256 MB tested on 8 GB, 128 MB
+        // under 7 GB (6 GB cards), where every MB of the card's memory counts.
+        .env("LARP_KEPT_MIPS_MB", kept_mips_mb(crate::hardware::detect().vram()))
         // The card's memory by pool in the log every 10 s: what fills an 8 GB card, seen in
         // a player's log (one line, no cost in the frame).
         .env("LARP_MEM_LOG", "1")
@@ -710,9 +814,11 @@ impl Runner {
         let kind = output.status.kind;
         match kind {
             Kind::Play => {
+                warn_foreign_shaders(config, root, output);
                 ensure_nvprofile(&config.paths.larp_exe, root, output);
             }
             Kind::Shaders => {
+                warn_foreign_shaders(config, root, output);
                 first
                     .arg("prepare-shaders")
                     .arg(&config.paths.game_dir)
@@ -1096,6 +1202,8 @@ mod tests {
     fn play_sets_dlss_int8_environment_only_when_enabled() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("launcher");
+        // Sherex AMD: the AMD replacement shaders' folder a launch needs beside vodka.exe.
+        fs::create_dir_all(root.join("shader-replace-amd-wide")).unwrap();
         let game = temp.path().join("game");
         let runtime = game.join("bin").join("dlss-int8");
         fs::create_dir_all(&runtime).unwrap();
@@ -1158,7 +1266,10 @@ mod tests {
         fs::write(&mfg, b"dll").unwrap();
 
         let mut launch = config::LaunchOptions::default();
-        assert!(launch.use_mfg_unlocker);
+        // Sherex AMD: the MFG-Unlocker (NVIDIA frame generation) is off by default on AMD; the
+        // resolver is checked as VODKA's default (on) has it.
+        assert!(!launch.use_mfg_unlocker);
+        launch.use_mfg_unlocker = true;
         assert_eq!(
             resolve_mfg_unlocker(&root, &game, &launch, false).unwrap(),
             None
@@ -1173,5 +1284,105 @@ mod tests {
             resolve_mfg_unlocker(&root, &game, &launch, true).unwrap(),
             None
         );
+    }
+
+    /// Every `"LARP_*"` key literal in `prepare_command`'s source, so a key added there later
+    /// without adding it to [`MANAGED_LARP_ENV_KEYS`] fails this test.
+    fn prepare_command_literal_keys() -> Vec<String> {
+        let source = include_str!("process.rs");
+        let start = source.find("fn prepare_command(").expect("prepare_command in process.rs");
+        // (up to its closing brace, the first line that is only `}`, whatever the line endings)
+        let mut keys = Vec::new();
+        let mut closed = false;
+        for line in source[start..].lines() {
+            if line.trim_end() == "}" {
+                closed = true;
+                break;
+            }
+            let mut rest = line;
+            while let Some(at) = rest.find("\"LARP_") {
+                let tail = &rest[at + 1..];
+                let end = tail.find('"').expect("closing quote");
+                keys.push(tail[..end].to_owned());
+                rest = &tail[end + 1..];
+            }
+        }
+        assert!(closed, "end of prepare_command");
+        keys
+    }
+
+    #[test]
+    fn every_key_prepare_command_sets_is_managed() {
+        let literals = prepare_command_literal_keys();
+        // (a sanity check that the scan found the body: these are set on every launch)
+        for key in ["LARP_LOG", "LARP_GAME_DIR", "LARP_RT", "LARP_NO_TEARING", "LARP_XESS_FG", "LARP_XESS_PATH"] {
+            assert!(literals.iter().any(|k| k == key), "{key} not found in prepare_command");
+        }
+        for key in &literals {
+            assert!(is_managed_larp_env(key), "{key} is set by prepare_command but not managed");
+        }
+        for def in SETTINGS {
+            if let Some(key) = def.env {
+                assert!(is_managed_larp_env(&key.to_ascii_uppercase()), "SETTINGS env key {key} not managed");
+            }
+        }
+
+        // And what a launch with every optional key turned on really sets.
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        // Sherex AMD: the AMD replacement shaders' folder a launch needs beside vodka.exe.
+        fs::create_dir_all(root.join("shader-replace-amd-wide")).unwrap();
+        let game = temp.path().join("game");
+        let runtime = game.join("bin").join("dlss-int8");
+        fs::create_dir_all(&runtime).unwrap();
+        fs::write(runtime.join("dlssg_sm86.dll"), b"marker").unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("vodka.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let launch = &mut config.launch;
+        launch.resolution = "1920x1080".into();
+        launch.dlss_preset = "k".into();
+        launch.dlss_int8 = "m-int8".into();
+        launch.ultimate_edition = true;
+        launch.allow_tearing = false;
+        launch.ds_triggers = false;
+        launch.ds_haptics = false;
+        launch.ds_trigger_strength = "weak".into();
+        launch.ds_lightbar = "off".into();
+        launch.mip_bias = Some(-0.5);
+        launch.dstorage_cache_gb = Some(4);
+        let child = prepare_command(&config, &root, Kind::Play).unwrap();
+        let set: Vec<String> = child
+            .get_envs()
+            .filter(|(_, value)| value.is_some())
+            .map(|(key, _)| key.to_string_lossy().to_ascii_uppercase())
+            .filter(|key| key.starts_with("LARP_"))
+            .collect();
+        for key in ["LARP_RESOLUTION", "LARP_NO_TEARING", "LARP_MIP_BIAS", "LARP_DSTORAGE_CACHE_GB"] {
+            assert!(set.iter().any(|k| k == key), "{key} not set by the test launch");
+        }
+        for key in &set {
+            assert!(is_managed_larp_env(key), "{key} is set by prepare_command but not managed");
+        }
+    }
+
+    #[test]
+    fn unmanaged_larp_overrides_pass_through() {
+        // Sherex AMD: LARP_RT_FAST_TRACE and LARP_NO_MODS are set on every launch (the
+        // configuration tested on AMD), so they are the launcher's there ([`SHEREX_LARP_ENV_KEYS`]).
+        for key in ["LARP_PIPELINE_WORKERS", "LARP_SL_BUFFERS", "LARP_SLFG_NO_CAMERA", "LARP_SHADER_OPT"] {
+            assert!(!is_managed_larp_env(key), "{key} is a user override and must not be cleared");
+        }
+        // (a managed key matches whatever case the variable was set in)
+        assert!(is_managed_larp_env("LARP_RESOLUTION"));
+        assert!(is_managed_larp_env("LARP_CACHE_DIR"));
     }
 }

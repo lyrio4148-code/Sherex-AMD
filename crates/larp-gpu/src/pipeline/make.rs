@@ -1447,21 +1447,70 @@ fn amd_left_out(shaders: &[Arc<Shader>]) -> Option<&'static str> {
         .then_some("AMD amdxc64 breakable-glass prepass crash workaround (LARP_AMD_GLASS_PREPASS=1 keeps it)")
 }
 
+/// Sherex AMD: the PC's physical memory in GiB (`GlobalMemoryStatusEx`'s `ullTotalPhys`,
+/// rounded down: a 16 GB PC reports 15, a 32 GB one 31). `None` where it cannot be asked.
+pub(crate) fn total_ram_gib() -> Option<u64> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+        // SAFETY: `dwLength` holds the struct's size and Windows fills it.
+        (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m.ullTotalPhys >> 30)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Sherex AMD: the pipeline compiles the PC's memory holds at once. The driver's compiler takes
+/// 400 to 600 MiB of working set a compile on the calling thread, so eight at once are up to
+/// ~5 GiB: on a 16 GB PC (the title's 6 GiB pool, Windows and the game's streaming besides) at most
+/// 4, on 24 GB 6; from 32 GB no cap of its own (an AMD host's 8 holds). Unknown: no cap.
+pub(crate) fn ram_worker_cap(ram_gib: Option<u64>) -> usize {
+    match ram_gib {
+        Some(gb) if gb < 20 => 4,
+        Some(gb) if gb < 28 => 6,
+        _ => usize::MAX,
+    }
+}
+
+/// Sherex AMD: whether the compile workers were asked for (`LARP_PIPELINE_WORKERS`, VODKA 0.5.0,
+/// or `LARP_PRELOAD_THREADS`, larp AMD): then no cap of the host's applies.
+fn asked_workers() -> Option<usize> {
+    ["LARP_PIPELINE_WORKERS", "LARP_PRELOAD_THREADS"]
+        .iter()
+        .find_map(|k| std::env::var(k).ok().and_then(|v| v.trim().parse::<usize>().ok()))
+}
+
+/// Sherex AMD: the most compiles this host makes at once unasked: 8 on an AMD host (amdxc64's
+/// compiler crashed with more, larp #208) and the PC's memory's cap ([`ram_worker_cap`]).
+pub(crate) fn host_worker_limit() -> usize {
+    if asked_workers().is_some() {
+        return usize::MAX;
+    }
+    let amd = if larp_shader::emit::host_amd() { 8 } else { usize::MAX };
+    amd.min(ram_worker_cap(total_ram_gib()))
+}
+
 fn worker_count() -> usize {
     let logical = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut workers = (logical * 3 / 4).clamp(2, 24);
     // Sherex AMD (VODKA 0.5.0 + larp AMD channel): `LARP_PIPELINE_WORKERS` (VODKA 0.5.0) or
     // `LARP_PRELOAD_THREADS` (larp AMD) wins; unset, an AMD host gets at most 8 (amdxc64's compiler
-    // crashed with more at once, larp #208).
-    let asked = ["LARP_PIPELINE_WORKERS", "LARP_PRELOAD_THREADS"]
-        .iter()
-        .find_map(|k| std::env::var(k).ok().and_then(|v| v.trim().parse::<usize>().ok()));
-    if let Some(n) = asked {
+    // crashed with more at once, larp #208), and a 16 / 24 GB PC 4 / 6 ([`ram_worker_cap`]).
+    if let Some(n) = asked_workers() {
         workers = n.clamp(1, 32);
-    } else if larp_shader::emit::host_amd() {
-        workers = workers.min(8);
+    } else {
+        workers = workers.min(host_worker_limit()).max(1);
     }
-    tracing::info!(workers, logical, amd = larp_shader::emit::host_amd(), "host pipeline workers: started");
+    tracing::info!(
+        workers,
+        logical,
+        amd = larp_shader::emit::host_amd(),
+        ram_gib = total_ram_gib().unwrap_or(0),
+        "host pipeline workers: started"
+    );
     workers
 }
 
@@ -1498,11 +1547,30 @@ fn avail_commit_bytes() -> Option<u64> {
     (ok != 0).then_some(mem.ull_avail_page_file)
 }
 
+/// The commit headroom under which bulk compilation is throttled to
+/// [`THROTTLED_WORKERS`] ([`wait_for_commit_headroom`], and offline
+/// [`effective_compile_slots`]).
+const COMMIT_LOW_BYTES: u64 = 4 << 30;
+/// The workers that keep compiling while the commit headroom is low.
+const THROTTLED_WORKERS: usize = 2;
+
+/// How many of `max_threads` offline compile threads (`larp` `translate` /
+/// `prepare-shaders --pipelines`) may compile at once with
+/// `commit_headroom` bytes left: all of them when it is not known or at
+/// [`COMMIT_LOW_BYTES`] and over, [`THROTTLED_WORKERS`] under it, as a
+/// run's bulk compile ([`wait_for_commit_headroom`]). Never none.
+pub(crate) fn effective_compile_slots(max_threads: usize, commit_headroom: Option<u64>) -> usize {
+    let max = max_threads.max(1);
+    match commit_headroom {
+        Some(headroom) if headroom < COMMIT_LOW_BYTES => max.min(THROTTLED_WORKERS),
+        _ => max,
+    }
+}
+
 /// Issue #129: during bulk first-time pipeline compilation, cap extra workers
 /// (`worker >= 2`) if Windows commit headroom drops below 4 GiB until it recovers
 /// above 6 GiB, preventing unbounded commit-charge exhaustion on high-core PCs.
 fn wait_for_commit_headroom(worker: usize) {
-    const LOW_BYTES: u64 = 4 << 30;
     const RESUME_BYTES: u64 = 6 << 30;
     const SAMPLE_STRIDE: u64 = 16;
 
@@ -1510,7 +1578,7 @@ fn wait_for_commit_headroom(worker: usize) {
     static THROTTLED: AtomicBool = AtomicBool::new(false);
     static WARNED: AtomicBool = AtomicBool::new(false);
 
-    if worker < 2 {
+    if worker < THROTTLED_WORKERS {
         return;
     }
     let already = THROTTLED.load(Ordering::Relaxed);
@@ -1520,7 +1588,7 @@ fn wait_for_commit_headroom(worker: usize) {
     let Some(mut avail) = avail_commit_bytes() else {
         return;
     };
-    if !already && avail >= LOW_BYTES {
+    if !already && avail >= COMMIT_LOW_BYTES {
         return;
     }
     THROTTLED.store(true, Ordering::Relaxed);
@@ -1545,7 +1613,8 @@ fn wait_for_commit_headroom(worker: usize) {
 /// normal priority so Alt-Tabbing to another app (like a browser) does not
 /// starve or EcoQoS-throttle compilation; during gameplay they drop back to
 /// below-normal so stray compiles never preempt title render/audio threads.
-fn bulk_building() -> bool {
+/// The blob writers follow it too (`super::blobs`).
+pub(super) fn bulk_building() -> bool {
     HOLD.load(Ordering::Relaxed) || AT_PHASES.load(Ordering::Relaxed)
 }
 
@@ -1573,10 +1642,11 @@ fn disable_worker_power_throttling() {
     }
 }
 
-/// Keeps a pipeline worker at `THREAD_PRIORITY_NORMAL` during bulk startup /
+/// Keeps a pipeline worker (or a blob writer, `super::blobs`) at
+/// `THREAD_PRIORITY_NORMAL` during bulk startup /
 /// loading builds (`bulk == true`) and `THREAD_PRIORITY_BELOW_NORMAL` during
 /// gameplay (`bulk == false`), avoiding redundant syscalls in steady state.
-fn sync_worker_priority(bulk: bool, current_bulk: &mut Option<bool>) {
+pub(super) fn sync_worker_priority(bulk: bool, current_bulk: &mut Option<bool>) {
     if *current_bulk == Some(bulk) {
         return;
     }
@@ -1815,6 +1885,9 @@ fn workers() -> bool {
                 .name(format!("larp-pipelines-{i}"))
                 .spawn(move || {
                     disable_worker_power_throttling();
+                    // Its blobs wait for room in the writers' queue; a
+                    // title thread's do not (`super::blobs::queue`).
+                    super::blobs::waits_for_room();
                     let mut current_bulk = None;
                     sync_worker_priority(bulk_building(), &mut current_bulk);
                     loop {
@@ -1885,5 +1958,38 @@ fn say_drained() {
                 super::TRANSLATION_NS[1].load(Ordering::Relaxed) / 1_000_000_000,
             "host pipelines: all made"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GIB: u64 = 1 << 30;
+
+    #[test]
+    fn compiles_at_once_follow_the_pcs_memory() {
+        // Windows reports 16 / 24 / 32 / 64 GB PCs as 15 / 23 / 31 / 63 GiB.
+        assert_eq!(ram_worker_cap(Some(15)), 4);
+        assert_eq!(ram_worker_cap(Some(16)), 4);
+        assert_eq!(ram_worker_cap(Some(23)), 6);
+        assert_eq!(ram_worker_cap(Some(31)), usize::MAX, "32 GB: an AMD host's 8 holds");
+        assert_eq!(ram_worker_cap(Some(63)), usize::MAX);
+        assert_eq!(ram_worker_cap(None), usize::MAX);
+    }
+
+    #[test]
+    fn offline_compile_slots_follow_the_bulk_throttle() {
+        // Not known, or at the throttle's line and over: every thread.
+        assert_eq!(effective_compile_slots(24, None), 24);
+        assert_eq!(effective_compile_slots(24, Some(64 * GIB)), 24);
+        assert_eq!(effective_compile_slots(24, Some(COMMIT_LOW_BYTES)), 24);
+        // Under it: as many as a throttled run keeps compiling.
+        assert_eq!(effective_compile_slots(24, Some(COMMIT_LOW_BYTES - 1)), THROTTLED_WORKERS);
+        assert_eq!(effective_compile_slots(24, Some(0)), THROTTLED_WORKERS);
+        // Never more than asked, never none.
+        assert_eq!(effective_compile_slots(1, Some(0)), 1);
+        assert_eq!(effective_compile_slots(0, None), 1);
+        assert_eq!(effective_compile_slots(0, Some(0)), 1);
     }
 }

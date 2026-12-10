@@ -1,0 +1,79 @@
+SHEREX AMD {VERSION}  (base VODKA {VODKA})
+=====================================
+
+O motor da VODKA {VODKA} rodando em placa AMD: motor da VODKA + tradutor de shaders do larp AMD + as protecoes
+AMD do Sherex. Feito para uma RX 6600 8 GB. Toda versao nova da VODKA vira uma versao nova do Sherex, sempre
+com as protecoes AMD.
+
+Este pacote e completo: NAO precisa da VODKA baixada, do codigo-fonte nem de nenhuma outra pasta.
+ESTE PACOTE NAO TEM NENHUM ARQUIVO DO JOGO. Use a sua propria copia.
+
+O que mudou nesta versao: https://github.com/lyrio4148-code/Sherex-AMD/releases/tag/{VERSION}
+
+COMO JOGAR
+----------
+1. Extraia o zip inteiro numa pasta (fora da pasta do jogo). Pode mover a pasta depois: o launcher se acha sozinho.
+2. Abra o sherex-launcher.exe. Na primeira vez, aponte a pasta do jogo (a que tem o game_scarlett_master.exe).
+3. Ajuste o que quiser e clique em Play.
+   Na primeira vez o launcher prepara os shaders antes de abrir o jogo (janela "Preparando shaders"; pode levar
+   alguns minutos). "Cancelar e jogar" abre na hora; o proximo Play continua de onde parou.
+
+Sem o launcher: JOGAR-sem-launcher.cmd "D:\pasta\do\jogo"  (guarda a pasta e depois basta dois cliques).
+
+MEMORIA DA PLACA (VRAM) E DO PC (RAM)
+-------------------------------------
+Placa de 8 GB: use o perfil Series S (aba Console do launcher); o Series X pede mais do que 8 GB comportam.
+Textura adaptativa (placas abaixo de 10 GB): quando a VRAM passa do limite e fica la, as texturas descem 1 nivel
+(no maximo 2) so enquanto falta memoria, e voltam sozinhas. Reduz a VRAM e a RAM; nada e mandado para a RAM.
+Desligar: LARP_AUTO_TEXTURES=0. Placas abaixo de 7 GB: cache de mips menor (128 MB).
+PC de 16 GB: no maximo 4 shaders compilando ao mesmo tempo (cada um ocupa 400 a 600 MB) e 64 MB de memoria de
+streaming guardada. PC de 24 GB: 6. PC de 32 GB ou mais: 8 (o limite da AMD) e 256 MB guardados (512 acima de
+32 GB). Quem quiser outro numero: LARP_PIPELINE_WORKERS e LARP_ARENA_KEEP.
+O log mostra a VRAM por parte a cada 10 s (LARP_MEM_LOG=1).
+Se a placa ainda encher: Detalhe de textura -1, e/ou Frame generation desligado.
+
+OPCOES DO SHEREX NO LAUNCHER
+----------------------------
+Controles -> Teclado e mouse no jogo   desligado = o controle (Xbox/XInput, DualSense) funciona no jogo.
+Avancado  -> Listas diferidas          ganho de CPU da VODKA (so processador). Ligado.
+Avancado  -> Async compute             testado so em NVIDIA. Desligado na AMD.
+Avancado  -> Segurar ray tracing       quadros sem RT ao entrar no mundo (as AMD travavam ali). 300.
+
+ATUALIZAR SEM PERDER NADA
+-------------------------
+No canto de baixo da barra lateral do launcher:
+  Procurar atualizacao      procura versao nova no GitHub (vira "Atualizar para vX" quando tem uma).
+  Atualizacao automatica    ligada (padrao): baixa e instala sozinho as versoes novas, ao abrir o launcher e a
+                            cada 3 horas com ele aberto; se o jogo estiver aberto, espera ele fechar.
+                            Desligada: so avisa que tem versao nova.
+  Ver atualizacoes no GitHub  abre a pagina de versoes do Sherex AMD:
+                            https://github.com/lyrio4148-code/Sherex-AMD/releases
+Ao atualizar, ele baixa o zip do GitHub, confere o SHA-256 e troca SO os arquivos do programa (vodka.exe,
+launcher, shaders AMD, D3D12, fsr, licencas) e reabre. Ficam como estao: configuracoes do launcher, pasta do
+jogo, logs, saves, configuracoes do F10 e cache de shaders.
+Atualiza so pelas versoes do Sherex AMD (nunca pelas da VODKA, que sao de NVIDIA).
+
+Atualizando na mao: baixe o Sherex-AMD-<versao>-update.zip da pagina de versoes e extraia DENTRO da pasta do
+Sherex que voce ja tem, substituindo tudo. Ele so traz arquivos do programa (nenhuma configuracao). Ao abrir, o
+launcher apaga os arquivos da versao antiga que sairam (shaders e licencas que a versao nova nao tem), pela lista
+sherex-files.txt.
+Instalacao nova: Sherex-AMD-<versao>-win64.zip, extraido numa pasta nova.
+
+Save, configuracoes (F10), cache e logs: %LOCALAPPDATA%\sherex-amd
+Configuracoes do launcher: %APPDATA%\app.sherex.amd (ou launcher-config.json ao lado do sherex-launcher.exe)
+
+O QUE TEM AQUI
+--------------
+sherex-launcher.exe        o launcher (o da VODKA {VODKA} adaptado para o Sherex)
+vodka.exe                  o motor (VODKA {VODKA} + tradutor larp AMD), build sherex-amd
+shader-replace-amd-wide\   shaders de substituicao do larp AMD para a tabela de descritores da AMD
+D3D12\                     Microsoft Direct3D 12 Agility SDK 1.621.0 (assinado pela Microsoft)
+fsr\                       AMD FidelityFX SDK 2.4.0 (assinado pela AMD): FSR 4.1.2
+licencas\                  GPL-3.0 (Sherex AMD / VODKA / larp) e licencas da Microsoft e da AMD
+sherex-files.txt           a lista dos arquivos deste pacote (usada ao atualizar)
+
+Placa caiu ("device removed")? Reinicie o PC antes de abrir de novo. Feche navegador e Discord antes de jogar.
+RivaTuner / overlays: se o jogo fechar logo ao abrir, feche o RivaTuner ou coloque o vodka.exe nas excecoes dele.
+
+Licenca: GPL-3.0-or-later. Creditos: VODKA (skuza), larp / LarpCity, gamingwithhomie/larp, port-gellhorn (luannzin),
+Sherex AMD, VIctory e os projetos que eles creditam. Sem ligacao com a Rockstar Games ou a Take-Two.

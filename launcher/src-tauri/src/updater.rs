@@ -981,6 +981,46 @@ mod tests {
         assert!(!tops.iter().any(|t| t.to_string_lossy().to_ascii_lowercase().starts_with("sherex-amd")));
     }
 
+    /// A real release zip over a copy of a real older install
+    /// (`SHEREX_ZIP=<zip> SHEREX_OLD=<install> cargo test -- --ignored real_update_over_old_install`):
+    /// the older version's own files that the new one does not ship go, the player's stay.
+    #[test]
+    #[ignore]
+    fn real_update_over_old_install() {
+        let zip = std::env::var("SHEREX_ZIP").expect("SHEREX_ZIP names a release zip");
+        let old = PathBuf::from(std::env::var("SHEREX_OLD").expect("SHEREX_OLD names an older install"));
+        let dir = tempfile::tempdir().unwrap();
+        let mut stack = vec![old.clone()];
+        while let Some(folder) = stack.pop() {
+            for entry in fs::read_dir(&folder).unwrap().flatten() {
+                let path = entry.path();
+                let to = dir.path().join(path.strip_prefix(&old).unwrap());
+                if path.is_dir() {
+                    fs::create_dir_all(&to).unwrap();
+                    stack.push(path);
+                } else {
+                    fs::copy(&path, &to).unwrap();
+                }
+            }
+        }
+        fs::write(dir.path().join("launcher-config.json"), b"{\"mine\":1}").unwrap();
+        let before: Vec<String> = fs::read_dir(dir.path().join("licencas")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        apply_archive(File::open(&zip).unwrap(), dir.path()).unwrap();
+        let after: Vec<String> = fs::read_dir(dir.path().join("licencas")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        println!("licencas antes {before:?}\nlicencas depois {after:?}");
+        let manifest = fs::read_to_string(dir.path().join(MANIFEST)).unwrap();
+        for line in manifest.lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
+            assert!(dir.path().join(line).is_file(), "{line} missing after the update");
+        }
+        for owned in OWNED_DIRS {
+            for entry in fs::read_dir(dir.path().join(owned)).unwrap().flatten() {
+                let rel = format!("{owned}/{}", entry.file_name().to_string_lossy());
+                assert!(manifest.lines().any(|l| l.eq_ignore_ascii_case(&rel)), "{rel}: an older version's file left behind");
+            }
+        }
+        assert_eq!(fs::read(dir.path().join("launcher-config.json")).unwrap(), b"{\"mine\":1}");
+    }
+
     /// Network: `cargo test -- --ignored github_release_is_usable`.
     #[test]
     #[ignore]

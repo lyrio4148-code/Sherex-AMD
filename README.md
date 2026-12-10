@@ -1,15 +1,54 @@
 # Sherex AMD
 
-**O motor da VODKA 0.5.1 rodando em placa AMD.** A VODKA ([skuza-oss/vodka](https://github.com/skuza-oss/vodka)) é um fork do
+**O motor da VODKA 0.5.2 rodando em placa AMD.** A VODKA ([skuza-oss/vodka](https://github.com/skuza-oss/vodka)) é um fork do
 larp feito só para NVIDIA; em placa AMD ela cai. O Sherex AMD junta o **motor da VODKA** (a parte de processador, de onde vêm os
 ganhos dela) com o **tradutor de shaders do canal AMD do larp** e corrige a trava que a VODKA tem em placa AMD.
 
-**Versão atual: Sherex AMD 1.2.28, base VODKA 0.5.1** (antes: 0.1.28 sobre a VODKA 0.5.0, 0.28 sobre a 0.4.14).
+**Versão atual: Sherex AMD 1.3.28, base VODKA 0.5.2** (antes: 1.2.28 sobre a VODKA 0.5.1, 0.1.28 sobre a 0.5.0, 0.28 sobre a 0.4.14).
+O "28" do fim é o nome do Sherex e nunca muda: as versões seguem 1.3.28, 1.4.28, 1.5.28...
 
 Feito e jogado numa **RX 6600 8 GB** (Ryzen 5 5600G, 16 GB de RAM, Windows 11, sem SAM/ReBAR), console Series S, 1080p com FSR 4.
 
 **Este repositório não tem nenhum arquivo do jogo** (nem código, nem dados, nem saves, nem caches). Use a sua própria cópia.
 
+## Novo na 1.3.28
+
+- **Motor da VODKA 0.5.2**: clima corrigido, VSync, correção de uso de memória liberada no COM, compactação das estruturas de ray
+  tracing, folga de VRAM reservada para o upscaler (512 MB numa placa de 8 GB), "Preparando shaders" em lotes com um único device, e
+  o motor volta para o shader original quando o driver recusa um pipeline de substituição. A opção de desligar o ray tracing saiu do
+  launcher (como na VODKA). As proteções AMD seguem iguais e a auditoria de shaders da VODKA agora olha a lista AMD.
+- **RAM por tamanho do PC** (o motor lê a RAM instalada):
+
+  | RAM | Compiladores de pipeline ao mesmo tempo | Páginas de memória guardadas para reuso |
+  |---|---|---|
+  | 16 GB | 4 (cada um ocupa 400–600 MB) | 64 MB |
+  | 24 GB | 6 | 256 MB |
+  | 32 GB | 8 (o limite da AMD) | 256 MB |
+  | 48 GB ou mais | 8 (o limite da AMD) | 512 MB |
+
+  Vale também para o "Preparando shaders". `LARP_PIPELINE_WORKERS` / `LARP_PRELOAD_THREADS` e `LARP_ARENA_KEEP` continuam mandando
+  quando definidos.
+- **VRAM**: além da textura adaptativa da 1.2.28 e da folga do upscaler, placas com menos de 7 GB guardam 128 MB de mips (em vez de
+  256 MB). O launcher continua ligando `LARP_MEM_LOG=1`.
+- **Atualiza sozinho junto com a VODKA** (abaixo).
+
+## Atualização automática junto com a VODKA
+
+O workflow `.github/workflows/sherex-vodka-sync.yml` olha a cada 6 horas a última release de
+[skuza-oss/vodka](https://github.com/skuza-oss/vodka/releases). Quando sai uma VODKA nova:
+
+1. `.sherex/merge-upstream.ps1` aplica só a diferença entre a VODKA anterior (`.sherex/upstream.txt`) e a nova por cima do Sherex
+   (junção de três vias): tudo que é do Sherex fica (tradutor AMD, shaders AMD, proteções AMD, launcher, otimizações de VRAM/RAM). O
+   `.github/`, os `scripts/` da VODKA (pacote NVIDIA) e os arquivos de versão do launcher ficam de fora.
+2. `.sherex/version.ps1 -Next` sobe a versão mantendo o **.28** (1.3.28 → 1.4.28).
+3. Roda os testes do motor e do launcher, compila do mesmo jeito que as releases da VODKA (LTO completo, AVX2) e `.sherex/package.ps1`
+   monta o pacote (confere que todos os shaders AMD estão lá; D3D12, FSR e licenças vêm da release anterior).
+4. Faz o commit, cria a release com o zip completo, o zip de update e o `SHA256SUMS.txt`; o launcher de quem joga pega sozinho.
+
+**Se a VODKA nova mexer num arquivo que o Sherex também mudou (conflito) ou trocar a versão do Agility SDK, nada é publicado**: abre
+uma issue "VODKA vX precisa de revisao" para resolver à mão, para nunca sair uma versão que quebre na AMD. Também roda na hora em
+**Actions → Sherex segue a VODKA → Run workflow**. Com a variável do repositório `SHEREX_DRAFT` = `true`, as releases saem como
+rascunho para testar antes de publicar.
 ## Novo na 1.2.28
 
 - **Motor da VODKA 0.5.1**: áudio sem estalos (o mixer do jogo volta a ter prioridade de tempo real), frame pacing suave a 30/40/60
@@ -81,7 +120,7 @@ Feito e jogado numa **RX 6600 8 GB** (Ryzen 5 5600G, 16 GB de RAM, Windows 11, s
 
 Os dois primeiros commits deste repositório são a VODKA 0.4.14 como veio do zip e o Sherex 0.28 sobre ela; o da 0.1.28 traz a VODKA
 0.5.0 com as mudanças do Sherex por cima (junção de três vias com a 0.4.14 como base); o da 1.2.28, a VODKA 0.5.1 (junção do
-`v0.5.1` do upstream sobre a 0.1.28, sem conflito no motor).
+`v0.5.1` do upstream sobre a 0.1.28, sem conflito no motor); o da 1.3.28, a VODKA 0.5.2 (cinco conflitos resolvidos à mão, mantendo as proteções AMD).
 
 **Não tem**: DLSS, Streamline e geração de quadros da NVIDIA; os efeitos de tela desligáveis da VODKA (vinheta, desfoque, bordas
 escuras, distorção de calor), que dependem do tradutor dela. Geração de quadros: a do FSR (F11), a do XeSS, ou o Lossless Scaling por
@@ -113,17 +152,19 @@ F10, cache e logs ficam em `%LOCALAPPDATA%\sherex-amd`. Cada pacote leva um `she
 atualizar (pelo launcher ou extraindo por cima), o que a versão antiga tinha em `shader-replace-amd-wide\` e `licencas\` e a nova não
 tem é apagado, então nunca sobra arquivo de versão velha.
 
-### Publicar uma atualização (mantenedor)
+### Publicar uma atualização à mão (mantenedor)
 
-O atualizador lê a release mais recente deste repositório. Para ela ser instalada:
+Normalmente o workflow acima faz tudo. À mão, no PC (Windows PowerShell):
 
-1. Suba a versão do launcher (`launcher/package.json`, `launcher/src-tauri/Cargo.toml`, `Cargo.lock`, `tauri.conf.json` e o rótulo
-   `Sherex v…` em `launcher/src/main.ts`) para a mesma da tag, e compile os dois com `VODKA_BUILD_ID=sherex-amd-<base>-<commit>`.
-2. Monte a pasta `Sherex-AMD-<versão>\` (os arquivos acima) com um `sherex-files.txt` que liste todos eles.
-3. Crie a release com a **tag igual à versão, sem "v"** (ex.: `1.2.29`, maior que a anterior) e os três arquivos:
-   `Sherex-AMD-<versão>-win64.zip` (com a pasta dentro), `Sherex-AMD-<versão>-update.zip` (os arquivos soltos) e `SHA256SUMS.txt`
-   (uma linha `<sha256>  <nome do zip>` para cada zip). O atualizador baixa o `-win64.zip` exato da versão e confere o hash.
+```powershell
+.\.sherex\merge-upstream.ps1 -From v0.5.2 -To v0.5.3     # 0 = limpo, 2 = conflitos para resolver, 3 = Agility novo
+.\.sherex\version.ps1 -Next -VodkaBase 0.5.3              # ou -Version 1.4.28; recusa o que não termina em .28
+# grave v0.5.3 em .sherex\upstream.txt, compile (abaixo) com VODKA_BUILD_ID=sherex-amd-<base>-<commit>
+.\.sherex\package.ps1 -Version 1.4.28 -VodkaBase 0.5.3 -Runtimes <pasta da versão anterior> -Out <pasta vazia>
+```
 
+Crie a release com a **tag igual à versão, sem "v"** e os três arquivos que o `package.ps1` gera. O atualizador baixa o `-win64.zip`
+exato da versão e confere o hash.
 ## Compilar
 
 Precisa de: Rust (o `rust-toolchain.toml` pede o 1.98.1), Visual Studio Build Tools com C++ e o Windows SDK (o `dxc.exe` dele compila
@@ -173,11 +214,11 @@ cada MB conta.
 
 ## English
 
-Sherex AMD 1.2.28 is the VODKA 0.5.1 engine (an NVIDIA-only fork of larp) running on AMD cards: VODKA's engine with the larp AMD
+Sherex AMD 1.3.28 is the VODKA 0.5.2 engine (an NVIDIA-only fork of larp) running on AMD cards: VODKA's engine with the larp AMD
 channel's shader translator (VODKA's own translator emits compute shaders that crash `amdxc64.dll`), the larp AMD replacement shaders
 built for AMD's 2,097,152-descriptor view heap (VODKA loads builds made for 1,000,000, which read the wrong descriptors and hung the GPU
 on entering the world), and the larp AMD channel's AMD safeguards in the engine; VODKA's async compute queue is off on AMD unless
-`LARP_ASYNC_COMPUTE=1`. New in 1.2.28: VODKA 0.5.1 (no audio crackle, smooth frame pacing), adaptive streamed-texture detail on cards
+`LARP_ASYNC_COMPUTE=1`. New in 1.3.28: VODKA 0.5.2; pipeline compilers and kept arena pages sized by system RAM (16 GB: 4 and 64 MB; 24 GB: 6 and 256 MB; 32 GB: 8, the AMD cap, and 256 MB); a smaller mip cache on cards under 7 GB; and a GitHub Actions workflow that follows each VODKA release (three-way merge keeping every AMD change, version bumped keeping the ".28", tests, build, release), opening an issue instead of publishing when a release conflicts. New in 1.2.28: VODKA 0.5.1 (no audio crackle, smooth frame pacing), adaptive streamed-texture detail on cards
 under 10 GB (one or two levels coarser only while VRAM stays over target; `LARP_AUTO_TEXTURES=0` turns it off), a "Preparing shaders"
 window before Play, and self-update from this repository's releases (button and an on-by-default auto-update switch in the rail;
 SHA-256 checked, only program files replaced, files an older version shipped removed, settings/saves/cache kept). Tested on an RX 6600
@@ -189,8 +230,8 @@ and `pnpm tauri build` in `launcher/`.
 
 **GPL-3.0-or-later** (`LICENSE`), como tudo de onde ele vem. Modificado em dezembro de 2026 a partir de:
 
-- **VODKA** 0.5.1 (1.2.28), 0.5.0 (0.1.28) e 0.4.14 (0.28), por **skuza** e quem ela credita (`README-VODKA.md`, `CHANGELOG.md`):
-  [skuza-oss/vodka](https://github.com/skuza-oss/vodka). O launcher (`launcher/`) é o da VODKA 0.5.1, modificado.
+- **VODKA** 0.5.2 (1.3.28), 0.5.1 (1.2.28), 0.5.0 (0.1.28) e 0.4.14 (0.28), por **skuza** e quem ela credita (`README-VODKA.md`, `CHANGELOG.md`):
+  [skuza-oss/vodka](https://github.com/skuza-oss/vodka). O launcher (`launcher/`) é o da VODKA 0.5.2, modificado.
 - **larp** e o canal AMD do **LarpCity** ([larpcity/larp](https://github.com/larpcity/larp)), via [gamingwithhomie/larp](https://github.com/gamingwithhomie/larp)
   (`dfb8574`, larp 1.2.3-amd.2): o tradutor de shaders e os shaders de substituição AMD.
 - **port-gellhorn**, por **luannzin** ([luannzin/port-gellhorn](https://github.com/luannzin/port-gellhorn)) v0.10.0: o patch sobre o larp.

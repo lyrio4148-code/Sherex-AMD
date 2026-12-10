@@ -77,6 +77,13 @@ pub fn detect() -> Hardware {
     }
 }
 
+impl Hardware {
+    /// Sherex AMD: the card's own memory in bytes (0 when DXGI gives none).
+    pub fn vram(&self) -> usize {
+        self.vram_bytes.unwrap_or(0)
+    }
+}
+
 /// Sherex AMD: the first hardware adapter's vendor, device and user-mode driver version
 /// (`vendor:device:driver`), for knowing when prepared pipelines go stale (a driver update).
 /// Empty when DXGI gives none.
