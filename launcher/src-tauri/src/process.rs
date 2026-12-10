@@ -43,6 +43,9 @@ struct Status {
     message: String,
     done: Option<u64>,
     total: Option<u64>,
+    /// Sherex AMD: bytes of game files read while the shaders are looked for (`SCAN`).
+    scanned: Option<u64>,
+    scan_total: Option<u64>,
     failed: bool,
 }
 
@@ -384,6 +387,13 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if kind == Kind::Profile {
         return Ok(child);
     }
+    // Sherex AMD: the preparation takes every core below normal priority, so the launcher
+    // and the rest of the PC stay usable while it runs.
+    #[cfg(windows)]
+    if kind == Kind::Shaders {
+        use std::os::windows::process::CommandExt;
+        child.creation_flags(0x0800_0000 | 0x0000_4000); // CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
+    }
 
     config::validate_path("gameDir", &paths.game_dir)?;
     config::validate_path("cacheDir", &paths.cache_dir)?;
@@ -611,6 +621,13 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions) {
     child.env("LARP_RT_HOLD_FRAMES", launch.rt_hold_frames.unwrap_or(300).to_string());
 }
 
+/// Sherex AMD: `SCAN <done>/<total>`, the bytes of game files read before the count.
+fn scan(text: &str) -> Option<(u64, u64)> {
+    let (done, total) = text.trim().strip_prefix("SCAN ")?.split_whitespace().next()?.split_once('/')?;
+    let (done, total): (u64, u64) = (done.parse().ok()?, total.parse().ok()?);
+    (total > 0).then_some((done.min(total), total))
+}
+
 fn progress(text: &str) -> Option<(u64, u64)> {
     let text = text.trim();
     if let Some(rest) = text.strip_prefix("PROGRESS ") {
@@ -669,6 +686,8 @@ struct RunReport {
 struct Output {
     app: AppHandle,
     log: File,
+    /// Sherex AMD: this session's own log (`logshare`).
+    session: Option<File>,
     status: Status,
 }
 
@@ -681,6 +700,9 @@ impl Output {
     fn lines(&mut self, lines: &[Line]) {
         for line in lines {
             let _ = writeln!(self.log, "[{}] {}", line.source, line.text);
+            if let Some(session) = self.session.as_mut() {
+                let _ = writeln!(session, "[{}] {}", line.source, line.text);
+            }
         }
         let _ = self.app.emit("process-log", lines);
     }
@@ -733,15 +755,25 @@ impl Runner {
             .create(true)
             .append(true)
             .open(logs.join("launcher.log"))?;
+        let what = match kind {
+            Kind::Play => "jogo",
+            Kind::Shaders => "shaders",
+            Kind::Profile => "perfil",
+        };
+        let (session_path, session) = crate::logshare::begin(&logs, what).unzip();
+        let base = base.to_owned();
         let mut output = Output {
             app,
             log,
+            session,
             status: Status {
                 kind,
                 active: true,
                 message: String::new(),
                 done: None,
                 total: None,
+                scanned: None,
+                scan_total: None,
                 failed: false,
             },
         };
@@ -798,6 +830,20 @@ impl Runner {
                 }
             };
             output.note(&message);
+            // Sherex AMD: the session's log, closed, goes to the developer (where sharing is on).
+            drop(output.session.take());
+            if let Some(path) = session_path
+                && kind != Kind::Profile
+            {
+                crate::logshare::share(
+                    base,
+                    config.launch.share_logs,
+                    path,
+                    kind.label().to_owned(),
+                    message.clone(),
+                    output.status.failed,
+                );
+            }
             output.message(message);
             *active = Active::default();
         });
@@ -847,6 +893,8 @@ impl Runner {
         {
             output.status.done = None;
             output.status.total = None;
+            output.status.scanned = None;
+            output.status.scan_total = None;
             output.message("Translating shaders in compatibility mode");
             output.note("This LARP build uses translate --pipelines. Compatibility mode reports shader and pipeline results, and may leave the gameplay cache unchanged.");
             let mut fallback = prepare_command(config, root, kind)?;
@@ -923,7 +971,11 @@ impl Runner {
                         || lower.contains("unexpected argument")
                         || lower.contains("unknown subcommand"));
                 if output.status.kind == Kind::Shaders {
-                    if let Some((done, total)) = progress(&line.text) {
+                    if let Some((done, total)) = scan(&line.text) {
+                        output.status.scanned = Some(done);
+                        output.status.scan_total = Some(total);
+                        update = Some(line.text.clone());
+                    } else if let Some((done, total)) = progress(&line.text) {
                         output.status.done = Some(done);
                         output.status.total = Some(total);
                         update = Some(line.text.clone());
@@ -1067,6 +1119,8 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str) -> String
                 "Game Assertion (0x80000003): Series S does not support Native/DLAA upscaler mode. Set Upscaler Mode to Quality or Performance.".into()
             } else if lower.contains("+0x1ce6e13") || lower.contains("+0x29defb1") {
                 "Game Assertion (0x80000003): Corrupted or truncated .rpf archive in your game folder. Re-copy your game files.".into()
+            } else if lower.contains("+0x19f4f58") {
+                "Game Assertion (0x80000003): Windows refused to create the game window. Close every vodka.exe left in Task Manager, close overlays and heavy apps, then click Play again; if it keeps happening, restart Windows. Your game files are fine.".into()
             } else if lower.contains("+0x2215c35") || lower.contains("+0x23cf683") {
                 "30-Second Hang Watchdog (0x80000003): First-time shader/pipeline compile took over 30s. Simply click Play again — compiled shaders are already saved!".into()
             } else {
@@ -1195,6 +1249,9 @@ mod tests {
             Some((59, 60))
         );
         assert_eq!(progress("PROGRESS 0/0"), None);
+        assert_eq!(scan("SCAN 512/2048"), Some((512, 2048)));
+        assert_eq!(scan("SCAN 0/0"), None);
+        assert_eq!(progress("SCAN 512/2048"), None);
         assert_eq!(progress("containers   10 (1 duplicates skipped)"), None);
     }
 

@@ -1754,13 +1754,25 @@ fn create() -> windows::core::Result<Host> {
         let event = CreateEventW(None, false, false, None)?;
         let rtv_size = device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
         let dsv_size = device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+        // Sherex AMD: the card as Windows names it (the AMD line below used to say
+        // "VIctory RX 6600" on every AMD card, an RX 9070 XT too).
+        if let Some(d) = adapter.as_ref().and_then(|a| a.GetDesc1().ok()) {
+            let end = d.Description.iter().position(|&c| c == 0).unwrap_or(d.Description.len());
+            tracing::info!(
+                vendor = format_args!("{:#06x}", d.VendorId),
+                device = format_args!("{:#06x}", d.DeviceId),
+                vram_mb = d.DedicatedVideoMemory as u64 >> 20,
+                "host GPU: {}",
+                String::from_utf16_lossy(&d.Description[..end]).trim()
+            );
+        }
         if amd {
             tracing::info!(
                 bvh_fences = larp_shader::emit::bvh_fences_enabled(),
                 heap_first_lane = larp_shader::emit::heap_first_lane_enabled(),
                 no_live_quads = ?larp_shader::emit::no_live_quads_key(),
                 coherent_views = std::env::var("LARP_COHERENT_VIEWS").unwrap_or_else(|_| "default (on)".into()),
-                "VIctory RX 6600: AMD host; translator: the larp AMD channel's (VODKA engine + larp AMD translator)"
+                "AMD host; translator: the larp AMD channel's (VODKA engine + larp AMD translator)"
             );
         }
         if nvidia && larp_shader::emit::host_float_bits() != 0 {

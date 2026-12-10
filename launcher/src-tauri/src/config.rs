@@ -78,6 +78,9 @@ pub struct LaunchOptions {
     /// few hours while the launcher is open; after the game closes when it is running). Off: the
     /// launcher only says that one is there.
     pub auto_update: bool,
+    /// Sherex AMD: send each session's log (no user name in it) and a summary of the PC to the
+    /// Sherex developer, where `sherex-compat.json` names a place for them (`logshare`).
+    pub share_logs: bool,
 }
 
 impl Default for LaunchOptions {
@@ -114,6 +117,7 @@ impl Default for LaunchOptions {
             defer_lists: true,
             rt_hold_frames: Some(300),
             auto_update: true,
+            share_logs: true,
         }
     }
 }

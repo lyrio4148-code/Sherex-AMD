@@ -1,5 +1,5 @@
 export type Values = Record<string, string>
-export type Tab = 'Play' | 'Setup' | 'Settings' | 'Runtimes' | 'Console'
+export type Tab = 'Play' | 'Setup' | 'Settings' | 'Runtimes' | 'Console' | 'Shaders'
 export type ProcessKind = 'play' | 'shaders' | 'profile'
 export type SettingsTab = 'graphics' | 'upscaling' | 'keybinds' | 'game' | 'advanced'
 export type SprintMode = 'click' | 'hold' | 'tap' | 'holda'
@@ -49,6 +49,7 @@ export interface LaunchOptions {
   deferLists: boolean
   rtHoldFrames: number | null
   autoUpdate: boolean
+  shareLogs: boolean
 }
 
 export interface Theme {
@@ -92,6 +93,12 @@ export interface UpdateInfo {
   assetSize: number | null
   checksumsUrl: string | null
   source?: string
+  /** Sherex AMD: the release sherex-compat.json names for this PC, and why. */
+  recommended: boolean
+  /** That release is older than the installed one (installed only when asked). */
+  downgrade: boolean
+  whyPt: string
+  whyEn: string
 }
 
 export interface UpdateProgress {
@@ -114,6 +121,9 @@ export interface ProcessStatus {
   message: string
   done: number | null
   total: number | null
+  /** Sherex AMD: bytes of game files read while the shaders are looked for. */
+  scanned: number | null
+  scanTotal: number | null
   failed: boolean
 }
 

@@ -85,6 +85,8 @@ static PENDING: AtomicU64 = AtomicU64::new(0);
 // Counts since the last report (the last two are the store's size).
 static HITS: AtomicU64 = AtomicU64::new(0);
 static HIT_BYTES: AtomicU64 = AtomicU64::new(0);
+/// Sherex AMD: hits served from the copy in memory ([`mirrored`]).
+static MIRROR_HITS: AtomicU64 = AtomicU64::new(0);
 static MISSES: AtomicU64 = AtomicU64::new(0);
 static BAD: AtomicU64 = AtomicU64::new(0);
 static MEMORY: AtomicU64 = AtomicU64::new(0);
@@ -192,6 +194,7 @@ pub(crate) fn open(dir: PathBuf) {
             match load(store, &dir) {
                 Ok(files) => {
                     STATE.store(READY, Release);
+                    start_mirror(store.data.clone(), files.data_end);
                     write(store, files);
                 }
                 Err(error) => {
@@ -203,6 +206,114 @@ pub(crate) fn open(dir: PathBuf) {
     if started.is_err() {
         STATE.store(FAILED, Release);
     }
+}
+
+/// Sherex AMD: the start of `data.bin` kept in the PC's memory as well, so a
+/// hit is a copy from memory and not a read of the disk (the streamed
+/// textures that come back while driving or turning). Only the records
+/// there when the store was read: they never change, later ones go after them.
+/// `MIRROR_AT` is set before the first `MIRROR_FILLED`; the bytes below
+/// `MIRROR_FILLED` are written once, before it is raised past them.
+static MIRROR_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static MIRROR_FILLED: AtomicU64 = AtomicU64::new(0);
+
+/// How much of the store a PC of `ram_gib` GiB keeps in memory, with
+/// `avail` bytes of physical memory free now: by its memory (16 GB 1.5 GiB,
+/// 24 GB 3, 32 GB 6, 64 GB 12, more 16; 12 GB or less none), and never so much
+/// that less than 6 GiB stays free. `LARP_DSTORAGE_RAM_MB` sets it (0: off).
+fn mirror_cap(ram_gib: Option<u64>, avail: u64, asked_mb: Option<u64>) -> u64 {
+    if let Some(mb) = asked_mb {
+        return mb << 20;
+    }
+    let tier: u64 = match ram_gib {
+        Some(gb) if gb <= 12 => 0,
+        Some(gb) if gb <= 16 => 3 << 29,
+        Some(gb) if gb <= 24 => 3 << 30,
+        Some(gb) if gb <= 32 => 6 << 30,
+        Some(gb) if gb <= 64 => 12 << 30,
+        Some(_) => 16 << 30,
+        None => 0,
+    };
+    tier.min(avail.saturating_sub(6 << 30))
+}
+
+/// The PC's memory: total in GiB (rounded down) and free bytes now.
+fn pc_memory() -> (Option<u64>, u64) {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut mem = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    // SAFETY: `dwLength` is set and Windows fills the structure.
+    if unsafe { GlobalMemoryStatusEx(&mut mem) } == 0 {
+        return (None, 0);
+    }
+    (Some(mem.ullTotalPhys >> 30), mem.ullAvailPhys)
+}
+
+/// Reads `data.bin` up to `data_end` (at most [`mirror_cap`]) into memory on
+/// a thread of its own, below normal priority; hits use it as it fills.
+fn start_mirror(data: PathBuf, data_end: u64) {
+    let asked = std::env::var("LARP_DSTORAGE_RAM_MB").ok().and_then(|v| v.trim().parse::<u64>().ok());
+    let (ram_gib, avail) = pc_memory();
+    let len = data_end.min(mirror_cap(ram_gib, avail, asked));
+    if len <= HEADER {
+        tracing::info!(ram_gib = ?ram_gib, free_mb = avail >> 20, "dstorage store: not kept in the PC's memory");
+        return;
+    }
+    let Ok(len) = usize::try_from(len) else { return };
+    let _ = std::thread::Builder::new().name("dstorage store memory".into()).spawn(move || {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+        // SAFETY: this thread's own priority.
+        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
+        let started = std::time::Instant::now();
+        let mut buf: Vec<u8> = Vec::new();
+        if buf.try_reserve_exact(len).is_err() {
+            tracing::warn!(mb = len >> 20, "dstorage store: no memory to keep it in; read from the disk");
+            return;
+        }
+        buf.resize(len, 0);
+        // Kept for the whole run; reached only through raw pointers, so the
+        // part being written and the parts being read never alias.
+        let base = Box::leak(buf.into_boxed_slice()).as_mut_ptr();
+        MIRROR_AT.store(base as usize, Relaxed);
+        let Ok(file) = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE).open(&data) else {
+            return;
+        };
+        const CHUNK: usize = 8 << 20;
+        let mut at = 0usize;
+        while at < len {
+            let n = CHUNK.min(len - at);
+            // SAFETY: `[at, at + n)` is inside the leaked block and above
+            // `MIRROR_FILLED`, which no reader goes past.
+            let part = unsafe { std::slice::from_raw_parts_mut(base.add(at), n) };
+            if let Err(error) = read_all_at(&file, part, at as u64) {
+                tracing::warn!(%error, kept_mb = at >> 20, "dstorage store: reading it into memory stopped");
+                return;
+            }
+            at += n;
+            MIRROR_FILLED.store(at as u64, Release);
+        }
+        tracing::info!(
+            mb = len >> 20,
+            of_mb = data_end >> 20,
+            ram_gib = ?ram_gib,
+            ms = started.elapsed().as_millis() as u64,
+            "dstorage store: kept in the PC's memory as well (LARP_DSTORAGE_RAM_MB sets how much, 0 turns it off)"
+        );
+    });
+}
+
+/// The record bytes `[at, at + len)` from memory, once they are there.
+fn mirrored(at: u64, len: usize) -> Option<&'static [u8]> {
+    let end = at.checked_add(len as u64)?;
+    if end > MIRROR_FILLED.load(Acquire) {
+        return None;
+    }
+    let base = MIRROR_AT.load(Relaxed);
+    if base == 0 {
+        return None;
+    }
+    // SAFETY: below `MIRROR_FILLED`, written once and never again; the block
+    // is leaked, so it lives for the run.
+    Some(unsafe { std::slice::from_raw_parts((base + at as usize) as *const u8, len) })
 }
 
 /// The store's identity: its format and the decoder (its source and
@@ -695,6 +806,14 @@ impl Wanted<'_> {
         let (mut record, read) = READER.with(|cell| {
             let mut reader = cell.borrow_mut();
             let mut record = std::mem::take(&mut reader.scratch);
+            if let Some(bytes) = mirrored(loc.offset, need) {
+                if record.len() < need {
+                    record.resize(need, 0);
+                }
+                record[..need].copy_from_slice(bytes);
+                MIRROR_HITS.fetch_add(1, Relaxed);
+                return (record, Some(true));
+            }
             let Some(file) = reader.file_for(&store.data) else {
                 reader.return_scratch(record);
                 return (Vec::new(), None);
@@ -800,12 +919,13 @@ pub(crate) fn report() {
     };
     let mb = |b: u64| b as f64 / 1e6;
     tracing::debug!(
-        "dstorage store ({state}): BCPack requests served {} ({:.1} MB), not found {}, bad entries {}, \
+        "dstorage store ({state}): BCPack requests served {} ({:.1} MB; from memory {}), not found {}, bad entries {}, \
          not looked up: memory source {}, store not read yet {}, file not known {}; stored {} ({:.1} MB), \
          already stored {}, not stored: writer's queue full {}, over the cap {}; in the store {} entries, \
          {:.2} GB; checked {}, different {}",
         take(&HITS),
         mb(take(&HIT_BYTES)),
+        take(&MIRROR_HITS),
         take(&MISSES),
         take(&BAD),
         take(&MEMORY),
@@ -826,6 +946,23 @@ pub(crate) fn report() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_copy_in_memory_follows_the_pc_and_leaves_6_gib_free() {
+        const G: u64 = 1 << 30;
+        assert_eq!(mirror_cap(Some(15), 12 * G, None), 3 * G / 2, "16 GB");
+        assert_eq!(mirror_cap(Some(31), 24 * G, None), 6 * G, "32 GB");
+        assert_eq!(mirror_cap(Some(31), 9 * G, None), 3 * G, "32 GB, 9 GiB free: 6 stay free");
+        assert_eq!(mirror_cap(Some(15), 5 * G, None), 0, "less than 6 GiB free");
+        assert_eq!(mirror_cap(Some(11), 8 * G, None), 0, "12 GB or less");
+        assert_eq!(mirror_cap(Some(31), 24 * G, Some(0)), 0, "LARP_DSTORAGE_RAM_MB=0");
+        assert_eq!(mirror_cap(None, 24 * G, None), 0, "memory not known");
+    }
+
+    #[test]
+    fn nothing_is_read_from_memory_before_it_is_there() {
+        assert!(mirrored(1 << 40, 16).is_none());
+    }
 
     struct TempDir(PathBuf);
 

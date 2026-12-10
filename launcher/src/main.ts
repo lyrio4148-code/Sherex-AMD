@@ -76,12 +76,15 @@ import type {
   UpdateProgress,
   Values,
 } from './types'
+import { lang, langPref, num, setLangPref, startTranslating, t, type LangPref } from './i18n'
 import './theme.css'
 import './style.css'
 import './shell.css'
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'Play', label: 'Play', icon: icons.play },
+  // Sherex AMD: shown only while shaders are being prepared (`updatePrepNav`).
+  { id: 'Shaders', label: 'Shaders', icon: icons.shaders },
   { id: 'Setup', label: 'PC Setup', icon: icons.setup },
   { id: 'Settings', label: 'Settings', icon: icons.settings },
   { id: 'Runtimes', label: 'Runtimes', icon: icons.runtimes },
@@ -652,12 +655,14 @@ function ingestLogMetrics(line: LogLine): void {
  * ============================================================================ */
 
 function getPageTitleHtml(): string {
-  if (tab === 'Setup') return 'PC <b>Setup</b>'
+  if (tab === 'Setup') return t('PC <b>Setup</b>', 'Ajuste do <b>PC</b>')
+  if (tab === 'Shaders') return t('Preparing <b>shaders</b>', 'Preparando <b>shaders</b>')
+  if (tab === 'Settings') return t('Settings', 'Configurações')
   if (tab !== 'Play') return esc(tab)
-  if (process?.active && process.kind === 'play') return 'Playing <b>GTA VI</b>'
-  if (process?.active && process.kind === 'shaders') return 'Preparing <b>shaders</b>'
-  if (!ready) return 'Set up <b>Sherex</b>'
-  return 'Ready to <b>play</b>'
+  if (process?.active && process.kind === 'play') return t('Playing <b>GTA VI</b>', 'Jogando <b>GTA VI</b>')
+  if (process?.active && process.kind === 'shaders') return t('Preparing <b>shaders</b>', 'Preparando <b>shaders</b>')
+  if (!ready) return t('Set up <b>Sherex</b>', 'Configure o <b>Sherex</b>')
+  return t('Ready to <b>play</b>', 'Pronto para <b>jogar</b>')
 }
 
 function getTopbarSubtitle(): string {
@@ -678,6 +683,11 @@ function getTopbarSubtitle(): string {
     }
     case 'Console':
       return `${logLines.length.toLocaleString()} lines captured`
+    case 'Shaders':
+      return t(
+        'Translating the shaders before playing saves the stutter of making them in game. Other tabs stay usable meanwhile.',
+        'Traduzir os shaders antes de jogar evita as travadas de fazê-los no jogo. As outras abas continuam livres enquanto isso.',
+      )
   }
 }
 
@@ -2823,6 +2833,9 @@ function renderPane(): void {
       appendConsoleLines(logLines, true)
       wireConsoleScroll()
       break
+    case 'Shaders':
+      pane.innerHTML = renderPrepPane()
+      break
   }
 
   updateChrome()
@@ -2968,54 +2981,45 @@ async function pickPath(key: keyof Paths | 'mfgUnlocker'): Promise<void> {
 }
 
 /* ============================================================================
- * Sherex AMD: the "Preparing shaders" window. Play prepares the game's shaders first while
+ * Sherex AMD: the "Preparing shaders" tab. Play prepares the game's shaders first while
  * they were not prepared to the end for this install, game and driver (`shaders_prepared`),
  * then starts the game; "Cancel and play" starts it at once (the game makes what is missing).
+ * It is a tab of the rail while the preparation runs, not a window over the launcher: the
+ * other tabs stay usable (vodka.exe runs below normal priority), and its rail item shows the
+ * percentage. Its bar fills while the game files are read (`SCAN`, bytes) and then while
+ * the shaders are translated (`PROGRESS`, shaders), each with the time left.
  * ============================================================================ */
 
 interface PrepState {
   open: boolean
   thenPlay: boolean
   cancelAsked: boolean
+  phase: 'scan' | 'translate' | null
   samples: { t: number; d: number }[]
   error?: string
 }
 
-let prep: PrepState = { open: false, thenPlay: false, cancelAsked: false, samples: [] }
-
-function prepEl(): HTMLDivElement {
-  let el = document.getElementById('prep-window') as HTMLDivElement | null
-  if (!el) {
-    el = document.createElement('div')
-    el.id = 'prep-window'
-    el.className = 'prep-backdrop'
-    el.hidden = true
-    el.setAttribute('role', 'dialog')
-    el.setAttribute('aria-modal', 'true')
-    el.setAttribute('aria-labelledby', 'prep-title')
-    el.addEventListener('click', event => {
-      const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-prep]')
-      if (button) void prepAction(button.dataset.prep ?? '')
-    })
-    document.body.appendChild(el)
-  }
-  return el
-}
+let prep: PrepState = { open: false, thenPlay: false, cancelAsked: false, phase: null, samples: [] }
 
 function openPrep(thenPlay: boolean): void {
-  prep = { open: true, thenPlay, cancelAsked: false, samples: [] }
-  renderPrep()
+  prep = { open: true, thenPlay, cancelAsked: false, phase: null, samples: [] }
+  updatePrepNav()
+  if (tab === 'Shaders') renderPane()
+  else selectTab('Shaders')
 }
 
 function closePrep(): void {
   prep.open = false
-  const el = prepEl()
-  el.hidden = true
-  el.innerHTML = ''
+  updatePrepNav()
+  if (tab === 'Shaders') selectTab('Play')
 }
 
-/** "under a minute" / "about 4 min left" from the last 30 s of progress. */
-function prepTimeLeft(done: number, total: number): string {
+/** "under a minute" / "about 4 min" from the last 30 s of progress in this phase. */
+function prepTimeLeft(phase: 'scan' | 'translate', done: number, total: number): string {
+  if (prep.phase !== phase) {
+    prep.phase = phase
+    prep.samples = []
+  }
   const now = performance.now()
   const s = prep.samples
   if (!s.length || s[s.length - 1].d !== done) s.push({ t: now, d: done })
@@ -3023,59 +3027,114 @@ function prepTimeLeft(done: number, total: number): string {
   const first = s[0]
   const last = s[s.length - 1]
   const seconds = (last.t - first.t) / 1000
-  if (seconds < 3 || last.d <= first.d) return 'calculando o tempo…'
+  if (seconds < 3 || last.d <= first.d) return t('working out the time…', 'calculando o tempo…')
   const left = (total - done) / ((last.d - first.d) / seconds)
-  if (left < 60) return 'menos de um minuto'
+  if (left < 60) return t('under a minute left', 'menos de um minuto')
   const minutes = Math.ceil(left / 60)
-  if (minutes < 60) return `cerca de ${minutes} min`
-  return `cerca de ${Math.floor(minutes / 60)} h ${minutes % 60} min`
+  if (minutes < 60) return t(`about ${minutes} min left`, `cerca de ${minutes} min`)
+  return t(`about ${Math.floor(minutes / 60)} h ${minutes % 60} min left`, `cerca de ${Math.floor(minutes / 60)} h ${minutes % 60} min`)
 }
 
-function renderPrep(): void {
-  const el = prepEl()
-  if (!prep.open) return
-  el.hidden = false
+/** Where the preparation is: its stage, its bar (0–100, null while nothing is counted) and the line under it. */
+function prepProgress(): { stage: string; pct: number | null; counts: string } {
+  const p = process?.kind === 'shaders' ? process : undefined
+  if (p?.total) {
+    const done = Math.min(p.done ?? 0, p.total)
+    return {
+      stage: t("Translating the game's shaders", 'Traduzindo os shaders do jogo'),
+      pct: (done / p.total) * 100,
+      counts: t(`${num(done)} of ${num(p.total)}`, `${num(done)} de ${num(p.total)}`) + ' · ' + prepTimeLeft('translate', done, p.total),
+    }
+  }
+  const stage = t("Looking for the game's shaders", 'Procurando os shaders do jogo')
+  if (p?.scanTotal) {
+    const done = Math.min(p.scanned ?? 0, p.scanTotal)
+    const gb = (bytes: number) => num(bytes / 1e9, 1)
+    return {
+      stage,
+      pct: (done / p.scanTotal) * 100,
+      counts:
+        t(`reading the game files · ${gb(done)} of ${gb(p.scanTotal)} GB`, `lendo os arquivos do jogo · ${gb(done)} de ${gb(p.scanTotal)} GB`) +
+        ' · ' +
+        prepTimeLeft('scan', done, p.scanTotal),
+    }
+  }
+  return { stage, pct: null, counts: t('reading the game files…', 'lendo os arquivos do jogo…') }
+}
+
+/** The rail item: shown while a preparation is open, with its percentage. */
+function updatePrepNav(): void {
+  const item = el('tab-Shaders')
+  if (item) item.hidden = !prep.open
+  const pill = el('nav-badge-shaders')
+  if (!pill) return
+  const { pct } = prepProgress()
+  pill.hidden = !prep.open || !!prep.error || pct === null
+  pill.textContent = pct === null ? '' : `${Math.floor(pct)}%`
+}
+
+function renderPrepPane(): string {
+  if (!prep.open) {
+    return `<div class="prep-card"><p class="prep-sub">${esc(t('No preparation is running.', 'Nenhuma preparação em andamento.'))}</p></div>`
+  }
   if (prep.error) {
-    el.innerHTML = `
-      <div class="prep-card">
-        <h1 class="prep-title" id="prep-title">A preparação parou</h1>
+    return `
+      <div class="prep-card" id="prep-card">
+        <div class="prep-stage">${esc(t('The preparation stopped', 'A preparação parou'))}</div>
         <p class="prep-sub">${esc(prep.error)}</p>
-        <p class="prep-hint">O que já ficou pronto está guardado: a próxima preparação continua de onde parou.${
-          prep.thenPlay ? ' Dá para jogar assim mesmo: o jogo faz o que faltar, com algumas travadas.' : ''
+        <p class="prep-hint">${esc(
+          t('What is done is kept: the next preparation goes on from where it stopped.', 'O que já ficou pronto está guardado: a próxima preparação continua de onde parou.'),
+        )}${
+          prep.thenPlay
+            ? ' ' + esc(t('You can play anyway: the game makes what is missing, with some stutter.', 'Dá para jogar assim mesmo: o jogo faz o que faltar, com algumas travadas.'))
+            : ''
         }</p>
         <div class="prep-actions">
-          <button type="button" class="btn ghost" data-prep="close">Fechar</button>
-          ${prep.thenPlay ? '<button type="button" class="btn primary" data-prep="play">Jogar assim mesmo</button>' : ''}
+          <button type="button" class="btn ghost" data-prep="close">${esc(t('Close', 'Fechar'))}</button>
+          ${prep.thenPlay ? `<button type="button" class="btn primary" data-prep="play">${esc(t('Play anyway', 'Jogar assim mesmo'))}</button>` : ''}
         </div>
       </div>`
-    return
   }
-  const done = process?.kind === 'shaders' ? process.done ?? null : null
-  const total = process?.kind === 'shaders' ? process.total ?? null : null
-  const counting = total !== null && total > 0
-  const pct = counting && done !== null ? Math.min(100, (done / total) * 100) : 0
-  const fmt = (n: number) => n.toLocaleString('pt-BR')
-  const stage = counting ? 'Traduzindo os shaders do jogo' : 'Procurando os shaders do jogo'
-  const counts = counting && done !== null ? `${fmt(done)} de ${fmt(total)} · ${prepTimeLeft(done, total)}` : 'lendo os arquivos do jogo…'
-  const cancelLabel = prep.cancelAsked ? (prep.thenPlay ? 'Abrindo o jogo…' : 'Cancelando…') : prep.thenPlay ? 'Cancelar e jogar' : 'Cancelar'
-  el.innerHTML = `
-    <div class="prep-card">
-      <h1 class="prep-title" id="prep-title">Preparando shaders</h1>
-      <p class="prep-sub">Com o jogo fechado, em todos os núcleos.${prep.thenPlay ? ' O jogo abre quando terminar.' : ''}</p>
-      <div class="prep-stage">${stage}</div>
-      <div class="prep-bar${counting ? '' : ' is-waiting'}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}">
-        <span style="width:${counting ? pct.toFixed(2) : 100}%"></span>
-      </div>
-      <div class="prep-counts">${esc(counts)}</div>
-      <p class="prep-hint">${
-        prep.thenPlay
-          ? 'Cancelar abre o jogo agora: ele faz o que faltar sozinho, com algumas travadas.<br>O próximo Play continua de onde parou.'
-          : 'Cancelar para agora; o que já ficou pronto está guardado e a próxima preparação continua daqui.'
-      }</p>
-      <div class="prep-actions">
-        <button type="button" class="btn" data-prep="cancel"${prep.cancelAsked ? ' disabled' : ''}>${cancelLabel}</button>
-      </div>
+  return `<div class="prep-card" id="prep-card">${renderPrepInner()}</div>`
+}
+
+function renderPrepInner(): string {
+  const { stage, pct, counts } = prepProgress()
+  const cancelLabel = prep.cancelAsked
+    ? prep.thenPlay
+      ? t('Starting the game…', 'Abrindo o jogo…')
+      : t('Cancelling…', 'Cancelando…')
+    : prep.thenPlay
+      ? t('Cancel and play', 'Cancelar e jogar')
+      : t('Cancel', 'Cancelar')
+  return `
+    <p class="prep-sub">${esc(
+      t('With the game closed, on every core, below normal priority: the launcher and the PC stay usable.', 'Com o jogo fechado, em todos os núcleos, com prioridade abaixo do normal: o launcher e o PC continuam livres.'),
+    )}${prep.thenPlay ? ' ' + esc(t('The game starts when this is done.', 'O jogo abre quando terminar.')) : ''}</p>
+    <div class="prep-stage">${esc(stage)}</div>
+    <div class="prep-bar${pct === null ? ' is-waiting' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct ?? 0)}">
+      <span style="width:${(pct ?? 100).toFixed(2)}%"></span>
+    </div>
+    <div class="prep-counts" data-no-i18n>${esc(counts)}</div>
+    <p class="prep-hint">${
+      prep.thenPlay
+        ? esc(t('Cancel starts the game now: it makes what is missing itself, with some stutter.', 'Cancelar abre o jogo agora: ele faz o que faltar sozinho, com algumas travadas.')) +
+          '<br>' +
+          esc(t('The next Play goes on where this stopped.', 'O próximo Play continua de onde parou.'))
+        : esc(t('Cancel stops it now; what is done is kept and the next preparation goes on from here.', 'Cancelar para agora; o que já ficou pronto está guardado e a próxima preparação continua daqui.'))
+    }</p>
+    <div class="prep-actions">
+      <button type="button" class="btn" data-prep="cancel"${prep.cancelAsked ? ' disabled' : ''}>${esc(cancelLabel)}</button>
     </div>`
+}
+
+/** Brings the tab and its rail item up to date (the tab's card in place, not the whole pane). */
+function renderPrep(): void {
+  updatePrepNav()
+  if (tab !== 'Shaders') return
+  const card = el('prep-card')
+  if (card && prep.open && !prep.error) card.innerHTML = renderPrepInner()
+  else renderPane()
 }
 
 async function prepAction(action: string): Promise<void> {
@@ -3090,8 +3149,10 @@ async function prepAction(action: string): Promise<void> {
       renderPrep()
     }
   } else if (action === 'close') {
+    prep.error = undefined
     closePrep()
   } else if (action === 'play') {
+    prep.error = undefined
     closePrep()
     await launchProcess('play')
   }
@@ -3884,7 +3945,8 @@ let autoUpdatePending = false
 
 /** Sherex AMD: with automatic updates on, installs a found update now or once nothing runs. */
 function maybeAutoUpdate(): void {
-  if (!config?.launch.autoUpdate || !updateInfo?.updateAvailable || updateInstalling) return
+  // A release older than the installed one, named for this PC, goes in only when asked.
+  if (!config?.launch.autoUpdate || !updateInfo?.updateAvailable || updateInfo.downgrade || updateInstalling) return
   if (isBusyProcess() || runtimeBusy || prep.open) {
     autoUpdatePending = true
     return
@@ -3908,8 +3970,13 @@ function drawUpdateUi(): void {
     } else if (updateChecking) {
       railBtn.textContent = 'Procurando…'
     } else if (updateInfo?.updateAvailable) {
-      railBtn.textContent = `Atualizar para v${updateInfo.latestVersion}`
-      railBtn.title = `Sherex AMD v${updateInfo.latestVersion} disponível no GitHub: baixa, confere e reabre`
+      railBtn.textContent = updateInfo.downgrade
+        ? t(`Switch to v${updateInfo.latestVersion}`, `Trocar para v${updateInfo.latestVersion}`)
+        : t(`Update to v${updateInfo.latestVersion}`, `Atualizar para v${updateInfo.latestVersion}`)
+      railBtn.title = t(
+        `Sherex AMD v${updateInfo.latestVersion}${updateInfo.recommended ? ', the best one for your PC,' : ''} on GitHub: downloads, checks and reopens`,
+        `Sherex AMD v${updateInfo.latestVersion}${updateInfo.recommended ? ', a melhor para o seu PC,' : ''} no GitHub: baixa, confere e reabre`,
+      )
     } else {
       railBtn.textContent = 'Procurar atualização'
       railBtn.title = `Sherex AMD v${version} · base VODKA ${VODKA_BASE}: procura versão nova no GitHub`
@@ -3919,6 +3986,21 @@ function drawUpdateUi(): void {
   if (auto && config) {
     auto.checked = config.launch.autoUpdate !== false
     auto.disabled = updateInstalling
+  }
+  const share = el<HTMLInputElement>('rail-share-logs')
+  if (share && config) share.checked = config.launch.shareLogs !== false
+  // Sherex AMD: the release for this PC (sherex-compat.json) and why.
+  const best = el('rail-best')
+  if (best) {
+    const why = updateInfo?.recommended ? t(updateInfo.whyEn, updateInfo.whyPt) : ''
+    best.hidden = !updateInfo?.recommended
+    if (updateInfo?.recommended) {
+      best.textContent =
+        updateInfo.latestVersion === updateInfo.currentVersion
+          ? t('You are on the best version for your PC', 'Você está na melhor versão para o seu PC')
+          : t(`Best for your PC: v${updateInfo.latestVersion}`, `Melhor para o seu PC: v${updateInfo.latestVersion}`)
+      best.title = why
+    }
   }
 
   const banner = el('update-banner')
@@ -3954,16 +4036,29 @@ function drawUpdateUi(): void {
   if (updateInfo?.updateAvailable) {
     const sizeText = updateInfo.assetSize ? ` · ${formatBytes(updateInfo.assetSize)}` : ''
     const busy = isBusyProcess() || runtimeBusy
+    const why = updateInfo.recommended ? t(updateInfo.whyEn, updateInfo.whyPt) : ''
+    const head = updateInfo.recommended
+      ? t(
+          `Sherex AMD v${updateInfo.latestVersion} is the best version for your PC`,
+          `Sherex AMD v${updateInfo.latestVersion} é a melhor versão para o seu PC`,
+        )
+      : t(`Sherex AMD v${updateInfo.latestVersion} available`, `Sherex AMD v${updateInfo.latestVersion} disponível`)
     banner.innerHTML = `
-      <div class="update-banner-head">
+      <div class="update-banner-head" data-no-i18n>
         <div class="update-banner-copy">
-          <strong>Sherex AMD v${esc(updateInfo.latestVersion)} disponível</strong>
-          <small>Instalada v${esc(updateInfo.currentVersion)}${esc(sizeText)} · conferida por SHA-256 (${esc(updateInfo.source ?? 'GitHub')}) · suas configurações, saves e cache ficam</small>
+          <strong>${esc(head)}</strong>
+          ${why ? `<small>${esc(why)}</small>` : ''}
+          <small>${esc(
+            t(
+              `Installed v${updateInfo.currentVersion}${sizeText} · checked by SHA-256 (${updateInfo.source ?? 'GitHub'}) · your settings, saves and cache stay`,
+              `Instalada v${updateInfo.currentVersion}${sizeText} · conferida por SHA-256 (${updateInfo.source ?? 'GitHub'}) · suas configurações, saves e cache ficam`,
+            ),
+          )}</small>
         </div>
         <div class="update-banner-actions">
-          <button type="button" class="btn sm ghost" data-action="dismiss-update">Depois</button>
+          <button type="button" class="btn sm ghost" data-action="dismiss-update">${esc(t('Later', 'Depois'))}</button>
           <button type="button" class="btn sm primary" data-action="install-update"${busy ? ' disabled' : ''}>
-            <span>Atualizar e reabrir</span>
+            <span>${esc(updateInfo.downgrade ? t('Switch and reopen', 'Trocar e reabrir') : t('Update and reopen', 'Atualizar e reabrir'))}</span>
           </button>
         </div>
       </div>`
@@ -3986,7 +4081,17 @@ async function checkForUpdates(manual: boolean): Promise<void> {
       updateDismissed = false
       if (!manual) window.setTimeout(maybeAutoUpdate, 0)
     } else if (manual) {
-      setNotice(`Sherex AMD v${info.currentVersion} (base VODKA ${VODKA_BASE}) · já é a versão mais nova.`)
+      setNotice(
+        info.recommended
+          ? t(
+              `Sherex AMD v${info.currentVersion} (base VODKA ${VODKA_BASE}) · the best version for your PC.`,
+              `Sherex AMD v${info.currentVersion} (base VODKA ${VODKA_BASE}) · já é a melhor versão para o seu PC.`,
+            )
+          : t(
+              `Sherex AMD v${info.currentVersion} (base VODKA ${VODKA_BASE}) · already the newest version.`,
+              `Sherex AMD v${info.currentVersion} (base VODKA ${VODKA_BASE}) · já é a versão mais nova.`,
+            ),
+      )
     }
   } catch (error) {
     if (manual) setNotice(error, true)
@@ -4037,6 +4142,10 @@ function wireEvents(): void {
     if (!button) return
 
     try {
+      if (button.dataset.prep) {
+        await prepAction(button.dataset.prep)
+        return
+      }
       if (button.dataset.uiScale) {
         writeUiScale(button.dataset.uiScale)
         for (const b of document.querySelectorAll<HTMLButtonElement>('[data-ui-scale]')) {
@@ -4498,12 +4607,13 @@ function mountShell(): void {
             ${TABS.map(
               item => `
               <button type="button" class="nav-item" id="tab-${item.id}" role="tab"
-                data-tab="${item.id}" aria-controls="pane" aria-selected="${item.id === tab}">
+                data-tab="${item.id}" aria-controls="pane" aria-selected="${item.id === tab}"${item.id === 'Shaders' && !prep.open ? ' hidden' : ''}>
                 ${item.icon}
                 <span class="nav-label">${item.label}</span>
                 <span class="nav-meta">
                   ${item.id === 'Runtimes' ? '<span class="nav-pill" id="nav-badge-runtimes" hidden>0</span>' : ''}
                   ${item.id === 'Setup' ? '<span class="nav-pill" id="nav-badge-setup" hidden>0</span>' : ''}
+                  ${item.id === 'Shaders' ? '<span class="nav-pill" id="nav-badge-shaders" data-no-i18n hidden></span>' : ''}
                   ${item.id === 'Console' ? '<span class="dot live" id="nav-dot-console" hidden></span>' : ''}
                 </span>
               </button>`,
@@ -4518,7 +4628,7 @@ function mountShell(): void {
             </div>
             <div class="rail-update" id="rail-update">
               <div class="rail-update-head" title="Sherex AMD (base VODKA ${VODKA_BASE})">
-                <span class="rail-update-ver">Sherex v1.3.28</span>
+                <span class="rail-update-ver">Sherex v1.4.28</span>
                 <span class="rail-update-label">VODKA ${VODKA_BASE}</span>
               </div>
               <button type="button" class="btn sm rail-update-now" id="rail-update-btn" data-action="update-now">Procurar atualização</button>
@@ -4526,8 +4636,26 @@ function mountShell(): void {
                 <input type="checkbox" id="rail-auto-update" />
                 <span>Atualização automática</span>
               </label>
+              <span class="rail-best" id="rail-best" data-no-i18n hidden></span>
+              <label class="rail-auto" data-no-i18n title="${esc(
+                t(
+                  "After each session, sends its log and a summary of the PC (card, memory, Windows) to the Sherex developer, to fix crashes and tune each card. Your Windows user and PC names are taken out.",
+                  'Depois de cada sessão, envia o log e um resumo do PC (placa, memória, Windows) ao desenvolvedor do Sherex, para corrigir crashes e ajustar cada placa. O seu nome de usuário e o nome do PC são removidos.',
+                ),
+              )}">
+                <input type="checkbox" id="rail-share-logs" />
+                <span>${esc(t('Send logs to the developer', 'Enviar logs ao desenvolvedor'))}</span>
+              </label>
               <button type="button" class="rail-releases" data-action="open-link" data-link="sherex-releases">Ver atualizações no GitHub</button>
             </div>
+            <label class="rail-lang" data-no-i18n>
+              <span>${lang === 'pt' ? 'Idioma' : 'Language'}</span>
+              <select id="rail-lang" aria-label="${lang === 'pt' ? 'Idioma do launcher' : 'Launcher language'}">
+                <option value="auto"${langPref() === 'auto' ? ' selected' : ''}>${lang === 'pt' ? 'Automático (do PC)' : 'Automatic (PC)'}</option>
+                <option value="pt"${langPref() === 'pt' ? ' selected' : ''}>Português</option>
+                <option value="en"${langPref() === 'en' ? ' selected' : ''}>English</option>
+              </select>
+            </label>
           </div>
         </aside>
 
@@ -4580,6 +4708,10 @@ function mountShell(): void {
 
 async function main(): Promise<void> {
   mountShell()
+  startTranslating()
+  el<HTMLSelectElement>('rail-lang')?.addEventListener('change', event => {
+    setLangPref((event.target as HTMLSelectElement).value as LangPref)
+  })
   boot = await invoke<Bootstrap>('bootstrap')
   config = boot.config
   definitions = new Map(boot.definitions.map(def => [def.key, def]))
@@ -4613,7 +4745,7 @@ async function main(): Promise<void> {
         ingestLogMetrics(line)
         const looksShader =
           currentKind === 'shaders' ||
-          /^(?:PROGRESS |programs\s+\d+|containers\s+\d+|DXIL\s+|replaced\s+\d+)/i.test(line.text.trim())
+          /^(?:PROGRESS |SCAN |programs\s+\d+|containers\s+\d+|DXIL\s+|replaced\s+\d+)/i.test(line.text.trim())
         return {
           ...line,
           category: looksShader ? 'shaders' : 'game',
@@ -4664,6 +4796,15 @@ async function main(): Promise<void> {
     void saveConfig(config.launch.autoUpdate ? 'Atualização automática ligada' : 'Atualização automática desligada')
     drawUpdateUi()
     if (config.launch.autoUpdate) maybeAutoUpdate()
+  })
+  // Sherex AMD: sending the session logs to the developer (logshare.rs), saved with the settings.
+  el<HTMLInputElement>('rail-share-logs')?.addEventListener('change', event => {
+    config.launch.shareLogs = (event.target as HTMLInputElement).checked
+    void saveConfig(
+      config.launch.shareLogs
+        ? t('Logs will be sent to the developer', 'Logs serão enviados ao desenvolvedor')
+        : t('Logs stay on this PC only', 'Logs ficam só neste PC'),
+    )
   })
   drawUpdateUi()
   window.setTimeout(() => {

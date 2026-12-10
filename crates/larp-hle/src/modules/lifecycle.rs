@@ -75,13 +75,139 @@ pub extern "system" fn CreateWindowExW(
 ) -> HWND {
     let (x, y, width, height) = fit(parent, x, y, width, height);
     // SAFETY: the title's own arguments, forwarded (the size fitted).
-    let hwnd = unsafe {
-        wm::CreateWindowExW(
-            ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
-        )
-    };
+    let hwnd = with_retries(
+        "CreateWindowExW",
+        |h: &HWND| h.is_null(),
+        || unsafe {
+            wm::CreateWindowExW(
+                ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
+            )
+        },
+    );
     hook(hwnd);
     hwnd
+}
+
+/// Waits between tries when Windows refuses the title's window or its
+/// class: about 5 s in all, far below the title's 30 s watchdog.
+const RETRY_WAITS_MS: [u64; 9] = [50, 100, 200, 400, 600, 800, 1000, 1000, 1000];
+
+/// Calls `call` again (after the waits above) while `failed` says it did.
+/// The title asserts at once (0x80000003) when its window cannot be made,
+/// and Windows can refuse one for a moment: a tester's RX 6600 log has 19
+/// starts in a row asserting there (+0x19f4f58, r11 = 0xC0000017, out of
+/// memory) and then a start that went through with nothing changed.
+fn with_retries<T: Copy>(
+    what: &'static str,
+    failed: impl Fn(&T) -> bool,
+    call: impl Fn() -> T,
+) -> T {
+    use windows_sys::Win32::Foundation::GetLastError;
+    let mut got = call();
+    for (n, wait) in RETRY_WAITS_MS.iter().enumerate() {
+        if !failed(&got) {
+            if n > 0 {
+                tracing::info!(
+                    tries = n + 1,
+                    "title window: {what} went through after Windows refused it"
+                );
+            }
+            return got;
+        }
+        // SAFETY: the calling thread's last error, just set by `call`.
+        let error = unsafe { GetLastError() };
+        tracing::warn!(
+            error,
+            try_no = n + 1,
+            wait_ms = wait,
+            "title window: Windows refused {what}; trying again"
+        );
+        std::thread::sleep(Duration::from_millis(*wait));
+        got = call();
+    }
+    if failed(&got) {
+        // SAFETY: as above.
+        let error = unsafe { GetLastError() };
+        tracing::error!(
+            error,
+            "title window: Windows still refuses {what}; the title will stop (0x80000003). Close other vodka.exe in Task Manager or restart Windows"
+        );
+    }
+    got
+}
+
+const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410;
+
+/// The atom of a class Windows says this module already has, or 0.
+fn existing_class(name: *const u8, instance: HINSTANCE, wide: bool) -> u16 {
+    // A class named by its atom (an integer below 0x10000) is that atom.
+    if (name as usize) < 0x1_0000 {
+        return name as usize as u16;
+    }
+    // SAFETY: a class name the title passed; the structs are only written.
+    unsafe {
+        if wide {
+            let mut info: wm::WNDCLASSEXW = std::mem::zeroed();
+            info.cbSize = size_of::<wm::WNDCLASSEXW>() as u32;
+            wm::GetClassInfoExW(instance, name.cast(), &mut info) as u16
+        } else {
+            let mut info: wm::WNDCLASSEXA = std::mem::zeroed();
+            info.cbSize = size_of::<wm::WNDCLASSEXA>() as u32;
+            wm::GetClassInfoExA(instance, name, &mut info) as u16
+        }
+    }
+}
+
+/// The title registers its window class just before making the window; a
+/// refusal makes it assert as a refused window does (see [`with_retries`]).
+/// A class this process already has is answered with its atom.
+pub extern "system" fn RegisterClassExA(class: *const wm::WNDCLASSEXA) -> u16 {
+    if class.is_null() {
+        // SAFETY: Windows answers a null class itself (and sets the error).
+        return unsafe { wm::RegisterClassExA(class) };
+    }
+    with_retries(
+        "RegisterClassExA",
+        |&atom| atom == 0,
+        || {
+            // SAFETY: the title's class description, forwarded.
+            let atom = unsafe { wm::RegisterClassExA(class) };
+            // SAFETY: the last error `RegisterClassExA` just set; `class`
+            // is the title's, checked non-null.
+            if atom == 0
+                && unsafe { windows_sys::Win32::Foundation::GetLastError() }
+                    == ERROR_CLASS_ALREADY_EXISTS
+            {
+                let c = unsafe { &*class };
+                return existing_class(c.lpszClassName, c.hInstance, false);
+            }
+            atom
+        },
+    )
+}
+
+/// See [`RegisterClassExA`].
+pub extern "system" fn RegisterClassExW(class: *const wm::WNDCLASSEXW) -> u16 {
+    if class.is_null() {
+        // SAFETY: as in `RegisterClassExA`.
+        return unsafe { wm::RegisterClassExW(class) };
+    }
+    with_retries(
+        "RegisterClassExW",
+        |&atom| atom == 0,
+        || {
+            // SAFETY: as in `RegisterClassExA`.
+            let atom = unsafe { wm::RegisterClassExW(class) };
+            if atom == 0
+                && unsafe { windows_sys::Win32::Foundation::GetLastError() }
+                    == ERROR_CLASS_ALREADY_EXISTS
+            {
+                let c = unsafe { &*class };
+                return existing_class(c.lpszClassName.cast(), c.hInstance, true);
+            }
+            atom
+        },
+    )
 }
 
 /// See [`CreateWindowExW`].
@@ -101,11 +227,15 @@ pub extern "system" fn CreateWindowExA(
 ) -> HWND {
     let (x, y, width, height) = fit(parent, x, y, width, height);
     // SAFETY: the title's own arguments, forwarded (the size fitted).
-    let hwnd = unsafe {
-        wm::CreateWindowExA(
-            ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
-        )
-    };
+    let hwnd = with_retries(
+        "CreateWindowExA",
+        |h: &HWND| h.is_null(),
+        || unsafe {
+            wm::CreateWindowExA(
+                ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
+            )
+        },
+    );
     hook(hwnd);
     hwnd
 }
@@ -318,6 +448,36 @@ pub(crate) fn module() -> HleModule {
             hle_export!(UnregisterAppStateChangeNotification),
             hle_export!(CreateWindowExW),
             hle_export!(CreateWindowExA),
+            hle_export!(RegisterClassExA),
+            hle_export!(RegisterClassExW),
         ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn a_refused_call_is_tried_again_until_it_goes_through() {
+        let calls = Cell::new(0);
+        let got = with_retries(
+            "test",
+            |&v: &u32| v == 0,
+            || {
+                calls.set(calls.get() + 1);
+                u32::from(calls.get() >= 3)
+            },
+        );
+        assert_eq!((got, calls.get()), (1, 3));
+    }
+
+    #[test]
+    fn a_class_named_by_its_atom_is_that_atom() {
+        assert_eq!(
+            existing_class(0xC123 as *const u8, std::ptr::null_mut(), false),
+            0xC123
+        );
     }
 }

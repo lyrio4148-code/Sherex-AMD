@@ -4,12 +4,33 @@
 larp feito só para NVIDIA; em placa AMD ela cai. O Sherex AMD junta o **motor da VODKA** (a parte de processador, de onde vêm os
 ganhos dela) com o **tradutor de shaders do canal AMD do larp** e corrige a trava que a VODKA tem em placa AMD.
 
-**Versão atual: Sherex AMD 1.3.28, base VODKA 0.5.2** (antes: 1.2.28 sobre a VODKA 0.5.1, 0.1.28 sobre a 0.5.0, 0.28 sobre a 0.4.14).
+**Versão atual: Sherex AMD 1.4.28, base VODKA 0.5.2** (antes: 1.3.28 também sobre a 0.5.2, 1.2.28 sobre a VODKA 0.5.1, 0.1.28 sobre a 0.5.0, 0.28 sobre a 0.4.14).
 O "28" do fim é o nome do Sherex e nunca muda: as versões seguem 1.3.28, 1.4.28, 1.5.28...
 
 Feito e jogado numa **RX 6600 8 GB** (Ryzen 5 5600G, 16 GB de RAM, Windows 11, sem SAM/ReBAR), console Series S, 1080p com FSR 4.
 
 **Este repositório não tem nenhum arquivo do jogo** (nem código, nem dados, nem saves, nem caches). Use a sua própria cópia.
+
+## Novo na 1.4.28
+
+- **Preparar shaders vira uma aba**: o launcher não fica mais travado atrás de uma janela. A aba "Shaders" aparece no menu durante a
+  preparação, com a porcentagem ao lado, e dá para usar as outras abas. A barra enche também na busca dos shaders (GB dos arquivos
+  do jogo lidos, com o tempo restante) e o `vodka.exe` da preparação roda com prioridade abaixo do normal.
+- **Português e inglês**: o launcher segue o idioma do Windows (português em qualquer `pt-*`, inglês nos outros); dá para escolher
+  no menu lateral, em "Idioma".
+- **Melhor versão para o seu PC**: o launcher lê o [`sherex-compat.json`](sherex-compat.json) deste repositório, que diz qual versão
+  combina com cada placa/VRAM/RAM e por quê, e oferece essa versão (uma mais antiga que a instalada só entra com um clique). As
+  regras mudam aqui conforme as versões forem testadas em mais PCs, sem launcher novo. Por enquanto todas apontam para a mais nova.
+- **Logs por sessão**: cada sessão de jogo ou de preparação fica em `logs\sessoes\` (as 30 últimas). Preparado para enviar o log e um
+  resumo do PC (placa, VRAM, RAM, threads, Windows, driver, versão, como terminou) ao desenvolvedor, sem nome de usuário nem nome do
+  PC, quando o `sherex-compat.json` tiver um `logWebhook`; **por enquanto ele está vazio e nada é enviado**. A opção "Enviar logs ao
+  desenvolvedor" no menu lateral desliga o envio.
+- **RAM**: o cache de texturas do DirectStorage fica também na RAM (1,5 GB num PC de 16 GB, 6 GB num de 32 GB, sempre deixando 6 GB
+  livres; `LARP_DSTORAGE_RAM_MB` muda, `0` desliga) e as páginas guardadas para reuso sobem para 512 MB / 1 GB / 2 GB / 4 GB (16 / 24 /
+  32 / 48+ GB).
+- **Janela do jogo**: quando o Windows recusa criar a janela logo na abertura (crash `0x80000003`), o Sherex tenta de novo por ~5 s.
+- **FSR**: pré-exposição protegida como no DLSS (sem quadros estourados depois de um valor ruim).
+- **Log**: mostra a placa de verdade (nome, fabricante, VRAM) em vez de "RX 6600" em toda placa AMD.
 
 ## Novo na 1.3.28
 
@@ -214,11 +235,11 @@ cada MB conta.
 
 ## English
 
-Sherex AMD 1.3.28 is the VODKA 0.5.2 engine (an NVIDIA-only fork of larp) running on AMD cards: VODKA's engine with the larp AMD
+Sherex AMD 1.4.28 is the VODKA 0.5.2 engine (an NVIDIA-only fork of larp) running on AMD cards: VODKA's engine with the larp AMD
 channel's shader translator (VODKA's own translator emits compute shaders that crash `amdxc64.dll`), the larp AMD replacement shaders
 built for AMD's 2,097,152-descriptor view heap (VODKA loads builds made for 1,000,000, which read the wrong descriptors and hung the GPU
 on entering the world), and the larp AMD channel's AMD safeguards in the engine; VODKA's async compute queue is off on AMD unless
-`LARP_ASYNC_COMPUTE=1`. New in 1.3.28: VODKA 0.5.2; pipeline compilers and kept arena pages sized by system RAM (16 GB: 4 and 64 MB; 24 GB: 6 and 256 MB; 32 GB: 8, the AMD cap, and 256 MB); a smaller mip cache on cards under 7 GB; and a GitHub Actions workflow that follows each VODKA release (three-way merge keeping every AMD change, version bumped keeping the ".28", tests, build, release), opening an issue instead of publishing when a release conflicts. New in 1.2.28: VODKA 0.5.1 (no audio crackle, smooth frame pacing), adaptive streamed-texture detail on cards
+`LARP_ASYNC_COMPUTE=1`. New in 1.4.28: shader preparation is a launcher tab instead of a blocking window (its bar also fills while the game files are read; vodka.exe runs below normal priority), the launcher in Portuguese or English (the Windows language, or picked in the rail), the best release for each PC read from `sherex-compat.json` in this repository, per-session logs in `logs\sessoes\` ready to be sent to the developer with no user or PC name once `sherex-compat.json` names a webhook (empty for now: nothing is sent; a rail switch turns it off), the DirectStorage cache kept in RAM too (1.5 GB on 16 GB, 6 GB on 32 GB, always 6 GB left free), and a retry when Windows refuses the game window at start. New in 1.3.28: VODKA 0.5.2; pipeline compilers and kept arena pages sized by system RAM (16 GB: 4 and 64 MB; 24 GB: 6 and 256 MB; 32 GB: 8, the AMD cap, and 256 MB); a smaller mip cache on cards under 7 GB; and a GitHub Actions workflow that follows each VODKA release (three-way merge keeping every AMD change, version bumped keeping the ".28", tests, build, release), opening an issue instead of publishing when a release conflicts. New in 1.2.28: VODKA 0.5.1 (no audio crackle, smooth frame pacing), adaptive streamed-texture detail on cards
 under 10 GB (one or two levels coarser only while VRAM stays over target; `LARP_AUTO_TEXTURES=0` turns it off), a "Preparing shaders"
 window before Play, and self-update from this repository's releases (button and an on-by-default auto-update switch in the rail;
 SHA-256 checked, only program files replaced, files an older version shipped removed, settings/saves/cache kept). Tested on an RX 6600

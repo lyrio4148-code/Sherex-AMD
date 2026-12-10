@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bindings;
+mod compat;
 mod config;
 mod hardware;
+mod logshare;
 mod pcsetup;
 mod process;
 mod runtimes;
@@ -218,8 +220,9 @@ async fn shaders_prepared(config: Config) -> Reply<bool> {
 }
 
 #[tauri::command]
-async fn check_update() -> Reply<updater::UpdateInfo> {
-    async_runtime::spawn_blocking(|| reply(updater::check()))
+async fn check_update(state: State<'_, Launcher>) -> Reply<updater::UpdateInfo> {
+    let base = state.base.clone();
+    async_runtime::spawn_blocking(move || reply(updater::check(&base)))
         .await
         .map_err(|error| error.to_string())?
 }

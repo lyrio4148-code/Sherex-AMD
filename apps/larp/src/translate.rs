@@ -890,21 +890,75 @@ impl Batcher {
 /// The bytes of shader containers [`prepare_shaders`] holds at once, about.
 const PREPARE_BATCH: usize = 256 << 20;
 
-/// Every shader container in the files under `paths`, by its bytes.
-fn each_container(paths: &[PathBuf], mut f: impl FnMut(std::borrow::Cow<'_, [u8]>)) {
+/// The bytes of the files [`each_container`] reads under `paths` (their
+/// sizes alone, nothing read): the total of `SCAN` lines.
+fn scanned_bytes(paths: &[PathBuf]) -> u64 {
+    let mut total = 0u64;
+    for root in paths {
+        for entry in walkdir::WalkDir::new(root).into_iter().filter_map(Result::ok) {
+            let len = entry.metadata().map_or(0, |m| m.len());
+            if entry.file_type().is_file() && len <= MAX_FILE {
+                total += len;
+            }
+        }
+    }
+    total
+}
+
+/// Sherex AMD: `SCAN <done>/<total>` lines, the bytes of game files read
+/// while the shaders are being looked for, at most one in each 1/500 of
+/// `total`, so the launcher's bar moves before the count is known.
+struct ScanReport {
+    total: u64,
+    done: u64,
+    said: u64,
+}
+
+impl ScanReport {
+    fn new(total: u64) -> ScanReport {
+        let report = ScanReport { total, done: 0, said: 0 };
+        report.say();
+        report
+    }
+
+    fn file(&mut self, len: u64) {
+        self.done = (self.done + len).min(self.total);
+        if self.done - self.said >= (self.total / 500).max(1) || self.done == self.total {
+            self.said = self.done;
+            self.say();
+        }
+    }
+
+    fn say(&self) {
+        use std::io::Write as _;
+        if self.total > 0 {
+            println!("SCAN {}/{}", self.done, self.total);
+            let _ = std::io::stdout().flush();
+        }
+    }
+}
+
+/// Every shader container in the files under `paths`, by its bytes;
+/// `on_file` is told each file's size once it is read.
+fn each_container(
+    paths: &[PathBuf],
+    mut on_file: impl FnMut(u64),
+    mut f: impl FnMut(std::borrow::Cow<'_, [u8]>),
+) {
     for root in paths {
         for entry in walkdir::WalkDir::new(root)
             .into_iter()
             .filter_map(Result::ok)
         {
-            if !entry.file_type().is_file()
-                || entry.metadata().map_or(0, |m| m.len()) > MAX_FILE
-            {
+            let len = entry.metadata().map_or(0, |m| m.len());
+            if !entry.file_type().is_file() || len > MAX_FILE {
                 continue;
             }
             let Ok(data) = std::fs::read(entry.path()) else {
+                on_file(len);
                 continue;
             };
+            on_file(len);
             for src in sources(&data) {
                 if let Some(bytes) = src.bytes() {
                     f(bytes);
@@ -945,7 +999,8 @@ pub fn prepare_shaders(
     // so we report accurate PROGRESS done/total counts, keeping only their
     // hashes.
     let mut seen: HashSet<blake3::Hash> = HashSet::new();
-    each_container(&paths, |bytes| {
+    let mut scan = ScanReport::new(scanned_bytes(&paths));
+    each_container(&paths, |len| scan.file(len), |bytes| {
         seen.insert(blake3::hash(&bytes));
     });
 
@@ -1040,7 +1095,7 @@ pub fn prepare_shaders(
 
     // Second pass: the containers counted, each once, a batch at a time.
     let mut batcher = Batcher::new(PREPARE_BATCH);
-    each_container(&paths, |bytes| {
+    each_container(&paths, |_| {}, |bytes| {
         if seen.remove(&blake3::hash(&bytes))
             && let Some(batch) = batcher.push(bytes.into_owned())
         {

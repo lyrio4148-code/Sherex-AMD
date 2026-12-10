@@ -392,6 +392,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
             .collect();
         let missing: Vec<usize> = REQUIRED.into_iter().chain([OUTPUT]).filter(|&i| host[i].is_none()).collect();
         let mut result = None;
+        let mut history_reset = title.reset != 0;
         if missing.is_empty() {
             let mut d = title;
             d.header.next = std::ptr::null_mut();
@@ -406,6 +407,12 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
             let sharpness = crate::sharpen::strength();
             d.sharpen = u8::from(sharpness > 0.0);
             d.sharpness = sharpness;
+            // Sherex AMD: the pre-exposure guarded as the DLSS path guards it, and the history
+            // reset at the first good frame after a bad one ([`guard_pre_exposure`]).
+            let (pre_exposure, reset) = guard_pre_exposure(d.pre_exposure, d.reset != 0);
+            d.pre_exposure = pre_exposure;
+            d.reset = u8::from(reset);
+            history_reset = reset;
             let mut context = runtime.context.lock().unwrap_or_else(|e| e.into_inner());
             // SAFETY: the runtime's context, an open host list and live
             // host resources.
@@ -447,7 +454,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
                 upscale: title.upscale,
                 vectors_scale: title.vectors_scale,
                 jitter: title.jitter,
-                reset: title.reset != 0,
+                reset: history_reset,
                 planes: title.planes,
                 fov: title.fov,
                 depth_inverted: ctx_flags & DEPTH_INVERTED != 0,
@@ -460,6 +467,59 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
         SKIPPED.fetch_add(1, Relaxed);
     }
     code
+}
+
+/// The last dispatch's pre-exposure was not usable (see [`guard_pre_exposure`]).
+static BAD_PRE_EXPOSURE: AtomicBool = AtomicBool::new(false);
+/// Dispatches whose pre-exposure was replaced.
+static BAD_PRE_EXPOSURES: AtomicU64 = AtomicU64::new(0);
+
+/// Sherex AMD: the title's pre-exposure where FSR can use it (finite and above 0), else 1, as
+/// the DLSS path has always done (`dlss.rs` `sanitize_pre_exposure`). FSR divides the colour by
+/// it: a 0, a NaN or an infinity there (seen around loading screens and cuts) blows the picture
+/// out to white, and what it writes into the upscaler's history stays as grain until a reset.
+/// So the first dispatch with a good value after a bad one resets the history. Returns the
+/// pre-exposure to pass and whether to reset.
+fn guard_pre_exposure(pre_exposure: f32, reset: bool) -> (f32, bool) {
+    let good = pre_exposure.is_finite() && pre_exposure > 0.0;
+    let was_bad = BAD_PRE_EXPOSURE.swap(!good, Relaxed);
+    if !good {
+        let n = BAD_PRE_EXPOSURES.fetch_add(1, Relaxed) + 1;
+        if n == 1 || n.is_power_of_two() {
+            tracing::warn!(
+                pre_exposure,
+                times = n,
+                "FSR: the title's pre-exposure is not usable (0, negative, NaN or infinite): 1 passed instead, and \
+                 the upscaler's history is reset when a good one comes back"
+            );
+        }
+    }
+    pick_pre_exposure(pre_exposure, reset, was_bad)
+}
+
+/// [`guard_pre_exposure`]'s choice, without its state: the value to pass, and the reset (the
+/// title's, or the first good frame after a bad one).
+fn pick_pre_exposure(pre_exposure: f32, reset: bool, was_bad: bool) -> (f32, bool) {
+    let good = pre_exposure.is_finite() && pre_exposure > 0.0;
+    (if good { pre_exposure } else { 1.0 }, reset || (good && was_bad))
+}
+
+#[cfg(test)]
+mod pre_exposure_tests {
+    use super::pick_pre_exposure;
+
+    #[test]
+    fn unusable_pre_exposure_becomes_one_and_the_next_good_frame_resets() {
+        for bad in [0.0, -0.0, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(pick_pre_exposure(bad, false, false), (1.0, false));
+            assert_eq!(pick_pre_exposure(bad, false, true), (1.0, false));
+        }
+        // A good value passes as it is; after a bad frame it resets the history.
+        assert_eq!(pick_pre_exposure(0.5, false, false), (0.5, false));
+        assert_eq!(pick_pre_exposure(0.5, false, true), (0.5, true));
+        // The title's own reset is kept.
+        assert_eq!(pick_pre_exposure(2.0, true, false), (2.0, true));
+    }
 }
 
 /// The FSR part of the upscaler's report line (diagnostics builds).

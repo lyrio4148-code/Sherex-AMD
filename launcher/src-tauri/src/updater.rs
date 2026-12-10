@@ -147,6 +147,13 @@ pub struct UpdateInfo {
     pub checksums_url: Option<String>,
     /// Which release host this came from ("GitHub" or "git.gtahub.st").
     pub source: String,
+    /// Sherex AMD: the release `sherex-compat.json` names for this PC (not merely the latest).
+    pub recommended: bool,
+    /// The release for this PC is older than the one installed (installed only when asked).
+    pub downgrade: bool,
+    /// Why that release suits this PC.
+    pub why_pt: String,
+    pub why_en: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -307,12 +314,63 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(os)
 }
 
+/// The Sherex AMD release for this PC: the one `sherex-compat.json` names for it
+/// (`crate::compat`, the manifest read again or kept in `base`), else the latest on GitHub.
+pub fn check(base: &Path) -> Result<UpdateInfo> {
+    let pc = crate::compat::Pc::detect();
+    let rule = crate::compat::load(base).and_then(|manifest| manifest.rule_for(&pc).cloned());
+    recommend(check_latest(), rule)
+}
+
+/// `latest` (or its error) with `rule`'s release in its place where it names another one.
+fn recommend(latest: Result<UpdateInfo>, rule: Option<crate::compat::Rule>) -> Result<UpdateInfo> {
+    let Some(rule) = rule else { return latest };
+    let version = rule.version.trim().trim_start_matches(['v', 'V']).to_owned();
+    let mut info = match latest {
+        Ok(info) if version.is_empty() || info.latest_version == version => info,
+        Err(error) if version.is_empty() => return Err(error),
+        _ => {
+            ensure!(parse_semver(&version).is_some(), "sherex-compat.json names a release that is no version: {version}");
+            release_by_tag(&version)
+        }
+    };
+    info.recommended = true;
+    info.downgrade = is_newer(&info.latest_version, CURRENT_VERSION);
+    info.update_available = info.update_available || info.downgrade;
+    info.why_pt = rule.why_pt;
+    info.why_en = rule.why_en;
+    Ok(info)
+}
+
 /// The latest Sherex AMD release on GitHub. (Sherex AMD: no mirror: the one VODKA uses
 /// publishes VODKA's NVIDIA builds.)
-pub fn check() -> Result<UpdateInfo> {
+fn check_latest() -> Result<UpdateInfo> {
     check_source(Source::GitHub).or_else(|api| {
         check_by_redirect().map_err(|page| anyhow!("Could not check for updates on GitHub: {api:#}; the release page: {page:#}"))
     })
+}
+
+/// Sherex AMD: the release tagged `version`, at its usual download addresses (no API call).
+fn release_by_tag(version: &str) -> UpdateInfo {
+    let asset_name = format!("Sherex-AMD-{version}-win64.zip");
+    let download = format!("https://github.com/{REPO}/releases/download/{version}");
+    UpdateInfo {
+        current_version: CURRENT_VERSION.to_owned(),
+        latest_version: version.to_owned(),
+        update_available: is_newer(CURRENT_VERSION, version),
+        release_name: format!("Sherex AMD {version}"),
+        release_url: format!("https://github.com/{REPO}/releases/tag/{version}"),
+        notes: String::new(),
+        asset_url: Some(format!("{download}/{asset_name}")),
+        asset_name: Some(asset_name),
+        asset_size: None,
+        checksums_url: Some(format!("{download}/{CHECKSUMS_NAME}")),
+        source: "GitHub".to_owned(),
+        recommended: false,
+        downgrade: false,
+        why_pt: String::new(),
+        why_en: String::new(),
+    }
 }
 
 /// Sherex AMD: the latest release without GitHub's API (which allows 60 calls an hour to an
@@ -334,22 +392,7 @@ fn check_by_redirect() -> Result<UpdateInfo> {
         .and_then(|v| v.to_str().ok())
         .context("The latest release page did not redirect to a release")?;
     let tag = tag_from_release_url(location).context("No release tag in the latest release page's redirect")?;
-    let latest_version = tag.trim_start_matches(['v', 'V']).to_owned();
-    let asset_name = format!("Sherex-AMD-{latest_version}-win64.zip");
-    let download = format!("https://github.com/{REPO}/releases/download/{tag}");
-    Ok(UpdateInfo {
-        current_version: CURRENT_VERSION.to_owned(),
-        update_available: is_newer(CURRENT_VERSION, &latest_version),
-        release_name: format!("Sherex AMD {latest_version}"),
-        release_url: format!("https://github.com/{REPO}/releases/tag/{tag}"),
-        notes: String::new(),
-        asset_url: Some(format!("{download}/{asset_name}")),
-        asset_name: Some(asset_name),
-        asset_size: None,
-        checksums_url: Some(format!("{download}/{CHECKSUMS_NAME}")),
-        source: "GitHub".to_owned(),
-        latest_version,
-    })
+    Ok(release_by_tag(&tag))
 }
 
 /// Sherex AMD: the tag in `https://github.com/<repo>/releases/tag/<tag>`.
@@ -419,6 +462,10 @@ fn check_source(source: Source) -> Result<UpdateInfo> {
         asset_size: asset.map(|a| a.size),
         checksums_url: checksums.map(|a| a.browser_download_url.clone()),
         source: name.to_owned(),
+        recommended: false,
+        downgrade: false,
+        why_pt: String::new(),
+        why_en: String::new(),
     })
 }
 
@@ -724,7 +771,7 @@ fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u
 
 /// Download, SHA-256 verify, extract, self-replace, and relaunch VODKA from the latest GitHub Release.
 pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path) -> Result<UpdateInfo> {
-    let info = check()?;
+    let info = check(base)?;
     if !info.update_available {
         bail!("Sherex AMD v{} is already up to date", info.current_version);
     }
@@ -829,6 +876,29 @@ mod tests {
         fs::write(root.join(SHADER_DIR).join("other.compute.dxil"), b"X").unwrap();
         let none: std::collections::HashSet<String> = ["vodka.exe".to_owned()].into_iter().collect();
         assert_eq!(prune_owned(root, &none), 0);
+    }
+
+    #[test]
+    fn the_release_for_this_pc_takes_the_latest_ones_place() {
+        let rule = |version: &str| crate::compat::Rule {
+            version: version.into(),
+            why_pt: "motivo".into(),
+            why_en: "reason".into(),
+            ..Default::default()
+        };
+        let latest = || Ok(release_by_tag("99.0.28"));
+        let same = recommend(latest(), Some(rule(""))).unwrap();
+        assert_eq!((same.latest_version.as_str(), same.recommended, same.downgrade), ("99.0.28", true, false));
+        assert_eq!(same.why_en, "reason");
+        let older = recommend(latest(), Some(rule("0.1.28"))).unwrap();
+        assert_eq!(older.latest_version, "0.1.28");
+        assert!(older.downgrade && older.update_available, "offered, installed when asked");
+        assert_eq!(older.asset_url.as_deref(), Some("https://github.com/lyrio4148-code/Sherex-AMD/releases/download/0.1.28/Sherex-AMD-0.1.28-win64.zip"));
+        let offline = recommend(Err(anyhow!("offline")), Some(rule("0.1.28"))).unwrap();
+        assert_eq!(offline.latest_version, "0.1.28");
+        assert!(recommend(Err(anyhow!("offline")), Some(rule(""))).is_err());
+        assert!(recommend(latest(), Some(rule("not a version"))).is_err());
+        assert!(!recommend(latest(), None).unwrap().recommended);
     }
 
     #[test]

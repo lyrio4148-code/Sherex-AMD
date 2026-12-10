@@ -485,14 +485,17 @@ struct State {
     kept: u32,
 }
 
-/// Sherex AMD: the returned arena pages kept committed by default for a PC of `ram_gib` GiB:
-/// 64 MB on 16 GB (each MB is the PC's, held while nothing uses it), 256 MB on 24 and 32 GB
-/// (VODKA's default), 512 MB above (fewer commits and decommits where memory is plenty).
+/// Sherex AMD: the returned arena pages kept committed by default for a PC of `ram_gib` GiB,
+/// so the streaming that comes back is handed pages already there (no `VirtualAlloc` on the
+/// title's thread): 512 MB on 16 GB, 1 GB on 24 GB, 2 GB on 32 GB, 4 GB above. With the
+/// store kept in memory (`dstorage::store`) this aims at about 9 GB of a 16 GB PC and 18 GB
+/// of a 32 GB one (not measured yet); unknown memory keeps VODKA's 256 MB.
 fn default_keep_mb(ram_gib: Option<u64>) -> u64 {
     match ram_gib {
-        Some(gb) if gb < 20 => 64,
-        Some(gb) if gb < 40 => 256,
-        Some(_) => 512,
+        Some(gb) if gb < 20 => 512,
+        Some(gb) if gb < 28 => 1024,
+        Some(gb) if gb < 40 => 2048,
+        Some(_) => 4096,
         None => 256,
     }
 }
@@ -1483,10 +1486,10 @@ mod tests {
 
     #[test]
     fn kept_arena_pages_follow_the_pcs_memory() {
-        assert_eq!(default_keep_mb(Some(15)), 64, "16 GB");
-        assert_eq!(default_keep_mb(Some(23)), 256, "24 GB");
-        assert_eq!(default_keep_mb(Some(31)), 256, "32 GB: VODKA's default");
-        assert_eq!(default_keep_mb(Some(63)), 512, "64 GB");
+        assert_eq!(default_keep_mb(Some(15)), 512, "16 GB");
+        assert_eq!(default_keep_mb(Some(23)), 1024, "24 GB");
+        assert_eq!(default_keep_mb(Some(31)), 2048, "32 GB");
+        assert_eq!(default_keep_mb(Some(63)), 4096, "64 GB");
         assert_eq!(default_keep_mb(None), 256);
     }
 
