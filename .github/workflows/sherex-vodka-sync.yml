@@ -11,7 +11,9 @@ name: Sherex segue a VODKA
 
 on:
   schedule:
-    - cron: '17 */6 * * *'
+    # De hora em hora: o GitHub atrasa ou descarta execucoes agendadas, entao checar mais vezes
+    # garante que a VODKA nova chegue no Sherex no mesmo dia.
+    - cron: '23 * * * *'
   workflow_dispatch:
     inputs:
       vodka_tag:
@@ -250,7 +252,33 @@ jobs:
           $notes | Out-File -Encoding utf8 notes.md
           $draft = @()
           if ('${{ vars.SHEREX_DRAFT }}' -eq 'true') { $draft = @('--draft') }
-          gh release create $v --repo $env:GITHUB_REPOSITORY --target ${{ github.ref_name }} --title "Sherex AMD $v" --notes-file notes.md @draft "dist\Sherex-AMD-$v-win64.zip" "dist\Sherex-AMD-$v-update.zip" "dist\SHA256SUMS.txt"
+          gh release create $v --repo $env:GITHUB_REPOSITORY --target ${{ github.ref_name }} --title "Sherex AMD $v" --notes-file notes.md --latest @draft "dist\Sherex-AMD-$v-win64.zip" "dist\Sherex-AMD-$v-update.zip" "dist\SHA256SUMS.txt"
+          exit $LASTEXITCODE
+
+      # Sherex RDNA (RX 5000, RX 400/500, Vega): mesmo motor, launcher da edicao RDNA, sempre
+      # publicada como versao de teste (pre-release) para nao virar a release principal.
+      - name: Sherex RDNA (teste)
+        if: steps.merge.outputs.code == '0'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $v = '${{ steps.version.outputs.version }}'
+          $base = '${{ steps.version.outputs.base }}'
+          Set-Location launcher\src-tauri
+          $env:SHEREX_EDITION = 'rdna'
+          $env:VODKA_BUILD_ID = "sherex-rdna-launcher-$v-vodka$base-$($env:GITHUB_SHA.Substring(0,7))"
+          cargo build --release --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location ..\..
+          $runtimes = Join-Path (Resolve-Path runtimes-dl) "Sherex-AMD-${{ steps.version.outputs.previous }}"
+          & .\.sherex\package.ps1 -Version $v -VodkaBase $base -Runtimes $runtimes -Out (Join-Path $PWD 'dist-rdna') -Edition rdna
+          @"
+          Sherex RDNA $v (teste), sobre a VODKA $base: a versao ideal para RX 5000 (RDNA1), RX 400/500 (ex.: RX 580) e Vega. Usa as mesmas pastas do Sherex AMD.
+
+          - Instalacao nova: ``Sherex-RDNA-$v-win64.zip``
+          - Ja tem o Sherex RDNA: atualize pelo launcher.
+          "@ | Out-File -Encoding utf8 notes-rdna.md
+          gh release create "rdna-$v" --repo $env:GITHUB_REPOSITORY --target ${{ github.ref_name }} --title "Sherex RDNA $v (teste)" --notes-file notes-rdna.md --prerelease --latest=false "dist-rdna\Sherex-RDNA-$v-win64.zip" "dist-rdna\Sherex-RDNA-$v-update.zip" "dist-rdna\SHA256SUMS.txt"
           exit $LASTEXITCODE
 
       # Qualquer outra falha (testes, compilacao, pacote, publicacao) tambem vira issue: versao com
