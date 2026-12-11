@@ -18,10 +18,10 @@ pub const DEFAULT: &str = "default";
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Definition {
-    key: &'static str,
+    pub(crate) key: &'static str,
     label: &'static str,
     description: &'static str,
-    choices: Vec<&'static str>,
+    pub(crate) choices: Vec<&'static str>,
     default_detail: Option<&'static str>,
     advanced: bool,
     launch_only: bool,

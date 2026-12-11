@@ -97,6 +97,11 @@ pub struct LaunchOptions {
     /// structure: no BVH builds, no structure memory on the card), and the F10 ray-traced
     /// options at their lowest. Off by default.
     pub rt_off: bool,
+    /// Sherex AMD: the alias pool's resources share more memory on the card
+    /// (`LARP_ALIAS_OVERLAP_LIMIT=0`: 512 instead of ~1,330 MB on an 8 GB card), which can bring
+    /// back bright coloured sparkles on glass, cars and water edges when the picture changes.
+    /// Off by default (since 1.11.28; 1.10.28 had it on for cards under 10 GB).
+    pub vram_saver: bool,
 }
 
 /// Sherex AMD: see [`LaunchOptions::sherex_defaults`].
@@ -143,6 +148,7 @@ impl Default for LaunchOptions {
             update_channel: "stable".into(),
             exclusive_fullscreen: false,
             rt_off: false,
+            vram_saver: false,
         }
     }
 }

@@ -619,26 +619,6 @@ fn stream_budget(chosen: Option<u64>, vram: usize) -> Option<u64> {
     chosen.or_else(|| small_card(vram).then_some(2500))
 }
 
-/// Sherex AMD: the F10 settings tested on an RX 6600 8 GB (fps kept up, the card inside its
-/// memory), written for those the player has not set (an unset one is the title's own, much
-/// heavier default). A value the player chose is never changed.
-const SMALL_CARD_SETTINGS: &[(&str, &str)] = &[
-    ("upscaler", "fsr"),
-    ("upscaler_mode", "quality"),
-    ("texture_detail", "1 level down"),
-    ("directional_shadow_quality", "medium"),
-    ("mirror_quality", "low"),
-    ("particle_quality", "low"),
-    ("reflection_quality", "low"),
-    ("volumetrics_quality", "medium"),
-    ("water_quality", "medium"),
-    ("alpha_transmission", "medium"),
-    ("decal_quality", "medium"),
-    ("deepsurface_quality", "medium"),
-    ("grass_lod", "0.5"),
-    ("reflex", "off"),
-];
-
 /// Sherex AMD: the ray-traced options at their lowest, with "Desativar ray tracing".
 const RT_OFF_SETTINGS: &[(&str, &str)] = &[
     ("rt_directional_shadows", "low"),
@@ -659,13 +639,17 @@ fn rt_back_value(key: &str) -> &'static str {
     }
 }
 
-/// Sherex AMD: before the game starts, [`SMALL_CARD_SETTINGS`] on a card under 10 GB and
+/// Sherex AMD: before the game starts, the recommended preset (`crate::presets`) for unset options and
 /// [`RT_OFF_SETTINGS`] with ray tracing off, in the title's settings.ini.
 fn apply_sherex_settings(data_dir: &Path, launch: &config::LaunchOptions) {
     let saved = crate::settings::load(data_dir).unwrap_or_default();
     let mut changes = crate::settings::Values::new();
-    if small_card(crate::hardware::detect().vram()) {
-        for (key, value) in SMALL_CARD_SETTINGS {
+    // The preset for this PC's card (`crate::presets`) fills the options the player has not set
+    // (an unset one is the title's own, much heavier default).
+    let hw = crate::hardware::detect();
+    let tier = crate::presets::recommended(hw.vram(), hw.gpu.as_deref().unwrap_or(""));
+    {
+        for (key, value) in tier.settings() {
             if !saved.contains_key(*key) {
                 changes.insert((*key).into(), (*value).into());
             }
@@ -739,11 +723,16 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions) {
         .env("LARP_MNK", if launch.keyboard_mouse { "1" } else { "0" })
         // AMD Anti-Lag 2 (larp-gpu `antilag`): the driver's wait before the game reads the input.
         .env("LARP_ANTILAG", if launch.anti_lag { "1" } else { "0" });
-    // Cards under 10 GB: the alias pool's common-byte limit takes it from 512 to 1,330 MB on the
-    // card, and its HIGH residency priority cost fps (RX 6600: the card 1.1-2.3 GB over budget,
-    // 10-13 fps); both off keep the card inside its memory.
+    // Cards under 10 GB: the alias pool's HIGH residency priority cost fps (RX 6600), so it is
+    // off there. The common-byte overlap limit stays on (it takes the pool from 512 to ~1,330 MB on
+    // an 8 GB card): without it the title reads bytes another target overwrote, the bright
+    // coloured sparkles on glass, cars and water edges when the picture changes (1.10.28 had it off
+    // on these cards). "Economia de VRAM" (`vram_saver`) turns it off for a card that overflows.
     if small_card(crate::hardware::detect().vram()) {
-        child.env("LARP_ALIAS_OVERLAP_LIMIT", "0").env("LARP_RESIDENCY_ALIAS_POOL", "0");
+        child.env("LARP_RESIDENCY_ALIAS_POOL", "0");
+    }
+    if launch.vram_saver {
+        child.env("LARP_ALIAS_OVERLAP_LIMIT", "0");
     }
     // Ray tracing held back on the first frames of each entry into the world (AMD cards hung there).
     child.env("LARP_RT_HOLD_FRAMES", launch.rt_hold_frames.unwrap_or(300).to_string());

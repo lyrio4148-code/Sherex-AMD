@@ -1245,7 +1245,78 @@ function renderQuickGraphicsInner(): string {
 function updateQuickGraphics(): void {
   const host = el('quick-graphics-body')
   if (host) host.innerHTML = renderQuickGraphicsInner()
+  const presetHost = el('preset-body')
+  if (presetHost) presetHost.innerHTML = renderPresetInner()
   updateChrome()
+}
+
+/* Sherex AMD: graphics presets (Ultra / Alto / Médio / Baixo), from the launcher's `presets`. */
+type PresetTier = 'ultra' | 'alto' | 'medio' | 'baixo'
+let graphicsPresets: { recommended: PresetTier; presets: [PresetTier, [string, string][]][] } | null = null
+const RT_KEYS = new Set(['rt_directional_shadows', 'rt_local_shadows', 'rt_lod_light_shadows', 'rt_dynamic_shadows', 'bvh_quality'])
+
+function presetName(tier: PresetTier): string {
+  return { ultra: 'Ultra', alto: t('High', 'Alto'), medio: t('Medium', 'Médio'), baixo: t('Low', 'Baixo') }[tier]
+}
+
+function presetHint(tier: PresetTier): string {
+  return {
+    ultra: t('16 GB cards and up', 'Placas de 16 GB ou mais'),
+    alto: t('10-12 GB cards', 'Placas de 10 a 12 GB'),
+    medio: t('8 GB cards (tested on an RX 6600)', 'Placas de 8 GB (testado na RX 6600)'),
+    baixo: t('Older cards or under 8 GB', 'Placas antigas ou com menos de 8 GB'),
+  }[tier]
+}
+
+/** The preset the current F10 values are, or null (custom). The ray-traced options are left out
+ * while "Desativar ray tracing" holds them at their lowest. */
+function currentPreset(): PresetTier | null {
+  if (!graphicsPresets) return null
+  const rtOff = Boolean(config?.launch?.rtOff)
+  for (const [tier, list] of graphicsPresets.presets) {
+    if (list.every(([k, v]) => (rtOff && RT_KEYS.has(k)) || settingValue(k) === v)) return tier
+  }
+  return null
+}
+
+function applyPreset(tier: PresetTier): void {
+  const list = graphicsPresets?.presets.find(([p]) => p === tier)?.[1]
+  if (!list) return
+  const rtOff = Boolean(config?.launch?.rtOff)
+  for (const [k, v] of list) {
+    if (rtOff && RT_KEYS.has(k)) continue
+    values[k] = v
+    pendingSettingWrites[k] = v
+  }
+  void flushSettingWrites(t(`Graphics preset: ${presetName(tier)}`, `Qualidade gráfica: ${presetName(tier)}`))
+  updateQuickGraphics()
+}
+
+function renderPresetInner(): string {
+  if (!graphicsPresets) return `<p class="preset-wait">${esc(t('Reading your PC…', 'Lendo o seu PC…'))}</p>`
+  const now = currentPreset()
+  const rec = graphicsPresets.recommended
+  const buttons = graphicsPresets.presets
+    .map(
+      ([tier]) => `
+        <button type="button" class="preset-btn${now === tier ? ' active' : ''}${rec === tier ? ' rec' : ''}" data-action="apply-preset" data-tier="${tier}" aria-pressed="${now === tier}">
+          <strong>${esc(presetName(tier))}</strong>
+          <small>${esc(presetHint(tier))}</small>
+          ${rec === tier ? `<span class="preset-rec">${esc(t('For your PC', 'Para o seu PC'))}</span>` : ''}
+        </button>`,
+    )
+    .join('')
+  const state = now
+    ? t(`Now: ${presetName(now)}`, `Agora: ${presetName(now)}`)
+    : t('Now: custom (your own F10 values)', 'Agora: personalizado (seus valores do F10)')
+  return `
+    <div class="preset-grid">${buttons}</div>
+    <p class="preset-state">${esc(state)} · ${esc(
+      t(
+        'A preset writes its F10 options; you can still change any of them. The recommended one is used for options you never set.',
+        'O preset grava as opções dele no F10; dá para mudar qualquer uma depois. O recomendado vale para as opções que você nunca escolheu.',
+      ),
+    )}</p>`
 }
 
 function renderFactsBarInner(): string {
@@ -1329,6 +1400,13 @@ function renderPlay(): string {
             <div class="shader-counter"><dt>Elapsed</dt><dd id="shader-c-elapsed">00:00</dd></div>
           </dl>
         </div>
+
+      <section class="quick-card gfx-preset" aria-label="Graphics presets" data-no-i18n>
+        <div class="section-head">
+          <h2 class="section-title">${esc(t('Graphics quality', 'Qualidade gráfica'))}</h2>
+        </div>
+        <div id="preset-body">${renderPresetInner()}</div>
+      </section>
 
       <section class="quick-card" aria-label="Quick graphics settings">
         <div class="section-head">
@@ -4167,6 +4245,11 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'close-versions':
       await toggleVersions(false)
       break
+    case 'apply-preset': {
+      const tier = triggerBtn?.dataset.tier
+      if (tier === 'ultra' || tier === 'alto' || tier === 'medio' || tier === 'baixo') applyPreset(tier)
+      break
+    }
     case 'open-clean':
       toggleClean(true)
       break
@@ -5399,6 +5482,15 @@ function mountShell(): void {
                   </label>
                   <label class="rail-auto" title="${esc(
                     t(
+                      'A shortcut to this launcher on the desktop (made the first time it opens). Untick to take it away: it is not made again.',
+                      'Um atalho deste launcher na área de trabalho (criado na primeira vez que ele abre). Desmarque para tirar: ele não volta sozinho.',
+                    ),
+                  )}">
+                    <input type="checkbox" id="rail-desktop-shortcut" />
+                    <span>${esc(t('Desktop shortcut', 'Atalho na área de trabalho'))}</span>
+                  </label>
+                  <label class="rail-auto" title="${esc(
+                    t(
                       "After each session, sends its log and a summary of the PC (card, memory, Windows) to the Sherex developer, to fix crashes and tune each card. Your Windows user and PC names are taken out.",
                       'Depois de cada sessão, envia o log e um resumo do PC (placa, memória, Windows) ao desenvolvedor do Sherex, para corrigir crashes e ajustar cada placa. O seu nome de usuário e o nome do PC são removidos.',
                     ),
@@ -5556,6 +5648,25 @@ async function main(): Promise<void> {
     void refreshRuntimes(false)
   }
   // Sherex AMD: the automatic update switch in the rail, saved with the launcher's settings.
+  // Sherex AMD: the desktop shortcut (`shortcut` in the launcher): read once it may have been made.
+  const shortcutBox = el<HTMLInputElement>('rail-desktop-shortcut')
+  window.setTimeout(() => {
+    void invoke<boolean>('desktop_shortcut').then(on => {
+      if (shortcutBox) shortcutBox.checked = on
+    })
+  }, 4000)
+  shortcutBox?.addEventListener('change', () => {
+    const on = shortcutBox.checked
+    void invoke<boolean>('set_desktop_shortcut', { on })
+      .then(now => {
+        shortcutBox.checked = now
+        flashSaved(now ? t('Shortcut on the desktop', 'Atalho na área de trabalho criado') : t('Shortcut removed', 'Atalho removido da área de trabalho'))
+      })
+      .catch(error => {
+        shortcutBox.checked = !on
+        setNotice(tr(String(error)), true)
+      })
+  })
   el<HTMLInputElement>('rail-auto-update')?.addEventListener('change', event => {
     config.launch.autoUpdate = (event.target as HTMLInputElement).checked
     void saveConfig(config.launch.autoUpdate ? 'Atualização automática ligada' : 'Atualização automática desligada')
@@ -5606,6 +5717,12 @@ async function main(): Promise<void> {
   if (!setupSeen) selectTab('Setup')
   else void refreshSetup()
 
+  void invoke<NonNullable<typeof graphicsPresets>>('graphics_presets')
+    .then(result => {
+      graphicsPresets = result
+      if (tab === 'Play') updateQuickGraphics()
+    })
+    .catch(() => undefined)
   void invoke<Hardware>('hardware_info')
     .then(result => {
       hardware = result

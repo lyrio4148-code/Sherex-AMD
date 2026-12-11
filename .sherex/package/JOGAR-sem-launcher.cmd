@@ -62,9 +62,10 @@ set "LARP_PLACE_MOVE=0"
 set "LARP_ASYNC_COMPUTE=0"
 set "LARP_DEFER_LISTS=1"
 set "LARP_RT_HOLD_FRAMES=300"
-rem Placa de 8 GB: o alias pool fica em 512 MB e sem prioridade alta (a placa nao estoura).
-set "LARP_ALIAS_OVERLAP_LIMIT=0"
+rem Placa de 8 GB: o alias pool sem prioridade alta.
 set "LARP_RESIDENCY_ALIAS_POOL=0"
+rem Economia de VRAM: tire o "rem" da linha abaixo so se a placa estourar a VRAM (pode voltar o brilho colorido em vidros e carros).
+rem set "LARP_ALIAS_OVERLAP_LIMIT=0"
 set "LARP_ANTILAG=1"
 rem Controle no slot do jogador (teclado e mouse desligados no jogo). Troque para 1 para jogar no teclado.
 set "LARP_MNK=0"
@@ -83,8 +84,8 @@ echo  Deixe esta janela aberta enquanto joga.
 set "SAIDA=%ERRORLEVEL%"
 echo.
 echo  O jogo fechou (codigo %SAIDA%).
-if not "%SAIDA%"=="0" echo  Ultimas linhas do log:
-if not "%SAIDA%"=="0" powershell -NoProfile -Command "Get-Content -LiteralPath $env:LOG -Tail 15"
+rem A causa do crash: as ultimas linhas do log sem o envio do relatorio, o crashes.log do jogo e a causa provavel.
+if not "%SAIDA%"=="0" powershell -NoProfile -EncodedCommand {DIAG}
 echo.
 pause
 exit /b %SAIDA%

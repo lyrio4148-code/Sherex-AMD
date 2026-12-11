@@ -7,10 +7,12 @@ mod config;
 mod hardware;
 mod logshare;
 mod pcsetup;
+mod presets;
 mod process;
 mod runtimes;
 mod saves;
 mod settings;
+mod shortcut;
 mod updater;
 
 use std::{
@@ -67,6 +69,27 @@ fn bootstrap(state: State<'_, Launcher>) -> Bootstrap {
         definitions: settings::definitions(),
         notice,
     }
+}
+
+/// Sherex AMD: the graphics presets and the one for this PC (`presets`).
+#[tauri::command]
+fn graphics_presets() -> presets::Presets {
+    presets::list()
+}
+
+/// Sherex AMD: whether the launcher's shortcut is on the desktop.
+#[tauri::command]
+async fn desktop_shortcut() -> bool {
+    async_runtime::spawn_blocking(shortcut::exists).await.unwrap_or(false)
+}
+
+/// Sherex AMD: puts the launcher's shortcut on the desktop or takes it away (kept as chosen).
+#[tauri::command]
+async fn set_desktop_shortcut(state: State<'_, Launcher>, on: bool) -> Reply<bool> {
+    let base = state.base.clone();
+    async_runtime::spawn_blocking(move || reply(shortcut::set(&base, on)))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -445,6 +468,12 @@ fn main() {
             } else {
                 app.path().app_config_dir()?
             };
+            // Sherex AMD: the launcher on the desktop the first time it opens (`shortcut`), off the
+            // window's way.
+            {
+                let base = base.clone();
+                std::thread::spawn(move || shortcut::at_start(&base));
+            }
             let webview_data = base.join("webview");
             fs::create_dir_all(&webview_data)?;
             app.manage(Launcher {
@@ -492,6 +521,9 @@ fn main() {
             saves_use,
             open_folder,
             clean_all,
+            graphics_presets,
+            desktop_shortcut,
+            set_desktop_shortcut,
         ])
         .run(tauri::generate_context!())
         .expect("LARP Launcher failed to start");

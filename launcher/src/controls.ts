@@ -269,6 +269,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'vramSaver',
+    label: 'Economia de VRAM (alias pool)',
+    description: 'Faz os alvos de desenho do jogo dividirem mais memória da placa (512 MB em vez de ~1,3 GB numa placa de 8 GB). Só ligue se a placa estiver estourando a VRAM: pode trazer de volta os brilhos coloridos em vidros, carros e na beira da água quando a tela muda. Vem desligada. Vale na próxima vez que o jogo abrir.',
+    control: 'toggle',
+  },
+  {
     key: 'antiLag',
     label: 'AMD Anti-Lag 2',
     description: 'Menos atraso entre o controle ou o mouse e a tela: o driver da AMD segura o jogo logo antes de ler a entrada. Fica de lado com geração de quadros. Precisa do Adrenalin 24 ou mais novo.',
@@ -419,6 +425,7 @@ export const graphicsTabFields: string[] = [
   'vsync',
   'antiLag',
   'rtOff',
+  'vramSaver',
   'frame_rate',
   'texture_detail',
   'gamma',

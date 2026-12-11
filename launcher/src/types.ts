@@ -57,6 +57,8 @@ export interface LaunchOptions {
   /** Sherex AMD: the exclusive fullscreen the driver's Radeon Super Resolution needs. */
   exclusiveFullscreen: boolean
   rtOff: boolean
+  /** Sherex AMD: LARP_ALIAS_OVERLAP_LIMIT=0 (less VRAM, may bring sparkles back). */
+  vramSaver: boolean
 }
 
 export interface Theme {

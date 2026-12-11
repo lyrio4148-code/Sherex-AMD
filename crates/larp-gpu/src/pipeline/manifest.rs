@@ -52,7 +52,10 @@ const RECORD: usize = 32;
 /// Variables of these names change nothing a blob's name follows from:
 /// runtime knobs, logging, UI/presentation toggles, stall and crash
 /// diagnostics, and this switch itself.
-const RUNTIME_ONLY: [&str; 60] = [
+const RUNTIME_ONLY: [&str; 62] = [
+    // (the alias pool's memory layout: no pipeline description follows from it)
+    "LARP_ALIAS_OVERLAP_LIMIT",
+    "LARP_RESIDENCY_ALIAS_POOL",
     "LARP_PACK_COPIES",
     "LARP_EVEN_PACING",
     "LARP_TILE_HEAPS",
