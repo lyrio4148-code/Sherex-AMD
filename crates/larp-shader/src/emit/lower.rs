@@ -2330,6 +2330,63 @@ pub fn set_host_amd(on: bool) {
 pub(super) fn host_is_amd() -> bool {
     HOST_IS_AMD.load(std::sync::atomic::Ordering::Relaxed)
 }
+// sherex-key-skip: begin
+// Sherex AMD (from clancy-larp 1.7.x, GPL-3.0-or-later): the RX 6000 crash in the first
+// cutscene and with damage effects (clancy issue #13). In compute program 3e28ebd6128bd351 the
+// lanes of one wave hold different heap indices without the non-uniform mark, so on RDNA 2 the
+// wave may sample a slot of another kind of view: a page fault. Marked non-uniform there, on an
+// RDNA 2 host only (an RX 6650 XT ran it marked without the fault). This region and its uses
+// are left out of the translator's source hash (`larp-gpu` `shader_cache`): what it changes is
+// keyed by the program's own rules (`by_hash::rules_for`), so only that program is translated
+// again, on RDNA 2 alone. `LARP_HEAP_NONUNIFORM=0` turns it off.
+static HOST_RDNA2: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tells the translator whether the host GPU is AMD RDNA 2 (RX 6000) under Windows.
+pub fn set_host_rdna2(on: bool) {
+    HOST_RDNA2.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The programs [`heap_nonuniform_of`] marks on an RDNA 2 host.
+const HEAP_NONUNIFORM_RDNA2: &[u64] = &[0x3e28_ebd6_128b_d351];
+
+/// Whether the program of hash `hash` has every non-constant heap index marked non-uniform.
+pub(super) fn heap_nonuniform_of(hash: u64) -> bool {
+    static OFF: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        matches!(
+            std::env::var("LARP_HEAP_NONUNIFORM").unwrap_or_default().trim().to_ascii_lowercase().as_str(),
+            "0" | "off" | "none" | "false" | "no"
+        )
+    });
+    hash != 0
+        && !*OFF
+        && HOST_IS_AMD.load(std::sync::atomic::Ordering::Relaxed)
+        && HOST_RDNA2.load(std::sync::atomic::Ordering::Relaxed)
+        && HEAP_NONUNIFORM_RDNA2.contains(&hash)
+}
+
+/// [`heap_nonuniform_of`] for the program being emitted.
+pub(super) fn heap_nonuniform_here() -> bool {
+    heap_nonuniform_of(super::by_hash::current_hash())
+}
+
+#[cfg(test)]
+mod sherex_heap_nonuniform_tests {
+    #[test]
+    fn only_the_listed_program_on_an_rdna2_amd_host() {
+        let hash = super::HEAP_NONUNIFORM_RDNA2[0];
+        super::set_host_rdna2(false);
+        assert!(!super::heap_nonuniform_of(hash));
+        let amd = super::host_is_amd();
+        super::set_host_amd(true);
+        super::set_host_rdna2(true);
+        assert!(super::heap_nonuniform_of(hash));
+        assert!(!super::heap_nonuniform_of(0x3e7c_51f5_a390_d0f0));
+        assert!(!super::heap_nonuniform_of(0));
+        super::set_host_rdna2(false);
+        super::set_host_amd(amd);
+    }
+}
+// sherex-key-skip: end
 
 /// `LARP_COHERENT_VIEWS` (#1119): `1` on, `0` off; unset, on for an AMD
 /// host only (a WGP's two CUs have separate vector caches; NVIDIA's SM does

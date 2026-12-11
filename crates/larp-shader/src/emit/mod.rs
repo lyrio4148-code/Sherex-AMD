@@ -124,6 +124,9 @@ use crate::{ShaderError, io, ir, resource, structure};
 
 pub use sampler::StaticSampler;
 pub use lower::{bvh_fences_enabled, heap_first_lane_enabled, host_uses_wave32, set_host_amd, set_host_max_wave};
+// sherex-key-skip: begin
+pub use lower::set_host_rdna2;
+// sherex-key-skip: end
 // VIctory 8 GB: the VODKA engine's names for this translator (`vodka_compat`).
 mod vodka_compat;
 pub use vodka_compat::{

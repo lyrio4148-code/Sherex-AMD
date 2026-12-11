@@ -2446,7 +2446,9 @@ impl Shadow {
     fn uploaded_copy(object: Arc<crate::bufobj::Object>) -> Option<Shadow> {
         let (start, len) = (object.start as u64, object.len as u64);
         let size = len.next_multiple_of(1 << 16);
-        let buffer = host()?.uav_buffer(crate::hostmem::Pool::Copies, size)?;
+        // Sherex AMD: packed four to a 256 KiB heap on AMD (`crate::copyheaps`).
+        let buffer = crate::copyheaps::buffer(size, |heap, at| host()?.uav_buffer_from(heap, at, size))
+            .or_else(|| host()?.uav_buffer(crate::hostmem::Pool::Copies, size))?;
         crate::host::name(&buffer, || format!("buffer object {start:#x}+{len:#x}, uploaded"));
         // SAFETY: a live buffer.
         let gpu = unsafe { buffer.GetGPUVirtualAddress() };

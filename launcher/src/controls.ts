@@ -265,7 +265,7 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'rtOff',
     label: 'Desativar ray tracing',
-    description: 'Desliga o ray tracing no jogo inteiro: o motor não monta as estruturas de raios e libera de 600 a 960 MB da placa (mais FPS em placas de 8 GB). As opções de ray tracing do F10 vão para o mínimo. A luz e as sombras ficam mais simples. Vale na próxima vez que o jogo abrir.',
+    description: 'Desliga o ray tracing no jogo inteiro: o motor não monta as estruturas de raios e libera de 600 a 960 MB da placa (mais FPS em placas de 8 GB). As opções de ray tracing do F10 vão para o mínimo. A luz e as sombras ficam mais simples. É só uma opção: vem desligada, e ao religar o ray tracing as suas configurações de antes voltam. Vale na próxima vez que o jogo abrir.',
     control: 'toggle',
   },
   {

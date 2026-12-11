@@ -648,6 +648,17 @@ const RT_OFF_SETTINGS: &[(&str, &str)] = &[
     ("bvh_quality", "low"),
 ];
 
+/// The player's ray-tracing values while "Desativar ray tracing" is on (in the data folder).
+const RT_BACKUP: &str = "sherex-rt-backup.json";
+
+/// What a ray-tracing key the player never set goes back to when ray tracing is turned on again.
+fn rt_back_value(key: &str) -> &'static str {
+    match key {
+        "rt_lod_light_shadows" | "rt_dynamic_shadows" => "on",
+        _ => "medium",
+    }
+}
+
 /// Sherex AMD: before the game starts, [`SMALL_CARD_SETTINGS`] on a card under 10 GB and
 /// [`RT_OFF_SETTINGS`] with ray tracing off, in the title's settings.ini.
 fn apply_sherex_settings(data_dir: &Path, launch: &config::LaunchOptions) {
@@ -660,12 +671,33 @@ fn apply_sherex_settings(data_dir: &Path, launch: &config::LaunchOptions) {
             }
         }
     }
+    // Ray tracing off is only an option: the player's own ray-tracing values are kept aside
+    // when it is turned on and put back when it is turned off again.
+    let backup = data_dir.join(RT_BACKUP);
     if launch.rt_off {
+        let mut kept = crate::settings::Values::new();
         for (key, value) in RT_OFF_SETTINGS {
             if saved.get(*key).map(String::as_str) != Some(*value) {
+                // A key the player never set goes back to a middle value, not to "low".
+                let own = saved.get(*key).cloned().unwrap_or_else(|| rt_back_value(key).to_owned());
+                kept.insert((*key).into(), own);
                 changes.insert((*key).into(), (*value).into());
             }
         }
+        if !kept.is_empty() && !backup.exists() {
+            if let Ok(text) = serde_json::to_string_pretty(&kept) {
+                let _ = std::fs::write(&backup, text);
+            }
+        }
+    } else if let Ok(text) = std::fs::read_to_string(&backup) {
+        if let Ok(kept) = serde_json::from_str::<crate::settings::Values>(&text) {
+            for (key, value) in kept {
+                if RT_OFF_SETTINGS.iter().any(|(k, _)| *k == key) {
+                    changes.insert(key, value);
+                }
+            }
+        }
+        let _ = std::fs::remove_file(&backup);
     }
     // One at a time: a key this build's settings do not know leaves the others written.
     for (key, value) in changes {

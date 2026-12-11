@@ -468,18 +468,183 @@ fn from_entry(r: &ReleaseEntry) -> UpdateInfo {
 
 /// Sherex AMD: every release on GitHub with a full package (both editions, test and older ones),
 /// newest first.
+///
+/// GitHub's API answers 60 calls an hour to an address (often shared by a whole provider's
+/// customers), then HTTP 403. So the last answer is kept on disk with its ETag: asking again with
+/// it costs nothing when nothing changed (HTTP 304). When the API refuses, the kept list answers,
+/// with the newer releases of the public release feed (no API, no limit) added to it.
 pub fn list_releases() -> Result<Vec<ReleaseEntry>> {
+    let cached = read_list_cache();
+    match list_from_api(cached.as_ref()) {
+        Ok(list) => Ok(list),
+        Err(api) => {
+            let mut list = cached
+                .and_then(|c| serde_json::from_str::<Vec<GitHubRelease>>(&c.body).ok())
+                .map(entries)
+                .unwrap_or_default();
+            match list_from_feed() {
+                Ok(feed) => {
+                    for entry in feed {
+                        if !list.iter().any(|known| known.tag == entry.tag) {
+                            list.push(entry);
+                        }
+                    }
+                }
+                Err(feed) if list.is_empty() => {
+                    bail!("Não deu para listar as versões no GitHub agora ({api:#}; feed: {feed:#}). Tente de novo em alguns minutos.")
+                }
+                Err(_) => {}
+            }
+            sort_entries(&mut list);
+            Ok(list)
+        }
+    }
+}
+
+/// Sherex AMD: the release list's last answer from GitHub's API, kept on disk.
+#[derive(Deserialize, Serialize)]
+struct ListCache {
+    etag: String,
+    body: String,
+}
+
+fn list_cache_path() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("sherex-amd").join("cache").join("releases-list.json"))
+}
+
+fn read_list_cache() -> Option<ListCache> {
+    serde_json::from_slice(&fs::read(list_cache_path()?).ok()?).ok()
+}
+
+fn write_list_cache(cache: &ListCache) {
+    let Some(path) = list_cache_path() else { return };
+    if let Some(dir) = path.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    if let Ok(bytes) = serde_json::to_vec(cache) {
+        let _ = write_atomic_file(&path, &bytes);
+    }
+}
+
+fn list_from_api(cached: Option<&ListCache>) -> Result<Vec<ReleaseEntry>> {
     let client = http_client(Duration::from_secs(20))?;
-    let response = client
+    let mut request = client
         .get(format!("https://api.github.com/repos/{REPO}/releases?per_page=100"))
         .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .send()
-        .context("Listing the Sherex releases on GitHub")?;
-    ensure!(response.status().is_success(), "GitHub returned HTTP {}", response.status());
-    let releases: Vec<GitHubRelease> =
-        serde_json::from_str(&response.text().context("Reading the release list")?).context("Parsing the release list")?;
+        .header("X-GitHub-Api-Version", "2022-11-28");
+    if let Some(cache) = cached.filter(|c| !c.etag.is_empty()) {
+        request = request.header("If-None-Match", &cache.etag);
+    }
+    let response = request.send().context("Listando as versões do Sherex no GitHub")?;
+    if response.status() == reqwest::StatusCode::NOT_MODIFIED
+        && let Some(cache) = cached
+    {
+        let releases: Vec<GitHubRelease> = serde_json::from_str(&cache.body).context("Lendo a lista guardada")?;
+        return Ok(entries(releases));
+    }
+    ensure!(response.status().is_success(), "o GitHub respondeu HTTP {}", response.status());
+    let etag = response
+        .headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    let body = response.text().context("Lendo a lista de versões")?;
+    let releases: Vec<GitHubRelease> = serde_json::from_str(&body).context("Lendo a lista de versões")?;
+    write_list_cache(&ListCache { etag, body });
     Ok(entries(releases))
+}
+
+/// Sherex AMD: the releases of the public feed (`releases.atom`: the latest ten, no API), each
+/// at its usual download addresses. A test release is one whose title says so ("teste").
+fn list_from_feed() -> Result<Vec<ReleaseEntry>> {
+    let client = http_client(Duration::from_secs(20))?;
+    let response = client
+        .get(format!("https://github.com/{REPO}/releases.atom"))
+        .send()
+        .context("Lendo o feed de versões do GitHub")?;
+    ensure!(response.status().is_success(), "o feed respondeu HTTP {}", response.status());
+    Ok(feed_entries(&response.text().context("Lendo o feed de versões")?))
+}
+
+fn feed_entries(xml: &str) -> Vec<ReleaseEntry> {
+    let between = |text: &str, open: &str, close: &str| -> Option<String> {
+        let start = text.find(open)? + open.len();
+        let end = text[start..].find(close)? + start;
+        Some(text[start..end].to_owned())
+    };
+    let mut list: Vec<ReleaseEntry> = xml
+        .split("<entry>")
+        .skip(1)
+        .filter_map(|entry| {
+            let link = between(entry, "/releases/tag/", "\"")?;
+            let tag = link.split(['?', '#', '/']).next()?.to_owned();
+            if tag.is_empty() || !tag.bytes().all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b)) {
+                return None;
+            }
+            let edition = edition_of_tag(&tag);
+            let version = version_of_tag(&tag);
+            parse_semver(&version)?;
+            let title = between(entry, "<title>", "</title>").map(|t| unescape_xml(&t)).unwrap_or_default();
+            let notes = between(entry, "<content type=\"html\">", "</content>")
+                .map(|c| unescape_xml(&strip_html(&unescape_xml(&c))))
+                .unwrap_or_default();
+            let release = release_by_tag(&tag);
+            Some(ReleaseEntry {
+                installed: edition.eq_ignore_ascii_case(EDITION) && version == CURRENT_VERSION,
+                prerelease: title.to_ascii_lowercase().contains("teste") || title.to_ascii_lowercase().contains("test"),
+                name: if title.trim().is_empty() { release.release_name.clone() } else { title },
+                url: release.release_url.clone(),
+                notes,
+                published: between(entry, "<updated>", "</updated>").unwrap_or_default(),
+                asset_url: release.asset_url.clone().unwrap_or_default(),
+                asset_name: release.asset_name.clone().unwrap_or_default(),
+                asset_size: 0,
+                checksums_url: release.checksums_url.clone(),
+                edition: edition.to_owned(),
+                tag,
+                version,
+            })
+        })
+        .collect();
+    sort_entries(&mut list);
+    list
+}
+
+fn unescape_xml(text: &str) -> String {
+    text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+}
+
+/// The text of a release's HTML notes, one line a block.
+fn strip_html(html: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    let mut tag = String::new();
+    for c in html.chars() {
+        match c {
+            '<' => {
+                in_tag = true;
+                tag.clear();
+            }
+            '>' if in_tag => {
+                in_tag = false;
+                let name = tag.trim_start_matches('/').split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+                if matches!(name.as_str(), "p" | "li" | "br" | "h1" | "h2" | "h3" | "h4" | "ul" | "ol") && !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                if name == "li" && !tag.starts_with('/') {
+                    out.push_str("- ");
+                }
+            }
+            _ if in_tag => tag.push(c),
+            _ => out.push(c),
+        }
+    }
+    out.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
+}
+
+fn sort_entries(list: &mut [ReleaseEntry]) {
+    list.sort_by(|a, b| parse_semver(&b.version).cmp(&parse_semver(&a.version)).then(a.edition.cmp(&b.edition)));
 }
 
 /// Sherex AMD: the releases with their full package, newest first.
@@ -514,7 +679,7 @@ fn entries(releases: Vec<GitHubRelease>) -> Vec<ReleaseEntry> {
             })
         })
         .collect();
-    list.sort_by(|a, b| parse_semver(&b.version).cmp(&parse_semver(&a.version)).then(a.edition.cmp(&b.edition)));
+    sort_entries(&mut list);
     list
 }
 
@@ -1199,6 +1364,29 @@ mod tests {
         assert_eq!(tags, ["1.8.28", "rdna-1.8.28", "1.6.28"]);
         assert!(list[0].prerelease && list[1].edition == "rdna");
         assert!(list[2].checksums_url.is_some());
+    }
+
+    #[test]
+    fn the_release_feed_gives_entries_without_the_api() {
+        let xml = concat!(
+            "<feed><entry><id>1</id><updated>2026-12-11T07:00:00Z</updated>",
+            "<link rel=\"alternate\" type=\"text/html\" href=\"https://github.com/lyrio4148-code/Sherex-AMD/releases/tag/1.10.28\"/>",
+            "<title>Sherex AMD 1.10.28 (base VODKA 0.5.5)</title>",
+            "<content type=\"html\">&lt;h2&gt;Consertos&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;Crash &amp;amp; mem&lt;/li&gt;&lt;/ul&gt;</content></entry>",
+            "<entry><updated>2026-12-11T07:10:00Z</updated>",
+            "<link rel=\"alternate\" type=\"text/html\" href=\"https://github.com/lyrio4148-code/Sherex-AMD/releases/tag/rdna-1.10.28\"/>",
+            "<title>Sherex RDNA 1.10.28 (teste, base VODKA 0.5.5)</title></entry></feed>"
+        );
+        let list = feed_entries(xml);
+        assert_eq!(list.len(), 2);
+        let amd = list.iter().find(|e| e.edition == "amd").unwrap();
+        assert_eq!(amd.version, "1.10.28");
+        assert!(!amd.prerelease);
+        assert!(amd.asset_url.ends_with("/releases/download/1.10.28/Sherex-AMD-1.10.28-win64.zip"));
+        assert_eq!(amd.notes, "Consertos\n- Crash & mem");
+        let rdna = list.iter().find(|e| e.edition == "rdna").unwrap();
+        assert!(rdna.prerelease);
+        assert!(rdna.asset_url.ends_with("/releases/download/rdna-1.10.28/Sherex-RDNA-1.10.28-win64.zip"));
     }
 
     #[test]

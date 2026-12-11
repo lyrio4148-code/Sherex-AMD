@@ -11,6 +11,8 @@
  * is (the console's lines, the language picker).
  */
 import pairs from './i18n-pairs.json'
+// Sherex AMD: English text with values in it (Rust messages, errors): [pattern, Portuguese].
+import ptPatterns from './i18n-patterns.json'
 
 export type Lang = 'pt' | 'en'
 export type LangPref = 'auto' | Lang
@@ -80,6 +82,13 @@ const patterns: [RegExp, string][] =
         [/^Translating shaders · ([\d.,]+) \/ ([\d.,]+)$/, 'Traduzindo shaders · $1 / $2'],
         [/^Sherex AMD v([\w.]+) · base VODKA ([\w.]+) · Quick settings save automatically and apply when the game starts\.$/,
           'Sherex AMD v$1 · base VODKA $2 · As configurações rápidas salvam sozinhas e valem quando o jogo abrir.'],
+        ...(ptPatterns as [string, string][]).flatMap(([source, to]): [RegExp, string][] => {
+          try {
+            return [[new RegExp(source), to]]
+          } catch {
+            return []
+          }
+        }),
       ]
     : [
         [/^([\d.,]+) linhas registradas$/, '$1 lines captured'],
@@ -102,6 +111,11 @@ function translated(text: string): string | null {
   const lead = text.match(/^\s*/)?.[0] ?? ''
   const trail = text.match(/\s*$/)?.[0] ?? ''
   return lead + to + trail
+}
+
+/** Sherex AMD: `text` (a message from the Rust side) in the language shown, if the table or a pattern has it. */
+export function tr(text: string): string {
+  return translated(text) ?? text
 }
 
 const ATTRS = ['title', 'aria-label', 'placeholder', 'data-tip'] as const

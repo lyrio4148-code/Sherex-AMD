@@ -722,6 +722,10 @@ impl Shader {
         props: (u32, u32),
         first_lane: bool,
     ) -> V {
+// sherex-key-skip: begin
+        // Sherex AMD: the RDNA 2 programs of `lower::heap_nonuniform_here`.
+        let nonuniform = nonuniform || (!matches!(index, V::Const(_)) && super::lower::heap_nonuniform_here());
+// sherex-key-skip: end
         // On Windows AMD (`amdxc64.dll`, RDNA 2/3/4 — #151, #636): table-backed
         // descriptor indices come from `rawBufferLoad` (VGPR). Scalarizing a
         // non-constant, uniform pixel-shader index ahead of the clamp keeps the

@@ -102,7 +102,7 @@ fn dword(data: &str) -> Option<u32> {
 }
 
 /// Lower-case image names of the running processes.
-fn processes() -> Vec<String> {
+pub(crate) fn processes() -> Vec<String> {
     run("tasklist.exe", &["/FO", "CSV", "/NH"])
         .unwrap_or_default()
         .lines()

@@ -69,6 +69,40 @@ struct Clock {
 
 static CLOCK: Mutex<Option<Clock>> = Mutex::new(None);
 static FRAME: AtomicU64 = AtomicU64::new(0);
+/// When the last frame began, for even pacing ([`even_pacing`]).
+static LAST_BEGIN: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Sherex AMD (from clancy-larp 1.7.2): even pacing: frames begin at least
+/// one interval apart, never sooner to catch up (see [`wait`]). Measured
+/// there (RX 7800 XT, 1440p, the title at 27 fps under a cap) the longest
+/// steps between shown pictures 22 % shorter and the slowest 1 % of frames
+/// about 60 % faster, no cost in fps. `LARP_EVEN_PACING=1` always, `0`
+/// never; unset, while AMD's frame generation generates.
+fn even_pacing() -> bool {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Mode {
+        Always,
+        Never,
+        WithFsr,
+    }
+    static MODE: std::sync::OnceLock<Mode> = std::sync::OnceLock::new();
+    let mode = *MODE.get_or_init(|| match std::env::var("LARP_EVEN_PACING").as_deref().map(str::trim) {
+        Ok("1") => {
+            tracing::info!("frame pacing: even (a frame begins at least one interval after the last, never sooner to catch up)");
+            Mode::Always
+        }
+        Ok("0") => Mode::Never,
+        _ => {
+            tracing::info!("frame pacing: even while AMD's frame generation generates (LARP_EVEN_PACING=1 always, 0 never)");
+            Mode::WithFsr
+        }
+    });
+    match mode {
+        Mode::Always => true,
+        Mode::Never => false,
+        Mode::WithFsr => crate::dlssfg::fsr_generating(),
+    }
+}
 /// Live `frame_rate` override from F10 (`larp_hle::settings::asking`, issue #219):
 /// `(interval_us, until_frame)`. When the title commits a live `frame_rate` change,
 /// its `frame_settings_apply_display_q` reads the previous value and calls
@@ -222,7 +256,16 @@ pub(crate) extern "system" fn wait(
     // tick that passed: sleeping on to the next one cost 17 ms of every
     // 730 ms frame (one run: "2.0 frame waits sleeping 16.8 ms"). Polls (a
     // time-out shorter than a tick) answer as before.
-    if limit >= wait
+    let even = origin && even_pacing() && limit >= clock_interval();
+    if even {
+        // Even pacing: a frame begins one interval after the last one
+        // began, or at once if it is late, but never sooner. On the grid a
+        // late frame is followed by one begun at once to catch up, which
+        // frame generation shows as a judder.
+        let begun = *LAST_BEGIN.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        wait = begun.map_or(Duration::ZERO, |b| (b + clock_interval()).saturating_duration_since(now));
+    } else if limit >= wait
         && tick > last(kind).load(Ordering::Relaxed) + 1
     {
         tick -= 1;
@@ -235,6 +278,14 @@ pub(crate) extern "system" fn wait(
     } else {
         sleep_then_spin(wait);
         last(kind).fetch_max(tick, Ordering::Relaxed);
+        if even {
+            // The begin kept on the even schedule when on time, moved to
+            // now when late.
+            let now = Instant::now();
+            let mut begun = LAST_BEGIN.lock().unwrap_or_else(|e| e.into_inner());
+            let target = begun.map_or(now, |b| b + clock_interval());
+            *begun = Some(if now.saturating_duration_since(target) < Duration::from_millis(2) { target } else { now });
+        }
         S_OK
     };
     #[cfg(feature = "diagnostics")]

@@ -160,6 +160,31 @@ fn hash_source_normalized(hash: &mut blake3::Hasher, source: &str) {
     hash.update(&norm);
 }
 
+// sherex-key-skip: begin
+/// Sherex AMD: `source` without its regions between the lines `// sherex-key-skip: begin` and
+/// `// sherex-key-skip: end`: Sherex's per-program fixes, which are keyed by the program's own
+/// rules (`larp_shader::emit::rules_for`) instead, so that a fix for one program does not make
+/// every player translate every program again.
+fn sherex_key_source(source: &str) -> std::borrow::Cow<'_, str> {
+    const BEGIN: &str = concat!("// sherex-key-", "skip: begin");
+    const END: &str = concat!("// sherex-key-", "skip: end");
+    if !source.contains(BEGIN) {
+        return std::borrow::Cow::Borrowed(source);
+    }
+    let mut out = String::with_capacity(source.len());
+    let mut skip = false;
+    for line in source.split_inclusive('\n') {
+        match line.trim() {
+            t if t == BEGIN => skip = true,
+            t if t == END => skip = false,
+            _ if skip => {}
+            _ => out.push_str(line),
+        }
+    }
+    std::borrow::Cow::Owned(out)
+}
+
+// sherex-key-skip: end
 fn build() -> &'static [u8; 32] {
     static BUILD: OnceLock<[u8; 32]> = OnceLock::new();
     BUILD.get_or_init(|| {
@@ -172,6 +197,10 @@ fn build() -> &'static [u8; 32] {
         }
         let mut hash = blake3::Hasher::new();
         for source in larp_shader::sources().iter().copied().chain([include_str!("shader_cache.rs")]) {
+// sherex-key-skip: begin
+            let kept = sherex_key_source(source);
+            let source: &str = &kept;
+// sherex-key-skip: end
             hash_source_normalized(&mut hash, source);
         }
         hash.update(&limit.to_le_bytes());

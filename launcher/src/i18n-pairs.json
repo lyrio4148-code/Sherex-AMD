@@ -2670,5 +2670,1097 @@
  {
   "en": "Less delay between the controller or mouse and the screen: AMD's driver holds the game just before it reads the input. Stands aside with frame generation. Needs Adrenalin 24 or newer.",
   "pt": "Menos atraso entre o controle ou o mouse e a tela: o driver da AMD segura o jogo logo antes de ler a entrada. Fica de lado com geração de quadros. Precisa do Adrenalin 24 ou mais novo."
+ },
+ {
+  "en": "Desired frame rate",
+  "pt": "Taxa de quadros desejada"
+ },
+ {
+  "en": "A frame rate the title keeps beside the cap; no reader of it was found.",
+  "pt": "Uma taxa de quadros que o jogo guarda junto do limite; não foi encontrado nada que leia esse valor."
+ },
+ {
+  "en": "Sun shadow quality",
+  "pt": "Qualidade das sombras do sol"
+ },
+ {
+  "en": "Quality of the sun's shadows.",
+  "pt": "Qualidade das sombras do sol."
+ },
+ {
+  "en": "Global illumination quality",
+  "pt": "Qualidade da iluminação global"
+ },
+ {
+  "en": "Quality of the global illumination.",
+  "pt": "Qualidade da iluminação global."
+ },
+ {
+  "en": "Graphics quality preset",
+  "pt": "Predefinição de qualidade gráfica"
+ },
+ {
+  "en": "The title's graphics preset number; no reader of it was found.",
+  "pt": "O número da predefinição gráfica do jogo; não foi encontrado nada que leia esse valor."
+ },
+ {
+  "en": "Lighting quality",
+  "pt": "Qualidade da iluminação"
+ },
+ {
+  "en": "Quality of the lighting.",
+  "pt": "Qualidade da iluminação."
+ },
+ {
+  "en": "Local shadow quality",
+  "pt": "Qualidade das sombras locais"
+ },
+ {
+  "en": "Quality of the shadows of local lights.",
+  "pt": "Qualidade das sombras das luzes locais."
+ },
+ {
+  "en": "Mirror quality",
+  "pt": "Qualidade dos espelhos"
+ },
+ {
+  "en": "Quality of mirror reflections.",
+  "pt": "Qualidade dos reflexos nos espelhos."
+ },
+ {
+  "en": "Particle quality",
+  "pt": "Qualidade das partículas"
+ },
+ {
+  "en": "Quality of particles.",
+  "pt": "Qualidade das partículas."
+ },
+ {
+  "en": "Reflection quality",
+  "pt": "Qualidade dos reflexos"
+ },
+ {
+  "en": "Quality of reflections.",
+  "pt": "Qualidade dos reflexos."
+ },
+ {
+  "en": "Subsurface scattering",
+  "pt": "Dispersão subsuperficial"
+ },
+ {
+  "en": "Quality of subsurface scattering (skin and the like).",
+  "pt": "Qualidade da dispersão subsuperficial (pele e afins)."
+ },
+ {
+  "en": "Tessellation",
+  "pt": "Tesselação"
+ },
+ {
+  "en": "Tessellation level.",
+  "pt": "Nível de tesselação."
+ },
+ {
+  "en": "Texture quality",
+  "pt": "Qualidade das texturas"
+ },
+ {
+  "en": "Texture quality; no reader of it was found.",
+  "pt": "Qualidade das texturas; não foi encontrado nada que leia esse valor."
+ },
+ {
+  "en": "Volumetrics quality",
+  "pt": "Qualidade dos volumétricos"
+ },
+ {
+  "en": "Quality of volumetric effects (fog, light shafts).",
+  "pt": "Qualidade dos efeitos volumétricos (neblina, feixes de luz)."
+ },
+ {
+  "en": "Water quality",
+  "pt": "Qualidade da água"
+ },
+ {
+  "en": "Quality of water.",
+  "pt": "Qualidade da água."
+ },
+ {
+  "en": "Asynchronous compute",
+  "pt": "Computação assíncrona"
+ },
+ {
+  "en": "Lets the title run work on its asynchronous compute queue.",
+  "pt": "Deixa o jogo rodar trabalho na fila de computação assíncrona."
+ },
+ {
+  "en": "Light through thin surfaces",
+  "pt": "Luz através de superfícies finas"
+ },
+ {
+  "en": "Quality of light through thin surfaces (leaves, cloth).",
+  "pt": "Qualidade da luz através de superfícies finas (folhas, tecido)."
+ },
+ {
+  "en": "Ray-tracing structure quality",
+  "pt": "Qualidade das estruturas de ray tracing"
+ },
+ {
+  "en": "Quality of the ray-tracing structures.",
+  "pt": "Qualidade das estruturas de ray tracing."
+ },
+ {
+  "en": "Damage models",
+  "pt": "Modelos de dano"
+ },
+ {
+  "en": "Damage models of vehicles and objects.",
+  "pt": "Modelos de dano de veículos e objetos."
+ },
+ {
+  "en": "Decal quality",
+  "pt": "Qualidade dos decalques"
+ },
+ {
+  "en": "Quality of decals.",
+  "pt": "Qualidade dos decalques."
+ },
+ {
+  "en": "Decoration texture shift",
+  "pt": "Redução das texturas de decoração"
+ },
+ {
+  "en": "Resolution of decoration textures, as a power-of-two shift down.",
+  "pt": "Resolução das texturas de decoração, como redução em potências de dois."
+ },
+ {
+  "en": "Deep surface quality",
+  "pt": "Qualidade das superfícies profundas"
+ },
+ {
+  "en": "Quality of deep surfaces (snow, mud, sand that deforms).",
+  "pt": "Qualidade das superfícies profundas (neve, lama, areia que se deforma)."
+ },
+ {
+  "en": "Sun screen-space shadows",
+  "pt": "Sombras do sol em screen-space"
+ },
+ {
+  "en": "Quality of the sun's screen-space shadows.",
+  "pt": "Qualidade das sombras do sol em screen-space."
+ },
+ {
+  "en": "Fur display quality",
+  "pt": "Qualidade da pelagem"
+ },
+ {
+  "en": "Quality of fur.",
+  "pt": "Qualidade da pelagem."
+ },
+ {
+  "en": "Grass detail distance",
+  "pt": "Distância de detalhe da grama"
+ },
+ {
+  "en": "Distance scale of grass detail.",
+  "pt": "Escala da distância de detalhe da grama."
+ },
+ {
+  "en": "Hair memory budget",
+  "pt": "Orçamento de memória do cabelo"
+ },
+ {
+  "en": "Memory budget of hair on the card.",
+  "pt": "Orçamento de memória do cabelo na placa."
+ },
+ {
+  "en": "Hair simulation quality",
+  "pt": "Qualidade da simulação de cabelo"
+ },
+ {
+  "en": "Quality of the hair simulation.",
+  "pt": "Qualidade da simulação de cabelo."
+ },
+ {
+  "en": "Object detail distance",
+  "pt": "Distância de detalhe dos objetos"
+ },
+ {
+  "en": "Distance scale of object detail.",
+  "pt": "Escala da distância de detalhe dos objetos."
+ },
+ {
+  "en": "Texture distance, all",
+  "pt": "Distância de texturas, todas"
+ },
+ {
+  "en": "Texture detail distance scale, all textures.",
+  "pt": "Escala da distância de detalhe das texturas, todas as texturas."
+ },
+ {
+  "en": "Texture distance, high mat.",
+  "pt": "Distância de texturas, mat. alto"
+ },
+ {
+  "en": "Texture detail distance scale, high-detail materials.",
+  "pt": "Escala da distância de detalhe das texturas, materiais de alto detalhe."
+ },
+ {
+  "en": "Texture distance, medium mat.",
+  "pt": "Distância de texturas, mat. médio"
+ },
+ {
+  "en": "Texture detail distance scale, medium-detail materials.",
+  "pt": "Escala da distância de detalhe das texturas, materiais de detalhe médio."
+ },
+ {
+  "en": "Texture distance, low mat.",
+  "pt": "Distância de texturas, mat. baixo"
+ },
+ {
+  "en": "Texture detail distance scale, low-detail materials.",
+  "pt": "Escala da distância de detalhe das texturas, materiais de baixo detalhe."
+ },
+ {
+  "en": "Texture distance, buildings",
+  "pt": "Distância de texturas, prédios"
+ },
+ {
+  "en": "Texture detail distance scale, buildings.",
+  "pt": "Escala da distância de detalhe das texturas, prédios."
+ },
+ {
+  "en": "Texture distance, objects",
+  "pt": "Distância de texturas, objetos"
+ },
+ {
+  "en": "Texture detail distance scale, objects.",
+  "pt": "Escala da distância de detalhe das texturas, objetos."
+ },
+ {
+  "en": "Texture distance, HD models",
+  "pt": "Distância de texturas, modelos HD"
+ },
+ {
+  "en": "Texture detail distance scale, high-detail models.",
+  "pt": "Escala da distância de detalhe das texturas, modelos de alto detalhe."
+ },
+ {
+  "en": "Texture distance, lone HD",
+  "pt": "Distância de texturas, HD avulsos"
+ },
+ {
+  "en": "Texture detail distance scale, high-detail models without a parent.",
+  "pt": "Escala da distância de detalhe das texturas, modelos de alto detalhe sem modelo pai."
+ },
+ {
+  "en": "Texture distance, distant",
+  "pt": "Distância de texturas, distantes"
+ },
+ {
+  "en": "Texture detail distance scale, distant models.",
+  "pt": "Escala da distância de detalhe das texturas, modelos distantes."
+ },
+ {
+  "en": "Texture distance, far 1",
+  "pt": "Distância de texturas, longe 1"
+ },
+ {
+  "en": "Texture detail distance scale, far models, level 1.",
+  "pt": "Escala da distância de detalhe das texturas, modelos afastados, nível 1."
+ },
+ {
+  "en": "Texture distance, far 2",
+  "pt": "Distância de texturas, longe 2"
+ },
+ {
+  "en": "Texture detail distance scale, far models, level 2.",
+  "pt": "Escala da distância de detalhe das texturas, modelos afastados, nível 2."
+ },
+ {
+  "en": "Texture distance, far 3",
+  "pt": "Distância de texturas, longe 3"
+ },
+ {
+  "en": "Texture detail distance scale, far models, level 3.",
+  "pt": "Escala da distância de detalhe das texturas, modelos afastados, nível 3."
+ },
+ {
+  "en": "Texture distance, far 4",
+  "pt": "Distância de texturas, longe 4"
+ },
+ {
+  "en": "Texture detail distance scale, far models, level 4.",
+  "pt": "Escala da distância de detalhe das texturas, modelos afastados, nível 4."
+ },
+ {
+  "en": "Small object cull size",
+  "pt": "Tamanho de descarte de objetos pequenos"
+ },
+ {
+  "en": "Size under which small objects are not drawn.",
+  "pt": "Tamanho abaixo do qual objetos pequenos não são desenhados."
+ },
+ {
+  "en": "Texture upgrades a frame",
+  "pt": "Melhorias de textura por quadro"
+ },
+ {
+  "en": "Texture detail upgrades the streamer makes a frame at most.",
+  "pt": "Máximo de melhorias de detalhe de textura que o streaming faz por quadro."
+ },
+ {
+  "en": "Texture streaming quality",
+  "pt": "Qualidade do streaming de texturas"
+ },
+ {
+  "en": "Quality of texture streaming.",
+  "pt": "Qualidade do streaming de texturas."
+ },
+ {
+  "en": "Lens flare resolution shift",
+  "pt": "Redução da resolução do lens flare"
+ },
+ {
+  "en": "Resolution of lens flares, as a power-of-two division of the screen.",
+  "pt": "Resolução do lens flare, como divisão da tela em potências de dois."
+ },
+ {
+  "en": "People texture limit",
+  "pt": "Limite de textura das pessoas"
+ },
+ {
+  "en": "Highest texture quality of people.",
+  "pt": "Qualidade máxima de textura das pessoas."
+ },
+ {
+  "en": "People props texture limit",
+  "pt": "Limite de textura dos acessórios das pessoas"
+ },
+ {
+  "en": "Highest texture quality of people's props.",
+  "pt": "Qualidade máxima de textura dos acessórios das pessoas."
+ },
+ {
+  "en": "Parallax occlusion quality",
+  "pt": "Qualidade da oclusão por paralaxe"
+ },
+ {
+  "en": "Quality of parallax occlusion mapping.",
+  "pt": "Qualidade do mapeamento de oclusão por paralaxe."
+ },
+ {
+  "en": "Ray-traced sun shadows",
+  "pt": "Sombras do sol com ray tracing"
+ },
+ {
+  "en": "Ray-traced shadows of the sun.",
+  "pt": "Sombras do sol com ray tracing."
+ },
+ {
+  "en": "Ray-traced local shadows",
+  "pt": "Sombras locais com ray tracing"
+ },
+ {
+  "en": "Ray-traced shadows of local lights.",
+  "pt": "Sombras das luzes locais com ray tracing."
+ },
+ {
+  "en": "Ray-traced distant lights",
+  "pt": "Luzes distantes com ray tracing"
+ },
+ {
+  "en": "Ray-traced shadows of distant lights.",
+  "pt": "Sombras das luzes distantes com ray tracing."
+ },
+ {
+  "en": "Ray-traced moving shadows",
+  "pt": "Sombras em movimento com ray tracing"
+ },
+ {
+  "en": "Ray-traced shadows of moving objects.",
+  "pt": "Sombras de objetos em movimento com ray tracing."
+ },
+ {
+  "en": "See-through shadow quality",
+  "pt": "Qualidade das sombras de transparências"
+ },
+ {
+  "en": "Quality of shadows of see-through surfaces.",
+  "pt": "Qualidade das sombras de superfícies transparentes."
+ },
+ {
+  "en": "Tinted see-through shadows",
+  "pt": "Sombras coloridas de transparências"
+ },
+ {
+  "en": "Tinted shadows of see-through surfaces.",
+  "pt": "Sombras coloridas de superfícies transparentes."
+ },
+ {
+  "en": "Grass shadows",
+  "pt": "Sombras da grama"
+ },
+ {
+  "en": "Quality of grass shadows.",
+  "pt": "Qualidade das sombras da grama."
+ },
+ {
+  "en": "Long shadows",
+  "pt": "Sombras longas"
+ },
+ {
+  "en": "Long shadows.",
+  "pt": "Sombras longas."
+ },
+ {
+  "en": "Particle shadows",
+  "pt": "Sombras de partículas"
+ },
+ {
+  "en": "Shadows of particles.",
+  "pt": "Sombras das partículas."
+ },
+ {
+  "en": "Soft shadows",
+  "pt": "Sombras suaves"
+ },
+ {
+  "en": "Soft shadows.",
+  "pt": "Sombras suaves."
+ },
+ {
+  "en": "Sharpening strength (adv.)",
+  "pt": "Força da nitidez (avanç.)"
+ },
+ {
+  "en": "A second sharpening strength, of the advanced part; no reader of it was found.",
+  "pt": "Uma segunda força de nitidez, da parte avançada; não foi encontrado nada que leia esse valor."
+ },
+ {
+  "en": "Screen-space samples",
+  "pt": "Amostras em screen-space"
+ },
+ {
+  "en": "Samples of the screen-space reflection and occlusion.",
+  "pt": "Amostras dos reflexos e da oclusão em screen-space."
+ },
+ {
+  "en": "Transfer queues",
+  "pt": "Filas de transferência"
+ },
+ {
+  "en": "Lets the title use its transfer queues.",
+  "pt": "Deixa o jogo usar as filas de transferência."
+ },
+ {
+  "en": "Tree quality",
+  "pt": "Qualidade das árvores"
+ },
+ {
+  "en": "Quality of trees.",
+  "pt": "Qualidade das árvores."
+ },
+ {
+  "en": "Tree tessellation",
+  "pt": "Tesselação das árvores"
+ },
+ {
+  "en": "Tessellation of trees.",
+  "pt": "Tesselação das árvores."
+ },
+ {
+  "en": "Imposter quality",
+  "pt": "Qualidade dos impostores"
+ },
+ {
+  "en": "Quality of imposters (flat stand-ins for distant objects).",
+  "pt": "Qualidade dos impostores (substitutos planos de objetos distantes)."
+ },
+ {
+  "en": "Vehicle detail bias",
+  "pt": "Viés de detalhe dos veículos"
+ },
+ {
+  "en": "Detail bias of vehicles.",
+  "pt": "Viés de detalhe dos veículos."
+ },
+ {
+  "en": "Vehicle texture limit",
+  "pt": "Limite de textura dos veículos"
+ },
+ {
+  "en": "Highest texture quality of vehicles.",
+  "pt": "Qualidade máxima de textura dos veículos."
+ },
+ {
+  "en": "High-detail vehicles",
+  "pt": "Veículos em alto detalhe"
+ },
+ {
+  "en": "Vehicles in high detail at once.",
+  "pt": "Veículos em alto detalhe ao mesmo tempo."
+ },
+ {
+  "en": "Volumetric lighting quality",
+  "pt": "Qualidade da iluminação volumétrica"
+ },
+ {
+  "en": "Quality of the lighting of volumetric effects.",
+  "pt": "Qualidade da iluminação dos efeitos volumétricos."
+ },
+ {
+  "en": "Volumetric full resolution",
+  "pt": "Volumétricos em resolução total"
+ },
+ {
+  "en": "Ray marching of volumetric effects at an unclamped resolution.",
+  "pt": "Ray marching dos efeitos volumétricos em resolução sem limite."
+ },
+ {
+  "en": "Water lighting quality",
+  "pt": "Qualidade da iluminação da água"
+ },
+ {
+  "en": "Quality of the lighting of water.",
+  "pt": "Qualidade da iluminação da água."
+ },
+ {
+  "en": "Water reflection width",
+  "pt": "Largura do reflexo da água"
+ },
+ {
+  "en": "Width of the water reflection.",
+  "pt": "Largura do reflexo da água."
+ },
+ {
+  "en": "Water reflection height",
+  "pt": "Altura do reflexo da água"
+ },
+ {
+  "en": "Height of the water reflection.",
+  "pt": "Altura do reflexo da água."
+ },
+ {
+  "en": "Water screen-space reflection",
+  "pt": "Reflexo em screen-space na água"
+ },
+ {
+  "en": "Screen-space reflections on water.",
+  "pt": "Reflexos em screen-space na água."
+ },
+ {
+  "en": "Water simulation quality",
+  "pt": "Qualidade da simulação da água"
+ },
+ {
+  "en": "Quality of the water simulation.",
+  "pt": "Qualidade da simulação da água."
+ },
+ {
+  "en": "Water wave simulation",
+  "pt": "Simulação de ondas da água"
+ },
+ {
+  "en": "Quality of the water surface wave simulation.",
+  "pt": "Qualidade da simulação de ondas na superfície da água."
+ },
+ {
+  "en": "Water tessellation",
+  "pt": "Tesselação da água"
+ },
+ {
+  "en": "Tessellation of water.",
+  "pt": "Tesselação da água."
+ },
+ {
+  "en": "Weapon texture limit",
+  "pt": "Limite de textura das armas"
+ },
+ {
+  "en": "Highest texture quality of weapons.",
+  "pt": "Qualidade máxima de textura das armas."
+ },
+ {
+  "en": "Height-map shadow quality",
+  "pt": "Qualidade das sombras do mapa de altura"
+ },
+ {
+  "en": "Quality of the world height-map shadows.",
+  "pt": "Qualidade das sombras do mapa de altura do mundo."
+ },
+ {
+  "en": "Map multisampling",
+  "pt": "Multisampling do mapa"
+ },
+ {
+  "en": "Multisampling of the map.",
+  "pt": "Multisampling do mapa."
+ },
+ {
+  "en": "Variable-rate shading",
+  "pt": "Sombreamento de taxa variável"
+ },
+ {
+  "en": "Variable-rate shading.",
+  "pt": "Sombreamento de taxa variável."
+ },
+ {
+  "en": "Time-of-day quality",
+  "pt": "Qualidade da hora do dia"
+ },
+ {
+  "en": "Quality of the time-of-day effects.",
+  "pt": "Qualidade dos efeitos de hora do dia."
+ },
+ {
+  "en": "Texture level bias",
+  "pt": "Viés de nível de textura"
+ },
+ {
+  "en": "Texture level bias added by hand (below 0 sharper, above 0 blurrier).",
+  "pt": "Viés de nível de textura definido à mão (abaixo de 0 mais nítido, acima de 0 mais borrado)."
+ },
+ {
+  "en": "Frame-rate cap",
+  "pt": "Limite de FPS"
+ },
+ {
+  "en": "Key binding cannot be empty",
+  "pt": "O atalho não pode ficar vazio"
+ },
+ {
+  "en": "Stick sensitivity must be between 0.005 and 5.0",
+  "pt": "A sensibilidade do analógico deve estar entre 0.005 e 5.0"
+ },
+ {
+  "en": "1:1 Aim sensitivity must be between 0.00005 and 0.05",
+  "pt": "A sensibilidade da mira 1:1 deve estar entre 0.00005 e 0.05"
+ },
+ {
+  "en": "Sprint mode must be click, hold, tap, or holda",
+  "pt": "O modo de corrida deve ser click, hold, tap ou holda"
+ },
+ {
+  "en": "Prompts must be auto, keys, xbox, or playstation",
+  "pt": "As indicações de botões devem ser auto, keys, xbox ou playstation"
+ },
+ {
+  "en": "Vehicle auto-center must be auto, off, or on",
+  "pt": "A centralização automática do veículo deve ser auto, off ou on"
+ },
+ {
+  "en": "Reading sherex-compat.json",
+  "pt": "Lendo sherex-compat.json"
+ },
+ {
+  "en": "Downloading sherex-compat.json",
+  "pt": "Baixando sherex-compat.json"
+ },
+ {
+  "en": "sherex-compat.json is too large",
+  "pt": "sherex-compat.json é grande demais"
+ },
+ {
+  "en": "Choose a supported resolution",
+  "pt": "Escolha uma resolução suportada"
+ },
+ {
+  "en": "Mip bias must be a finite number",
+  "pt": "O mip bias deve ser um número finito"
+ },
+ {
+  "en": "Subrender workers must be between 5 and 8",
+  "pt": "Os workers de sub-renderização devem estar entre 5 e 8"
+ },
+ {
+  "en": "DirectStorage cache cap is too large",
+  "pt": "O limite do cache DirectStorage é grande demais"
+ },
+ {
+  "en": "Choose an absolute path",
+  "pt": "Escolha um caminho absoluto"
+ },
+ {
+  "en": "This drive does not exist",
+  "pt": "Esta unidade não existe"
+ },
+ {
+  "en": "Choose a folder outside the LARP source tree",
+  "pt": "Escolha uma pasta fora da árvore de código do LARP"
+ },
+ {
+  "en": "Select the VODKA executable (vodka.exe)",
+  "pt": "Selecione o executável do VODKA (vodka.exe)"
+ },
+ {
+  "en": "That is the launcher itself (vodka-launcher.exe). Select vodka.exe instead.",
+  "pt": "Esse é o próprio launcher (vodka-launcher.exe). Selecione o vodka.exe."
+ },
+ {
+  "en": "Select a shader replacement folder",
+  "pt": "Selecione uma pasta de substituição de shaders"
+ },
+ {
+  "en": "Unknown path field",
+  "pt": "Campo de caminho desconhecido"
+ },
+ {
+  "en": "Reading the session log",
+  "pt": "Lendo o log da sessão"
+ },
+ {
+  "en": "Sending the log",
+  "pt": "Enviando o log"
+ },
+ {
+  "en": "An installation is already in progress",
+  "pt": "Já há uma instalação em andamento"
+ },
+ {
+  "en": "Stop the current LARP operation before installing runtimes",
+  "pt": "Pare a operação atual do LARP antes de instalar runtimes"
+ },
+ {
+  "en": "Another installation or update is already in progress",
+  "pt": "Outra instalação ou atualização já está em andamento"
+ },
+ {
+  "en": "Stop VODKA before installing an update",
+  "pt": "Pare o VODKA antes de instalar uma atualização"
+ },
+ {
+  "en": "Creating the save library",
+  "pt": "Criando a biblioteca de saves"
+ },
+ {
+  "en": "The Windows folder could not be located",
+  "pt": "Não foi possível localizar a pasta do Windows"
+ },
+ {
+  "en": "Opening the folder",
+  "pt": "Abrindo a pasta"
+ },
+ {
+  "en": "Unknown link",
+  "pt": "Link desconhecido"
+ },
+ {
+  "en": "Opening the link in your browser",
+  "pt": "Abrindo o link no navegador"
+ },
+ {
+  "en": "Creating the logs folder",
+  "pt": "Criando a pasta de logs"
+ },
+ {
+  "en": "Opening the logs folder",
+  "pt": "Abrindo a pasta de logs"
+ },
+ {
+  "en": "Starting PowerShell",
+  "pt": "Iniciando o PowerShell"
+ },
+ {
+  "en": "The change was not made (administrator approval canceled or failed).",
+  "pt": "A alteração não foi feita (a aprovação de administrador foi cancelada ou falhou)."
+ },
+ {
+  "en": "The NVIDIA profile was not applied (administrator approval canceled or failed).",
+  "pt": "O perfil NVIDIA não foi aplicado (a aprovação de administrador foi cancelada ou falhou)."
+ },
+ {
+  "en": "Windows refused the GPU preference.",
+  "pt": "O Windows recusou a preferência de GPU."
+ },
+ {
+  "en": "Could not find the shader-replace folder to clean.",
+  "pt": "Não foi possível encontrar a pasta shader-replace para limpar."
+ },
+ {
+  "en": "Applying NVIDIA driver shader profile (UAC prompt)…",
+  "pt": "Aplicando o perfil de shaders do driver NVIDIA (pedido do UAC)…"
+ },
+ {
+  "en": "NVIDIA driver shader heap profile needs one-time administrator approval.",
+  "pt": "O perfil de heap de shaders do driver NVIDIA precisa de aprovação de administrador uma única vez."
+ },
+ {
+  "en": "NVIDIA driver shader heap profile applied.",
+  "pt": "Perfil de heap de shaders do driver NVIDIA aplicado."
+ },
+ {
+  "en": "Skipped NVIDIA driver shader heap profile (elevation canceled or failed); continuing launch.",
+  "pt": "Perfil de heap de shaders do driver NVIDIA ignorado (elevação cancelada ou falhou); continuando a abertura."
+ },
+ {
+  "en": "The LARP executable needs a parent directory",
+  "pt": "O executável do LARP precisa de uma pasta pai"
+ },
+ {
+  "en": "VODKA Executable is set to vodka-launcher.exe (the launcher itself). Select vodka.exe in Settings -> Game & Paths.",
+  "pt": "O Executável do VODKA está definido como vodka-launcher.exe (o próprio launcher). Selecione o vodka.exe em Configurações -> Jogo e caminhos."
+ },
+ {
+  "en": "Creating the shader cache directory",
+  "pt": "Criando a pasta do cache de shaders"
+ },
+ {
+  "en": "Stopping vodka.exe",
+  "pt": "Parando o vodka.exe"
+ },
+ {
+  "en": "An operation is already running",
+  "pt": "Já há uma operação em andamento"
+ },
+ {
+  "en": "Applying NVIDIA shader profile (UAC prompt)…",
+  "pt": "Aplicando o perfil de shaders NVIDIA (pedido do UAC)…"
+ },
+ {
+  "en": "Translating shaders in compatibility mode",
+  "pt": "Traduzindo shaders no modo de compatibilidade"
+ },
+ {
+  "en": "This LARP build uses translate --pipelines. Compatibility mode reports shader and pipeline results, and may leave the gameplay cache unchanged.",
+  "pt": "Esta build do LARP usa translate --pipelines. O modo de compatibilidade mostra os resultados de shaders e pipelines, e pode deixar o cache de jogo sem mudanças."
+ },
+ {
+  "en": "Operation canceled",
+  "pt": "Operação cancelada"
+ },
+ {
+  "en": "Starting vodka.exe",
+  "pt": "Iniciando o vodka.exe"
+ },
+ {
+  "en": "Game running",
+  "pt": "Jogo em execução"
+ },
+ {
+  "en": "Applying NVIDIA shader profile",
+  "pt": "Aplicando o perfil de shaders NVIDIA"
+ },
+ {
+  "en": "Opening the runtime archive",
+  "pt": "Abrindo o pacote do runtime"
+ },
+ {
+  "en": "Unknown runtime package",
+  "pt": "Pacote de runtime desconhecido"
+ },
+ {
+  "en": "Choose at least one runtime file",
+  "pt": "Escolha pelo menos um arquivo de runtime"
+ },
+ {
+  "en": "Missing file name",
+  "pt": "Nome de arquivo ausente"
+ },
+ {
+  "en": "This is already the save in use.",
+  "pt": "Este já é o save em uso."
+ },
+ {
+  "en": "Keeping the current save in the library",
+  "pt": "Guardando o save atual na biblioteca"
+ },
+ {
+  "en": "The current save is in use; close the game and try again",
+  "pt": "O save atual está em uso; feche o jogo e tente de novo"
+ },
+ {
+  "en": "Putting the save in place",
+  "pt": "Colocando o save no lugar"
+ },
+ {
+  "en": "Destination has no parent directory",
+  "pt": "O destino não tem pasta pai"
+ },
+ {
+  "en": "Opening the latest release page",
+  "pt": "Abrindo a página da última release"
+ },
+ {
+  "en": "The latest release page did not redirect to a release",
+  "pt": "A página da última release não redirecionou para uma release"
+ },
+ {
+  "en": "No release tag in the latest release page's redirect",
+  "pt": "Sem tag de release no redirecionamento da página da última release"
+ },
+ {
+  "en": "Release is missing Sherex-AMD-<version>-win64.zip",
+  "pt": "A release não tem o Sherex-AMD-<version>-win64.zip"
+ },
+ {
+  "en": "Refusing download from an unknown host",
+  "pt": "Download recusado: host desconhecido"
+ },
+ {
+  "en": "Release is missing SHA256SUMS.txt — cannot verify update integrity",
+  "pt": "A release não tem o SHA256SUMS.txt — não dá para verificar a integridade da atualização"
+ },
+ {
+  "en": "Refusing checksums from an unknown host",
+  "pt": "Checksums recusados: host desconhecido"
+ },
+ {
+  "en": "Downloading SHA256SUMS.txt",
+  "pt": "Baixando SHA256SUMS.txt"
+ },
+ {
+  "en": "Reading SHA256SUMS.txt",
+  "pt": "Lendo SHA256SUMS.txt"
+ },
+ {
+  "en": "Update archive exceeds size limit",
+  "pt": "O pacote da atualização excede o limite de tamanho"
+ },
+ {
+  "en": "Creating temporary download file",
+  "pt": "Criando arquivo temporário de download"
+ },
+ {
+  "en": "Reading update archive",
+  "pt": "Lendo o pacote da atualização"
+ },
+ {
+  "en": "Update archive exceeded size limit",
+  "pt": "O pacote da atualização excedeu o limite de tamanho"
+ },
+ {
+  "en": "Writing update archive",
+  "pt": "Gravando o pacote da atualização"
+ },
+ {
+  "en": "Flushing update archive",
+  "pt": "Finalizando a gravação do pacote da atualização"
+ },
+ {
+  "en": "Missing destination parent directory",
+  "pt": "Pasta pai do destino ausente"
+ },
+ {
+  "en": "Current launcher path has no parent directory",
+  "pt": "O caminho atual do launcher não tem pasta pai"
+ },
+ {
+  "en": "Opening downloaded ZIP archive",
+  "pt": "Abrindo o arquivo ZIP baixado"
+ },
+ {
+  "en": "Reading ZIP entry",
+  "pt": "Lendo item do ZIP"
+ },
+ {
+  "en": "Downloaded release archive contained no Sherex AMD files",
+  "pt": "O pacote baixado da release não tinha arquivos do Sherex AMD"
+ },
+ {
+  "en": "Locating current launcher executable",
+  "pt": "Localizando o executável atual do launcher"
+ },
+ {
+  "en": "Could not determine the Sherex AMD install directory",
+  "pt": "Não foi possível determinar a pasta de instalação do Sherex AMD"
+ },
+ {
+  "en": "Reopening downloaded update archive",
+  "pt": "Reabrindo o pacote de atualização baixado"
+ },
+ {
+  "en": "Filter advanced &amp; engine settings…",
+  "pt": "Filtrar configurações avançadas &amp; do motor…"
+ },
+ {
+  "en": "Saves from any version are rewritten in the layout this port reads, so old saves load too.",
+  "pt": "Saves de qualquer versão são reescritos no formato que este port lê, então saves antigos também carregam."
+ },
+ {
+  "en": "You are on Sherex RDNA, the version for older AMD cards (RX 5000, RX 580 and older). It updates only to Sherex RDNA releases.",
+  "pt": "Você está no Sherex RDNA, a versão para placas AMD mais antigas (RX 5000, RX 580 e anteriores). Ele só atualiza para versões do Sherex RDNA."
+ },
+ {
+  "en": "Your card is an older AMD one: Sherex RDNA is the version to install for it (in test). Pick it below; it is never installed by itself.",
+  "pt": "Sua placa é uma AMD mais antiga: o Sherex RDNA é a versão certa para ela (em teste). Escolha abaixo; ele nunca é instalado sozinho."
+ },
+ {
+  "en": "Any version can be installed, older ones too: checked by SHA-256, your settings, saves and cache stay. Test versions are marked.",
+  "pt": "Qualquer versão pode ser instalada, inclusive as antigas: conferida por SHA-256, suas configurações, saves e cache ficam. As versões de teste estão marcadas."
+ },
+ {
+  "en": "Test: test versions (the newest changes, still being tried) are offered too. Stable: only the main versions.",
+  "pt": "Teste: as versões de teste (as mudanças mais novas, ainda sendo testadas) também aparecem. Estável: só as versões principais."
+ },
+ {
+  "en": "Series S uses less VRAM and hits 60 FPS more easily; Series X uses higher console presets.",
+  "pt": "O Series S usa menos VRAM e chega a 60 FPS com mais facilidade; o Series X usa predefinições de console mais altas."
+ },
+ {
+  "en": "Plays the game's PS5 haptic effects on the controller's actuators. USB cable only; the controller speaker stays silent.",
+  "pt": "Reproduz os efeitos hápticos de PS5 do jogo nos atuadores do controle. Só com cabo USB; o alto-falante do controle fica mudo."
+ },
+ {
+  "en": "Plays the game\\'s PS5 haptic effects on the controller\\'s actuators. USB cable only; the controller speaker stays silent.",
+  "pt": "Reproduz os efeitos hápticos de PS5 do jogo nos atuadores do controle. Só com cabo USB; o alto-falante do controle fica mudo."
+ },
+ {
+  "en": "Command recording threads (valid range: 5–8; runtime clamps outside this range).",
+  "pt": "Threads de gravação de comandos (faixa válida: 5–8; o runtime limita valores fora dessa faixa)."
+ },
+ {
+  "en": "Hardware INT8 Tensor Core kernels for DLSS SR & Ray Reconstruction on RTX 20/30 GPUs (dlssg_sm86). Auto accelerates RR (all modes) & SR Performance/Ultra Perf; Preset M/L forces INT8 on all quality modes including Quality. With the MFG Unlocker on, the INT8 package does DLSS frame generation itself and the Unlocker is not loaded (the two crash together).",
+  "pt": "Kernels INT8 por hardware nos Tensor Cores para DLSS SR e Ray Reconstruction em GPUs RTX 20/30 (dlssg_sm86). Automático acelera o RR (todos os modos) e o SR Desempenho/Ultra desempenho; Preset M/L força INT8 em todos os modos de qualidade, inclusive Qualidade. Com o MFG Unlocker ligado, o pacote INT8 faz a geração de quadros DLSS sozinho e o Unlocker não é carregado (os dois juntos crasham)."
+ },
+ {
+  "en": "Car handbrake while driving; Space stays Jump on foot and boats.",
+  "pt": "Freio de mão do carro ao dirigir; Espaço continua sendo Pular a pé e em barcos."
+ },
+ {
+  "en": "Hold Shift to run/sprint on Classic scheme; Enter confirms menus.",
+  "pt": "Segure Shift para correr no esquema Clássico; Enter confirma nos menus."
+ },
+ {
+  "en": "Hold Tab for Weapon Wheel (mouse selects; scroll cycles items).",
+  "pt": "Segure Tab para a roda de armas (o mouse seleciona; a rolagem alterna os itens)."
+ },
+ {
+  "en": "HDR10 output (BT.2020 PQ). Requires Windows HDR enabled on an HDR display; falls back cleanly to SDR otherwise (applies on next launch).",
+  "pt": "Saída HDR10 (BT.2020 PQ). Requer o HDR do Windows ativado numa tela HDR; senão, volta para SDR sem problemas (vale na próxima abertura)."
+ },
+ {
+  "en": "Higher quality renders more native pixels; Performance gives more FPS. Native / DLAA renders at full resolution for the best image (Series X only, needs the most VRAM).",
+  "pt": "Mais qualidade renderiza mais pixels nativos; Desempenho dá mais FPS. Nativo / DLAA renderiza em resolução total para a melhor imagem (só no Series X, exige mais VRAM)."
+ },
+ {
+  "en": "DLSS sharpening filter: RCAS prevents halos and damps RT grain (default); CAS adds extra micro-contrast pop.",
+  "pt": "Filtro de nitidez do DLSS: RCAS evita halos e suaviza o granulado do RT (padrão); CAS dá um realce extra de microcontraste."
+ },
+ {
+  "en": "Inserts generated frames between rendered frames for smoother motion (FSR is 2×; XeSS is 2× on NVIDIA/AMD and up to 4× on Intel Arc).",
+  "pt": "Insere quadros gerados entre os quadros renderizados para um movimento mais suave (FSR é 2×; XeSS é 2× na NVIDIA/AMD e até 4× na Intel Arc)."
+ },
+ {
+  "en": "DLSS uses NVIDIA Streamline (2×–4×); FSR works on any GPU (2×); XeSS runs at 2× on NVIDIA/AMD and 2×–4× on Intel Arc.",
+  "pt": "DLSS usa o NVIDIA Streamline (2×–4×); FSR funciona em qualquer GPU (2×); XeSS roda em 2× na NVIDIA/AMD e 2×–4× na Intel Arc."
+ },
+ {
+  "en": "Experimental. Off removes corner darkening; uses translated composite shader on next launch.",
+  "pt": "Experimental. Desligado remove o escurecimento dos cantos; usa o shader de composição traduzido na próxima abertura."
+ },
+ {
+  "en": "Experimental (partial). Off removes dark top/bottom/side screen gradients; re-enable if blocky artifacts appear.",
+  "pt": "Experimental (parcial). Desligado remove os degradês escuros no topo/base/laterais da tela; ligue de novo se aparecerem artefatos em blocos."
+ },
+ {
+  "en": "How far objects and grass are drawn. Below 100% cuts CPU draw calls in the city; changes apply live.",
+  "pt": "Até que distância objetos e grama são desenhados. Abaixo de 100% corta draw calls da CPU na cidade; as mudanças valem na hora."
+ },
+ {
+  "en": "How many pedestrians spawn. Lower cuts CPU AI and draw load; changes apply live.",
+  "pt": "Quantos pedestres aparecem. Menos pedestres corta a carga de IA e desenho na CPU; as mudanças valem na hora."
+ },
+ {
+  "en": "How many road and parked vehicles spawn. Lower cuts CPU simulation and draw load; changes apply live.",
+  "pt": "Quantos veículos na rua e estacionados aparecem. Menos veículos corta a carga de simulação e desenho na CPU; as mudanças valem na hora."
  }
 ]

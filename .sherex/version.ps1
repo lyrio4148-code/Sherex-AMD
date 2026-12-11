@@ -47,11 +47,10 @@ $t = [regex]::Replace($t, '("version"\s*:\s*")[^"]+(")', "`${1}$Version`${2}", 1
 $t = [regex]::Replace($t, 'Sherex AMD \d+\.\d+\.\d+ \(base VODKA \d+\.\d+\.\d+\)', "Sherex AMD $Version (base VODKA $VodkaBase)")
 Write-Text $conf $t
 
-# launcher/src/main.ts (the VODKA base and the rail's label)
+# launcher/src/main.ts (the VODKA base; the rail reads the version at run time)
 $main = Join-Path $root 'launcher\src\main.ts'
 $t = Read-Text $main
 $t = [regex]::Replace($t, "const VODKA_BASE = '[^']+'", "const VODKA_BASE = '$VodkaBase'")
-$t = [regex]::Replace($t, 'Sherex v\d+\.\d+\.\d+</span>', "Sherex v$Version</span>")
 Write-Text $main $t
 
 # Every file must now carry it.
@@ -60,8 +59,7 @@ $checks = @(
     @($cargo, "version = `"$Version`""),
     @($lock, "version = `"$Version`""),
     @($conf, "Sherex AMD $Version (base VODKA $VodkaBase)"),
-    @($main, "const VODKA_BASE = '$VodkaBase'"),
-    @($main, "Sherex v$Version</span>")
+    @($main, "const VODKA_BASE = '$VodkaBase'")
 )
 foreach ($c in $checks) {
     if (-not (Read-Text $c[0]).Contains($c[1])) { throw "Nao consegui gravar '$($c[1])' em $($c[0])." }

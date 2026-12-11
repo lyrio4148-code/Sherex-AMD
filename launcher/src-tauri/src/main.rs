@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bindings;
+mod cleanup;
 mod compat;
 mod config;
 mod hardware;
@@ -144,6 +145,24 @@ fn start_process(
         .map_err(|_| "Runtime installation is in progress".to_owned())?;
     let _settings = state.settings_io.lock().unwrap();
     reply(state.runner.start(app, &state.base, config, kind, changes))
+}
+
+/// Sherex AMD: "Limpeza total" (`cleanup`).
+#[tauri::command]
+async fn clean_all(state: State<'_, Launcher>, config: Config, keep_saves: bool) -> Reply<cleanup::Report> {
+    if state.runner.busy() {
+        return Err("Feche o jogo antes da limpeza.".into());
+    }
+    let operations = state.operations.clone();
+    let base = state.base.clone();
+    async_runtime::spawn_blocking(move || {
+        let _operation = operations
+            .try_lock()
+            .map_err(|_| "Espere a instalação em andamento terminar.".to_owned())?;
+        reply(cleanup::run(&config, &base, keep_saves))
+    })
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -472,6 +491,7 @@ fn main() {
             saves_collect,
             saves_use,
             open_folder,
+            clean_all,
         ])
         .run(tauri::generate_context!())
         .expect("LARP Launcher failed to start");

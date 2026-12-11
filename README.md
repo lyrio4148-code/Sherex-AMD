@@ -4,7 +4,7 @@
 larp feito só para NVIDIA; em placa AMD ela cai. O Sherex AMD junta o **motor da VODKA** (a parte de processador, de onde vêm os
 ganhos dela) com o **tradutor de shaders do canal AMD do larp** e corrige a trava que a VODKA tem em placa AMD.
 
-**Versão atual: Sherex AMD 1.10.28, base VODKA 0.5.5**. Anterior: **Sherex AMD 1.9.28** (0.5.5) e **1.7.28** (0.5.4). Versão de teste: **Sherex RDNA 1.10.28**, a edição para placas AMD mais antigas (antes: Sherex AMD 1.8.28 e Sherex RDNA 1.8.28 de teste) (antes: 1.6.28 e 1.5.28 também sobre a 0.5.4, 1.4.28 e 1.3.28 também sobre a 0.5.2, 1.2.28 sobre a VODKA 0.5.1, 0.1.28 sobre a 0.5.0, 0.28 sobre a 0.4.14).
+**Versão atual: Sherex AMD 1.11.28, base VODKA 0.5.5**. Anterior: **Sherex AMD 1.10.28** e **1.9.28** (0.5.5) e **1.7.28** (0.5.4). Versão de teste: **Sherex RDNA 1.11.28**, a edição para placas AMD mais antigas (antes: Sherex AMD 1.8.28 e Sherex RDNA 1.8.28 de teste) (antes: 1.6.28 e 1.5.28 também sobre a 0.5.4, 1.4.28 e 1.3.28 também sobre a 0.5.2, 1.2.28 sobre a VODKA 0.5.1, 0.1.28 sobre a 0.5.0, 0.28 sobre a 0.4.14).
 O "28" do fim é o nome do Sherex e nunca muda: as versões seguem 1.3.28, 1.4.28, 1.5.28...
 
 Feito e jogado numa **RX 6600 8 GB** (Ryzen 5 5600G, 16 GB de RAM, Windows 11, sem SAM/ReBAR), console Series S, 1080p com FSR 4.
@@ -20,6 +20,24 @@ Feito e jogado numa **RX 6600 8 GB** (Ryzen 5 5600G, 16 GB de RAM, Windows 11, s
   - O launcher dela só atualiza para versões RDNA.
   - O launcher principal indica o Sherex RDNA como a versão ideal quando reconhece uma dessas placas, mas **nunca troca de edição sozinho**: você escolhe em Versões.
   - Ainda está em teste: os objetos que o jogo desenha com mesh shaders ainda não aparecem nessas placas, e o ray tracing em hardware fica desligado.
+
+## Novo na 1.11.28
+
+- **Limpeza total** (no cartão de versão do menu lateral e no catálogo de versões): para quem está com bugs, apaga de uma vez todas as pastas do Sherex.
+  - Apaga o cache de shaders e pipelines, os logs, as configurações do launcher (a pasta do jogo continua configurada), o `settings.ini` do jogo, os arquivos temporários e os restos de versões antigas (logs, cache, `jogo.txt`, `.bak`).
+  - **Os saves ficam**, a não ser que você desmarque "Manter meus saves". O programa e os arquivos do jogo nunca são apagados.
+  - Pede confirmação, não roda com o jogo aberto, e no fim oferece reiniciar o launcher. Depois é só instalar a versão que quiser pelo catálogo, para um download limpo.
+- **Catálogo de versões**: um pop-up com todas as versões em cartões (filtros Estáveis / Teste / RDNA, data, tamanho, novidades), com download e instalação **direto pelo launcher**, sem abrir o GitHub.
+- **Cartão de versão no menu lateral**: ao passar o mouse aparecem a versão, a atualização disponível e as opções de atualização.
+- **Fim do erro "HTTP 403 Forbidden"** na lista de versões:
+  - A API do GitHub permite 60 consultas por hora. O launcher agora guarda a lista e só pergunta se ela mudou (ETag), o que não conta no limite.
+  - Se o limite estourar mesmo assim, usa a lista guardada e o feed público de releases.
+- **Abas do launcher** mais espaçadas e **tradução completa** (mais 273 textos e 114 mensagens de progresso em português).
+- **Desativar ray tracing** continua só uma opção (vem desligada). Ao religar, as suas configurações de ray tracing de antes voltam.
+- **Menos VRAM em placa AMD** (de jaxe AMD e clancy-larp): as cópias pequenas de buffers do jogo vão quatro a quatro para blocos de 256 KiB, em vez de um bloco de 256 KiB cada. Medido por eles numa RX 6600 XT de 8 GB: cerca de 430 MB a menos. Não muda o fps (`LARP_PACK_COPIES=0` desliga).
+- **Quadros mais regulares com o FSR Frame Generation** (de clancy-larp): um quadro começa pelo menos um intervalo depois do anterior, sem correr para compensar. Sem custo de fps (`LARP_EVEN_PACING=0` desliga, `1` liga sempre).
+- **Heaps próprios para os tiles** das estruturas de ray tracing e da geometria do streaming: menos memória presa na placa (`LARP_TILE_HEAPS=0` desliga).
+- **RX 6000: crash na primeira cutscene e com efeitos de dano** (de clancy-larp): os índices de heap do programa `3e28ebd6128bd351` são marcados como não uniformes, só em RDNA 2. Só esse shader é traduzido de novo; os outros shaders já preparados continuam valendo (`LARP_HEAP_NONUNIFORM=0` desliga).
 
 ## Novo na 1.10.28
 

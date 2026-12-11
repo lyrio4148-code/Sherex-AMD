@@ -367,6 +367,12 @@ pub fn generated_each() -> u32 {
     GENERATED_EACH.load(Relaxed)
 }
 
+/// Sherex AMD (from clancy-larp 1.7.2): whether AMD's frame generation
+/// generates now (for even pacing, `crate::frame`).
+pub(crate) fn fsr_generating() -> bool {
+    GENERATED_EACH.load(Relaxed) > 0 && RUNNING.load(Relaxed) == Generator::Fsr.index() as u32 + 1
+}
+
 /// The generator that generates now.
 pub fn running() -> Option<Generator> {
     Generator::BOTH.into_iter().find(|g| g.index() as u32 + 1 == RUNNING.load(Relaxed))

@@ -413,6 +413,27 @@ pub(crate) fn share_pool() -> bool {
     })
 }
 
+static AMD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The host device is AMD's under Windows (said once, when it is made).
+pub(crate) fn set_amd(on: bool) {
+    AMD.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Sherex AMD (from jaxe AMD / clancy-larp): whether the small buffer-object
+/// copies are packed into heaps they share (`crate::copyheaps`): on an AMD
+/// card, where a committed buffer of 64 KiB takes 256 KiB. Packing saves
+/// memory and nothing else. `LARP_PACK_COPIES=1` or `0` says it for the run.
+pub(crate) fn pack_copies() -> bool {
+    static ASKED: std::sync::LazyLock<Option<bool>> =
+        std::sync::LazyLock::new(|| match std::env::var("LARP_PACK_COPIES").as_deref() {
+            Ok("1") => Some(true),
+            Ok("0") => Some(false),
+            _ => None,
+        });
+    ASKED.unwrap_or_else(|| AMD.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// Whether the card's budget is under [`SHARE_UNDER`] (e.g. 8 GB GPUs),
 /// independent of `LARP_ALIAS_SHARE`: used to pick smaller streamed-texture
 /// pool blocks to curb heap slack and WDDM paging near the VRAM budget.

@@ -78,13 +78,33 @@ pub(crate) enum Kind {
     /// System memory the CPU maps (write-back) and shaders read and write
     /// (`Host::shared_buffer`'s).
     Shared = 3,
+    /// Sherex AMD (from clancy-larp 1.7.x): the card's memory, for the
+    /// tiles of reserved buffers (`crate::sparse`: the ray-tracing
+    /// structures, the positions pool, streamed geometry). They live long,
+    /// so in heaps of their own they no longer pin heaps that the buffers
+    /// made every frame have emptied (measured there: the free share held
+    /// in the layer's heaps 24-29 % -> 20 %).
+    CardTiles = 4,
 }
 
 impl Kind {
     /// Where its heaps lie, for `crate::hostmem`.
     fn place(self) -> crate::hostmem::Place {
-        if self == Kind::Card { crate::hostmem::Place::Card } else { crate::hostmem::Place::Pc }
+        if self.on_card() { crate::hostmem::Place::Card } else { crate::hostmem::Place::Pc }
     }
+
+    /// Whether its heaps are in the card's memory.
+    fn on_card(self) -> bool {
+        matches!(self, Kind::Card | Kind::CardTiles)
+    }
+}
+
+/// The kind of heap the tiles of reserved buffers go in: [`Kind::CardTiles`],
+/// or [`Kind::Card`] with `LARP_TILE_HEAPS=0`.
+pub(crate) fn tiles_kind() -> Kind {
+    static OWN: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| !matches!(std::env::var("LARP_TILE_HEAPS").as_deref().map(str::trim), Ok("0")));
+    if *OWN { Kind::CardTiles } else { Kind::Card }
 }
 
 struct Heap {
@@ -113,7 +133,8 @@ struct Pool {
 // SAFETY: D3D12 heaps are free-threaded.
 unsafe impl Send for Pool {}
 
-static POOLS: Mutex<[Pool; 4]> = Mutex::new([
+static POOLS: Mutex<[Pool; 5]> = Mutex::new([
+    Pool { heaps: Vec::new(), refused: false },
     Pool { heaps: Vec::new(), refused: false },
     Pool { heaps: Vec::new(), refused: false },
     Pool { heaps: Vec::new(), refused: false },
@@ -124,7 +145,7 @@ static POOLS: Mutex<[Pool; 4]> = Mutex::new([
 /// private data), heaps released.
 static COUNT: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 
-fn pools() -> std::sync::MutexGuard<'static, [Pool; 4]> {
+fn pools() -> std::sync::MutexGuard<'static, [Pool; 5]> {
     POOLS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -174,7 +195,7 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
     let desc = D3D12_HEAP_DESC {
         SizeInBytes: HEAP,
         Properties: match kind {
-            Kind::Card => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+            Kind::Card | Kind::CardTiles => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
             Kind::Upload => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_UPLOAD, ..Default::default() },
             Kind::ReadBack => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_READBACK, ..Default::default() },
             Kind::Shared => D3D12_HEAP_PROPERTIES {
@@ -252,7 +273,7 @@ fn put_back(kind: Kind, heap: usize, mut at: u64, mut len: u64) {
         if !h.empty() {
             return;
         }
-        if kind == Kind::Card {
+        if kind.on_card() {
             h.empty_since = Some(crate::host::now_ms());
         }
         if pool.heaps.iter().enumerate().any(|(i, h)| i != heap && h.as_ref().is_some_and(Heap::empty)) {
@@ -285,13 +306,15 @@ pub(crate) fn trim_idle_card_spare() {
         return;
     }
     let now = crate::host::now_ms();
-    let released = {
-        let mut pools = pools();
-        pools[Kind::Card as usize].heaps.iter_mut()
-            .find(|h| h.as_ref().is_some_and(|h| spare_idle(h.empty_since, now)))
-            .and_then(Option::take)
-    };
-    release(Kind::Card, released);
+    for kind in [Kind::Card, Kind::CardTiles] {
+        let released = {
+            let mut pools = pools();
+            pools[kind as usize].heaps.iter_mut()
+                .find(|h| h.as_ref().is_some_and(|h| spare_idle(h.empty_since, now)))
+                .and_then(Option::take)
+        };
+        release(kind, released);
+    }
 }
 
 #[cfg(test)]

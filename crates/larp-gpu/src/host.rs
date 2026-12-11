@@ -1735,6 +1735,15 @@ fn create() -> windows::core::Result<Host> {
         // programs go to vkd3d-proton and RADV, which those forms were not measured on).
         let amd = adapter.as_ref().and_then(|a| a.GetDesc1().ok()).is_some_and(|d| d.VendorId == 0x1002) && !on_wine();
         larp_shader::emit::set_host_amd(amd);
+        crate::cardmem::set_amd(amd);
+        // Sherex AMD (from clancy-larp): the RX 6000 fix of one compute program's heap indices
+        // (`larp_shader::emit::set_host_rdna2`), by the card's PCI device id (Navi 21-24).
+        let rdna2 = amd
+            && adapter
+                .as_ref()
+                .and_then(|a| a.GetDesc1().ok())
+                .is_some_and(|d| matches!(d.DeviceId, 0x73a0..=0x73ff | 0x7420..=0x743f));
+        larp_shader::emit::set_host_rdna2(rdna2);
         let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
             Type: D3D12_COMMAND_LIST_TYPE_DIRECT,
             ..Default::default()

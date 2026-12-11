@@ -78,7 +78,7 @@ import type {
   UpdateProgress,
   Values,
 } from './types'
-import { lang, langPref, num, setLangPref, startTranslating, t, type LangPref } from './i18n'
+import { lang, langPref, num, setLangPref, startTranslating, t, tr, type LangPref } from './i18n'
 import './theme.css'
 import './style.css'
 import './shell.css'
@@ -4162,7 +4162,35 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       await checkForUpdates(true)
       break
     case 'open-versions':
-      await toggleVersions()
+      await toggleVersions(true)
+      break
+    case 'close-versions':
+      await toggleVersions(false)
+      break
+    case 'open-clean':
+      toggleClean(true)
+      break
+    case 'close-clean':
+      toggleClean(false)
+      break
+    case 'clean-run':
+      await runClean()
+      break
+    case 'clean-reload':
+      window.location.reload()
+      break
+    case 'versions-retry':
+      versionsList = null
+      await toggleVersions(true)
+      break
+    case 'versions-filter': {
+      const f = triggerBtn?.dataset.filter
+      if (f === 'all' || f === 'stable' || f === 'test' || f === 'rdna') versionsFilter = f
+      drawVersions()
+      break
+    }
+    case 'toggle-ver-pop':
+      toggleVerPop()
       break
     case 'version-install': {
       const tag = triggerBtn?.dataset.tag ?? ''
@@ -4178,7 +4206,13 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
         break
       }
       versionsArmed = null
+      versionsInstalling = tag
+      drawVersions()
       await installUpdate(tag)
+      if (!updateInstalling) {
+        versionsInstalling = null
+        drawVersions()
+      }
       break
     }
     case 'update-now':
@@ -4219,6 +4253,8 @@ function maybeAutoUpdate(): void {
 
 function drawUpdateUi(): void {
   const version = boot?.appVersion || '0.2.0'
+  drawVerChip()
+  drawVersionsProgress()
   const railBtn = el<HTMLButtonElement>('rail-update-btn')
   if (railBtn) {
     railBtn.disabled = updateChecking || updateInstalling
@@ -4346,18 +4382,31 @@ function testChannel(): boolean {
 
 const editionName = (edition: string): string => (edition === 'rdna' ? 'Sherex RDNA' : 'Sherex AMD')
 
-/** Sherex AMD: the version list (older, test and both editions), opened from the rail. */
+/** Sherex AMD: the version catalog (older, test and both editions): a pop-up over the window. */
 let versionsOpen = false
 let versionsList: ReleaseEntry[] | null = null
 let versionsError = ''
 let versionsArmed: string | null = null
 let versionsArmTimer = 0
+/** Which versions the catalog shows. */
+let versionsFilter: 'all' | 'stable' | 'test' | 'rdna' = 'all'
+/** The version being installed from the catalog. */
+let versionsInstalling: string | null = null
+/** Sherex AMD: the "Limpeza total" window. */
+let cleanOpen = false
+let cleanKeepSaves = true
+let cleanArmed = false
+let cleanBusy = false
+let cleanResult: { removed: string[]; failed: string[]; freed: number } | null = null
+let cleanError = ''
 
-async function toggleVersions(): Promise<void> {
-  versionsOpen = !versionsOpen
+async function toggleVersions(open = !versionsOpen): Promise<void> {
+  versionsOpen = open
+  closeVerPop()
   drawVersions()
   if (!versionsOpen) return
   versionsError = ''
+  if (versionsList === null) drawVersions()
   try {
     versionsList = await invoke<ReleaseEntry[]>('list_releases')
   } catch (error) {
@@ -4366,10 +4415,59 @@ async function toggleVersions(): Promise<void> {
   drawVersions()
 }
 
+/** A release's notes as plain lines (markdown marks taken out). */
+function noteLines(notes: string): string[] {
+  return notes
+    .split(/\r?\n/)
+    .map(line =>
+      line
+        .replace(/^\s{0,3}#{1,6}\s*/, '')
+        .replace(/^\s*[-*+]\s+/, '• ')
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .trim(),
+    )
+    .filter(line => line && !/^[-=_]{3,}$/.test(line))
+}
+
+function versionDate(iso: string): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleDateString(lang === 'pt' ? 'pt-BR' : 'en-US', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
+/** The install progress shown in the catalog, updated in place (no redraw of the cards). */
+function drawVersionsProgress(): void {
+  const box = el('ver-modal-progress')
+  if (!box) return
+  if (!updateInstalling) {
+    box.hidden = true
+    return
+  }
+  const p = updateProgress
+  const hasTotal = p?.total != null && p.total > 0
+  const pct = hasTotal ? Math.min(100, Math.round((p!.bytes / p!.total!) * 100)) : null
+  box.hidden = false
+  const label = box.querySelector('.ver-progress-label')
+  const detail = box.querySelector('.ver-progress-detail')
+  const fill = box.querySelector<HTMLElement>('.ver-progress-fill')
+  if (label) label.textContent = p?.message ? tr(p.message) : t('Preparing the download…', 'Preparando o download…')
+  if (detail)
+    detail.textContent = hasTotal ? `${formatBytes(p!.bytes)} / ${formatBytes(p!.total!)} · ${pct}%` : p?.bytes ? formatBytes(p.bytes) : ''
+  if (fill) {
+    fill.style.width = `${pct ?? 35}%`
+    fill.parentElement?.classList.toggle('indeterminate', pct === null)
+  }
+}
+
 function drawVersions(): void {
   const panel = el('versions-panel')
   if (!panel) return
   panel.hidden = !versionsOpen
+  document.documentElement.classList.toggle('ver-modal-open', versionsOpen)
   if (!versionsOpen) return
   const edition = boot?.appEdition || 'amd'
   const busy = isBusyProcess() || runtimeBusy || updateInstalling
@@ -4381,57 +4479,291 @@ function drawVersions(): void {
         )
       : updateInfo?.suggestRdna
         ? t(
-            'Your card is an older AMD one: Sherex RDNA is the version to install for it (in test). Pick it below; it is never installed by itself.',
-            'Sua placa é uma AMD mais antiga: o Sherex RDNA é a versão ideal para ela (em teste). Escolha abaixo; ela nunca é instalada sozinha.',
+            'Your card is an older AMD one: Sherex RDNA is the version made for it (in test). It is never installed by itself.',
+            'Sua placa é uma AMD mais antiga: o Sherex RDNA é a versão feita para ela (em teste). Ela nunca é instalada sozinha.',
           )
         : ''
-  const rows =
-    versionsList === null
-      ? `<p class="versions-note">${esc(versionsError || t('Reading the releases on GitHub…', 'Lendo as versões no GitHub…'))}</p>`
-      : versionsList.length === 0
-        ? `<p class="versions-note">${esc(t('No release with a package.', 'Nenhuma versão com pacote.'))}</p>`
-        : `<ul class="versions-list">${versionsList
-            .map(r => {
-              const tags = [
-                r.edition === 'rdna' ? 'RDNA' : '',
-                r.prerelease ? t('test', 'teste') : '',
-                r.installed ? t('installed', 'instalada') : '',
-              ].filter(Boolean)
-              const armed = versionsArmed === r.tag
-              const label = r.installed
-                ? t('Installed', 'Instalada')
-                : armed
-                  ? t('Click again to install', 'Clique de novo para instalar')
-                  : r.edition !== edition
-                    ? t(`Switch to ${editionName(r.edition)}`, `Trocar para ${editionName(r.edition)}`)
-                    : t('Install', 'Instalar')
-              const date = r.published ? new Date(r.published).toLocaleDateString(lang === 'pt' ? 'pt-BR' : 'en-US') : ''
-              return `<li class="version-row${r.edition !== edition ? ' other' : ''}">
-                <div class="version-copy">
-                  <strong>${esc(editionName(r.edition))} ${esc(r.version)}</strong>${tags.map(x => ` <span class="version-tag">${esc(x)}</span>`).join('')}
-                  <small>${esc([date, formatBytes(r.assetSize)].filter(Boolean).join(' · '))}</small>
-                </div>
-                <button type="button" class="btn sm${armed ? ' primary' : ''}" data-action="version-install" data-tag="${esc(r.tag)}"${r.installed || busy ? ' disabled' : ''}>${esc(label)}</button>
-              </li>`
-            })
-            .join('')}</ul>`
+  const all = versionsList ?? []
+  const shown = all.filter(r =>
+    versionsFilter === 'stable'
+      ? !r.prerelease && r.edition === 'amd'
+      : versionsFilter === 'test'
+        ? r.prerelease
+        : versionsFilter === 'rdna'
+          ? r.edition === 'rdna'
+          : true,
+  )
+  const newest = all.find(r => r.edition === edition && !r.prerelease)?.tag
+  const count = (f: typeof versionsFilter) =>
+    all.filter(r => (f === 'stable' ? !r.prerelease && r.edition === 'amd' : f === 'test' ? r.prerelease : f === 'rdna' ? r.edition === 'rdna' : true)).length
+  const chips = (
+    [
+      ['all', t('All', 'Todas')],
+      ['stable', t('Stable', 'Estáveis')],
+      ['test', t('Test', 'Teste')],
+      ['rdna', 'Sherex RDNA'],
+    ] as const
+  )
+    .map(
+      ([f, label]) =>
+        `<button type="button" class="ver-filter${versionsFilter === f ? ' active' : ''}" data-action="versions-filter" data-filter="${f}">${esc(label)}${
+          versionsList ? ` <span>${count(f)}</span>` : ''
+        }</button>`,
+    )
+    .join('')
+  let body: string
+  if (versionsList === null) {
+    body = versionsError
+      ? `<div class="ver-empty"><strong>${esc(t('Could not read the versions', 'Não deu para ler as versões'))}</strong><small>${esc(tr(versionsError.replace(/^Error: /, '')))}</small>
+          <button type="button" class="btn sm" data-action="versions-retry">${esc(t('Try again', 'Tentar de novo'))}</button></div>`
+      : `<div class="ver-grid">${Array.from({ length: 4 }, () => '<div class="ver-card skeleton"></div>').join('')}</div>`
+  } else if (shown.length === 0) {
+    body = `<div class="ver-empty"><strong>${esc(t('No version here yet', 'Nenhuma versão aqui ainda'))}</strong></div>`
+  } else {
+    body = `<div class="ver-grid">${shown
+      .map(r => {
+        const armed = versionsArmed === r.tag
+        const installingThis = updateInstalling && versionsInstalling === r.tag
+        const other = r.edition !== edition
+        const badges = [
+          r.installed ? `<span class="ver-badge current">${esc(t('Installed', 'Instalada'))}</span>` : '',
+          r.tag === newest && !r.installed ? `<span class="ver-badge new">${esc(t('Newest', 'Mais nova'))}</span>` : '',
+          r.prerelease ? `<span class="ver-badge test">${esc(t('Test', 'Teste'))}</span>` : '',
+          r.edition === 'rdna' ? `<span class="ver-badge rdna">RDNA</span>` : '',
+        ].join('')
+        const lines = noteLines(r.notes).filter(line => !/^Sherex (AMD|RDNA) [\d.]+/.test(line))
+        // The list items first (a heading such as "Consertos" is not one of them).
+        const bullets = lines.filter(line => line.startsWith('• '))
+        const preview = (bullets.length ? bullets : lines).slice(0, 3)
+        const label = r.installed
+          ? t('Installed', 'Instalada')
+          : installingThis
+            ? t('Installing…', 'Instalando…')
+            : armed
+              ? t('Click again to confirm', 'Clique de novo para confirmar')
+              : other
+                ? t(`Switch to ${editionName(r.edition)}`, `Trocar para ${editionName(r.edition)}`)
+                : t('Download and install', 'Baixar e instalar')
+        return `<article class="ver-card${r.installed ? ' current' : ''}${r.prerelease ? ' test' : ''}${other ? ' other' : ''}">
+          <header class="ver-card-head">
+            <span class="ver-card-name">${esc(editionName(r.edition))}</span>
+            <strong class="ver-card-num">${esc(r.version)}</strong>
+          </header>
+          <div class="ver-badges">${badges}</div>
+          <p class="ver-card-meta">${esc([versionDate(r.published), r.assetSize ? formatBytes(r.assetSize) : ''].filter(Boolean).join(' · '))}</p>
+          ${
+            preview.length
+              ? `<ul class="ver-card-notes">${preview.map(line => `<li>${esc(line.replace(/^• /, ''))}</li>`).join('')}</ul>`
+              : `<p class="ver-card-notes empty">${esc(t('No notes for this version.', 'Sem notas para esta versão.'))}</p>`
+          }
+          ${
+            lines.length > preview.length
+              ? `<details class="ver-card-more"><summary>${esc(t("See what's new", 'Ver todas as novidades'))}</summary><div>${lines
+                  .map(line => `<p>${esc(line)}</p>`)
+                  .join('')}</div></details>`
+              : ''
+          }
+          <button type="button" class="btn sm ver-card-btn${armed ? ' primary armed' : r.installed ? ' installed' : ''}" data-action="version-install" data-tag="${esc(r.tag)}"${
+            r.installed || busy ? ' disabled' : ''
+          }>${esc(label)}</button>
+        </article>`
+      })
+      .join('')}</div>`
+  }
   panel.innerHTML = `
-    <div class="update-banner-head" data-no-i18n>
-      <div class="update-banner-copy">
-        <strong>${esc(t('Sherex versions', 'Versões do Sherex'))}</strong>
-        <small>${esc(
-          t(
-            'Any version can be installed, older ones too: checked by SHA-256, your settings, saves and cache stay. Test versions are marked.',
-            'Dá para instalar qualquer versão, mais antigas também: conferida por SHA-256, suas configurações, saves e cache ficam. As versões de teste estão marcadas.',
-          ),
-        )}</small>
-        ${suggestion ? `<small class="versions-suggest">${esc(suggestion)}</small>` : ''}
+    <div class="ver-modal-backdrop" data-action="close-versions"></div>
+    <section class="ver-modal-card" role="dialog" aria-modal="true" aria-labelledby="ver-modal-title">
+      <header class="ver-modal-head">
+        <div>
+          <h2 id="ver-modal-title">${esc(t('Version catalog', 'Catálogo de versões'))}</h2>
+          <p>${esc(
+            t(
+              'Pick any version, older ones too. The launcher downloads it, checks it by SHA-256 and reopens: your settings, saves and cache stay.',
+              'Escolha qualquer versão, inclusive as mais antigas. O launcher baixa, confere por SHA-256 e reabre: suas configurações, saves e cache ficam.',
+            ),
+          )}</p>
+        </div>
+        <button type="button" class="ver-modal-close" data-action="close-versions" aria-label="${esc(t('Close', 'Fechar'))}">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+      ${suggestion ? `<p class="ver-suggest">${esc(suggestion)}</p>` : ''}
+      <p class="ver-clean-hint">${esc(t('Having bugs? Do a full clean before installing, for a clean download.', 'Com bugs? Faça uma limpeza total antes de instalar, para um download limpo.'))}
+        <button type="button" class="btn sm" data-action="open-clean">${esc(t('Full clean', 'Limpeza total'))}</button></p>
+      <div class="ver-filters">${chips}</div>
+      <div class="ver-progress" id="ver-modal-progress" hidden>
+        <div class="ver-progress-row"><strong class="ver-progress-label"></strong><small class="ver-progress-detail"></small></div>
+        <div class="ver-progress-track"><div class="ver-progress-fill"></div></div>
       </div>
-      <div class="update-banner-actions">
-        <button type="button" class="btn sm ghost" data-action="open-versions">${esc(t('Close', 'Fechar'))}</button>
-      </div>
-    </div>
-    ${rows}`
+      <div class="ver-modal-body">${body}</div>
+    </section>`
+  drawVersionsProgress()
+}
+
+/** Sherex AMD: "Limpeza total": every Sherex folder removed in one go, for a clean download. */
+function toggleClean(open = !cleanOpen): void {
+  cleanOpen = open
+  cleanArmed = false
+  if (open) {
+    cleanResult = null
+    cleanError = ''
+    closeVerPop()
+    if (versionsOpen) void toggleVersions(false)
+  }
+  drawClean()
+}
+
+async function runClean(): Promise<void> {
+  if (!cleanArmed) {
+    cleanArmed = true
+    drawClean()
+    return
+  }
+  cleanBusy = true
+  cleanError = ''
+  drawClean()
+  try {
+    cleanResult = await invoke<{ removed: string[]; failed: string[]; freed: number }>('clean_all', { config, keepSaves: cleanKeepSaves })
+  } catch (error) {
+    cleanError = String(error).replace(/^Error: /, '')
+  }
+  cleanBusy = false
+  cleanArmed = false
+  drawClean()
+}
+
+function drawClean(): void {
+  const panel = el('clean-panel')
+  if (!panel) return
+  panel.hidden = !cleanOpen
+  document.documentElement.classList.toggle('ver-modal-open', cleanOpen || versionsOpen)
+  if (!cleanOpen) return
+  const busy = isBusyProcess() || runtimeBusy || updateInstalling
+  const items = [
+    t('Shader and pipeline caches (rebuilt on the next start)', 'Cache de shaders e pipelines (é refeito na próxima abertura)'),
+    t('Logs of the launcher and of the game', 'Logs do launcher e do jogo'),
+    t('Launcher settings (the game folder is kept)', 'Configurações do launcher (a pasta do jogo é mantida)'),
+    t("The game's settings.ini (F10 settings) and temporary files", 'O settings.ini do jogo (configurações do F10) e arquivos temporários'),
+    t('Leftovers of old versions (logs, cache, jogo.txt, .bak files)', 'Restos de versões antigas (logs, cache, jogo.txt, arquivos .bak)'),
+  ]
+  if (!cleanKeepSaves) items.push(t('YOUR SAVES and the save library', 'OS SEUS SAVES e a biblioteca de saves'))
+  let body: string
+  if (cleanResult) {
+    const mb = Math.round(cleanResult.freed / (1024 * 1024))
+    body = `
+      <div class="clean-done">
+        <div class="clean-done-icon">✓</div>
+        <strong>${esc(t('Clean done', 'Limpeza concluída'))}</strong>
+        <small>${esc(t(`${cleanResult.removed.length} item(s) removed, ${mb} MB freed.`, `${cleanResult.removed.length} item(ns) apagado(s), ${mb} MB liberados.`))}</small>
+        ${
+          cleanResult.failed.length
+            ? `<details class="clean-failed"><summary>${esc(t(`${cleanResult.failed.length} could not be removed`, `${cleanResult.failed.length} não puderam ser apagados`))}</summary><ul>${cleanResult.failed
+                .map(f => `<li>${esc(f)}</li>`)
+                .join('')}</ul></details>`
+            : ''
+        }
+        <p>${esc(t('Restart the launcher now. Then, for a clean download, open the version catalog and install the version you want.', 'Reinicie o launcher agora. Depois, para um download limpo, abra o catálogo de versões e instale a versão que quiser.'))}</p>
+        <div class="clean-actions">
+          <button type="button" class="btn primary" data-action="clean-reload">${esc(t('Restart the launcher', 'Reiniciar o launcher'))}</button>
+        </div>
+      </div>`
+  } else {
+    body = `
+      <p class="clean-lead">${esc(
+        t(
+          'For whoever has bugs: removes every Sherex folder at once, so you do not have to delete them one by one. The program and the game files are not touched.',
+          'Para quem está com bugs: apaga todas as pastas do Sherex de uma vez, sem precisar apagar pasta por pasta. O programa e os arquivos do jogo não são mexidos.',
+        ),
+      )}</p>
+      <ul class="clean-list">${items.map((i, n) => `<li class="${!cleanKeepSaves && n === items.length - 1 ? 'danger' : ''}">${esc(i)}</li>`).join('')}</ul>
+      <label class="clean-keep">
+        <input type="checkbox" id="clean-keep-saves"${cleanKeepSaves ? ' checked' : ''}${cleanBusy ? ' disabled' : ''} />
+        <span><strong>${esc(t('Keep my saves', 'Manter meus saves'))}</strong><small>${esc(
+          t('Recommended. Untick only if the save itself is the problem.', 'Recomendado. Desmarque só se o problema for o próprio save.'),
+        )}</small></span>
+      </label>
+      ${cleanError ? `<p class="clean-error">${esc(tr(cleanError))}</p>` : ''}
+      ${busy ? `<p class="clean-error">${esc(t('Close the game and wait for downloads to finish first.', 'Feche o jogo e espere os downloads terminarem antes.'))}</p>` : ''}
+      <div class="clean-actions">
+        <button type="button" class="btn" data-action="close-clean">${esc(t('Cancel', 'Cancelar'))}</button>
+        <button type="button" class="btn danger${cleanArmed ? ' armed' : ''}" data-action="clean-run"${busy || cleanBusy ? ' disabled' : ''}>${esc(
+          cleanBusy
+            ? t('Removing…', 'Apagando…')
+            : cleanArmed
+              ? t('Click again to confirm', 'Clique de novo para confirmar')
+              : t('Remove everything', 'Apagar tudo'),
+        )}</button>
+      </div>`
+  }
+  panel.innerHTML = `
+    <div class="ver-modal-backdrop" data-action="close-clean"></div>
+    <section class="ver-modal-card clean-card" role="dialog" aria-modal="true" aria-labelledby="clean-title">
+      <header class="ver-modal-head">
+        <div>
+          <h2 id="clean-title">${esc(t('Full clean', 'Limpeza total'))}</h2>
+        </div>
+        <button type="button" class="ver-modal-close" data-action="close-clean" aria-label="${esc(t('Close', 'Fechar'))}">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+      <div class="ver-modal-body">${body}</div>
+    </section>`
+}
+
+/** Sherex AMD: the rail's version card (opened by hover, focus or a click on the chip). */
+function closeVerPop(): void {
+  el('rail-update')?.classList.remove('open')
+  el('ver-chip')?.setAttribute('aria-expanded', 'false')
+}
+
+function toggleVerPop(): void {
+  const wrap = el('rail-update')
+  if (!wrap) return
+  const open = !wrap.classList.contains('open')
+  wrap.classList.toggle('open', open)
+  el('ver-chip')?.setAttribute('aria-expanded', String(open))
+}
+
+/** The chip and the card's version, edition and update state. */
+function drawVerChip(): void {
+  const version = boot?.appVersion || ''
+  const rdna = boot?.appEdition === 'rdna'
+  const chipVer = el('ver-chip-ver')
+  if (chipVer) chipVer.textContent = `${rdna ? 'Sherex RDNA' : 'Sherex'} v${version}`
+  const kicker = document.querySelector('.ver-pop-kicker')
+  if (kicker) kicker.textContent = rdna ? 'Sherex RDNA' : 'Sherex AMD'
+  const popVer = document.querySelector('.ver-pop-ver')
+  if (popVer) popVer.textContent = `v${version}`
+  const wrap = el('rail-update')
+  const sub = el('ver-chip-sub')
+  const status = el('ver-pop-status')
+  const available = Boolean(updateInfo?.updateAvailable)
+  wrap?.classList.toggle('has-update', available)
+  wrap?.classList.toggle('busy', updateChecking || updateInstalling)
+  let subText: string
+  let statusText: string
+  if (updateInstalling) {
+    const p = updateProgress
+    const pct = p?.total ? ` ${Math.round((p.bytes / p.total) * 100)}%` : ''
+    subText = t(`Updating…${pct}`, `Atualizando…${pct}`)
+    statusText = p?.message ? tr(p.message) : subText
+  } else if (updateChecking) {
+    subText = t('Checking…', 'Procurando…')
+    statusText = t('Looking for a new version on GitHub…', 'Procurando versão nova no GitHub…')
+  } else if (available && updateInfo) {
+    subText = updateInfo.downgrade ? t(`For your PC: v${updateInfo.latestVersion}`, `Para seu PC: v${updateInfo.latestVersion}`) : t(`New: v${updateInfo.latestVersion}`, `Nova: v${updateInfo.latestVersion}`)
+    statusText = updateInfo.prerelease
+      ? t(`Test version v${updateInfo.latestVersion} is ready to install.`, `A versão de teste v${updateInfo.latestVersion} está pronta para instalar.`)
+      : t(`Version v${updateInfo.latestVersion} is ready to install.`, `A versão v${updateInfo.latestVersion} está pronta para instalar.`)
+  } else if (updateInfo) {
+    subText = t('Up to date', 'Atualizado')
+    statusText = t('You have the newest version of your channel.', 'Você está na versão mais nova do seu canal.')
+  } else {
+    subText = `VODKA ${VODKA_BASE}`
+    statusText = t('Updates are checked on GitHub every 10 minutes.', 'As atualizações são procuradas no GitHub a cada 10 minutos.')
+  }
+  if (sub) sub.textContent = subText
+  if (status) status.textContent = statusText
 }
 
 async function checkForUpdates(manual: boolean): Promise<void> {
@@ -4477,12 +4809,12 @@ async function installUpdate(tag?: string): Promise<void> {
     return
   }
   if (runtimeBusy) {
-    setNotice('Wait for runtime installation to finish before updating.', true)
+    setNotice(t('Wait for runtime installation to finish before updating.', 'Espere a instalação dos runtimes terminar antes de atualizar.'), true)
     return
   }
   updateInstalling = true
   updateDismissed = false
-  updateProgress = { stage: 'checking', message: 'Starting update…', bytes: 0, total: null }
+  updateProgress = { stage: 'checking', message: t('Starting update…', 'Começando a atualização…'), bytes: 0, total: null }
   updateChrome()
   try {
     await invoke<UpdateInfo>('install_update', { larpExe: config.paths.larpExe, tag: tag ?? null, test: testChannel() })
@@ -4499,6 +4831,12 @@ async function installUpdate(tag?: string): Promise<void> {
  * ============================================================================ */
 
 function wireEvents(): void {
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return
+    if (versionsOpen) void toggleVersions(false)
+    if (cleanOpen && !cleanBusy) toggleClean(false)
+    closeVerPop()
+  })
   app.addEventListener('click', async event => {
     const target = event.target as HTMLElement
 
@@ -4506,6 +4844,14 @@ function wireEvents(): void {
       setPaletteOpen(false)
       return
     }
+    // Sherex AMD: a click outside the version catalog's card or the rail's version card closes it.
+    if (target.classList.contains('ver-modal-backdrop')) {
+      if (target.closest('#clean-panel')) {
+        if (!cleanBusy) toggleClean(false)
+      } else await toggleVersions(false)
+      return
+    }
+    if (!target.closest('#rail-update')) closeVerPop()
 
     const button = target.closest<HTMLButtonElement>('button')
     if (!button) return
@@ -4631,6 +4977,12 @@ function wireEvents(): void {
 
   app.addEventListener('change', event => {
     const target = event.target as HTMLInputElement | HTMLSelectElement
+    if (target.id === 'clean-keep-saves') {
+      cleanKeepSaves = (target as HTMLInputElement).checked
+      cleanArmed = false
+      drawClean()
+      return
+    }
     if (target.dataset.path) {
       void changePath(target.dataset.path as keyof Paths | 'mfgUnlocker', target.value.trim())
     } else if (target.dataset.setting) {
@@ -4997,40 +5349,65 @@ function mountShell(): void {
                 <span class="rail-link-text"><strong>Join Fluxer</strong><small>VODKA community</small></span>
               </button>
             </div>
-            <div class="rail-update" id="rail-update">
-              <div class="rail-update-head" title="Sherex AMD (base VODKA ${VODKA_BASE})">
-                <span class="rail-update-ver">${boot?.appEdition === 'rdna' ? 'RDNA · ' : ''}Sherex v1.10.28</span>
-                <span class="rail-update-label">VODKA ${VODKA_BASE}</span>
+            <div class="ver-wrap" id="rail-update" data-no-i18n>
+              <button type="button" class="ver-chip" id="ver-chip" data-action="toggle-ver-pop" aria-haspopup="dialog" aria-expanded="false">
+                <span class="ver-chip-dot" id="ver-chip-dot"></span>
+                <span class="ver-chip-text">
+                  <strong id="ver-chip-ver">${boot?.appEdition === 'rdna' ? 'Sherex RDNA' : 'Sherex'} v${esc(boot?.appVersion || '')}</strong>
+                  <small id="ver-chip-sub">${esc(t('Up to date', 'Atualizado'))}</small>
+                </span>
+                <svg class="ver-chip-caret" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <div class="ver-pop" id="ver-pop" role="dialog" aria-label="${esc(t('Version and updates', 'Versão e atualizações'))}">
+                <div class="ver-pop-head">
+                  <span class="ver-pop-kicker">${esc(boot?.appEdition === 'rdna' ? 'Sherex RDNA' : 'Sherex AMD')}</span>
+                  <strong class="ver-pop-ver">v${esc(boot?.appVersion || '')}</strong>
+                  <span class="ver-pop-base">${esc(t('base', 'base'))} VODKA ${VODKA_BASE}</span>
+                </div>
+                <p class="ver-pop-status" id="ver-pop-status"></p>
+                <button type="button" class="btn sm rail-update-now" id="rail-update-btn" data-action="update-now">${esc(t('Check for updates', 'Procurar atualização'))}</button>
+                <button type="button" class="btn sm ver-pop-catalog" data-action="open-versions">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11M2.5 8h11M2.5 12.5h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                  <span>${esc(t('Version catalog', 'Catálogo de versões'))}</span>
+                </button>
+                <button type="button" class="btn sm ver-pop-clean" data-action="open-clean">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  <span>${esc(t('Full clean (for bugs)', 'Limpeza total (para bugs)'))}</span>
+                </button>
+                <span class="rail-best" id="rail-best" hidden></span>
+                <div class="ver-pop-opts">
+                  <label class="rail-auto" title="${esc(
+                    t(
+                      'Downloads and installs new Sherex versions by itself (your settings, saves and cache stay). Off: it only tells you.',
+                      'Baixa e instala sozinho as versões novas do Sherex (suas configurações, saves e cache ficam). Desligado: só avisa.',
+                    ),
+                  )}">
+                    <input type="checkbox" id="rail-auto-update" />
+                    <span>${esc(t('Automatic updates', 'Atualização automática'))}</span>
+                  </label>
+                  <label class="rail-auto rail-channel" title="${esc(
+                    t(
+                      'Test: test versions (the newest changes, still being tried) are offered too. Stable: only the main versions.',
+                      'Teste: as versões de teste (as novidades ainda em prova) também são oferecidas. Estável: só as versões principais.',
+                    ),
+                  )}">
+                    <span>${esc(t('Update channel', 'Canal de atualização'))}</span>
+                    <select id="rail-channel">
+                      <option value="stable">${esc(t('Stable', 'Estável'))}</option>
+                      <option value="test">${esc(t('Test', 'Teste'))}</option>
+                    </select>
+                  </label>
+                  <label class="rail-auto" title="${esc(
+                    t(
+                      "After each session, sends its log and a summary of the PC (card, memory, Windows) to the Sherex developer, to fix crashes and tune each card. Your Windows user and PC names are taken out.",
+                      'Depois de cada sessão, envia o log e um resumo do PC (placa, memória, Windows) ao desenvolvedor do Sherex, para corrigir crashes e ajustar cada placa. O seu nome de usuário e o nome do PC são removidos.',
+                    ),
+                  )}">
+                    <input type="checkbox" id="rail-share-logs" />
+                    <span>${esc(t('Send logs to the developer', 'Enviar logs ao desenvolvedor'))}</span>
+                  </label>
+                </div>
               </div>
-              <button type="button" class="btn sm rail-update-now" id="rail-update-btn" data-action="update-now">Procurar atualização</button>
-              <label class="rail-auto" title="Baixa do GitHub e instala sozinho as versões novas do Sherex AMD (suas configurações, saves e cache ficam). Desligado: só avisa.">
-                <input type="checkbox" id="rail-auto-update" />
-                <span>Atualização automática</span>
-              </label>
-              <label class="rail-auto rail-channel" data-no-i18n title="${esc(
-                t(
-                  'Test: test versions (the newest changes, still being tried) are offered too. Stable: only the main versions.',
-                  'Teste: as versões de teste (as novidades ainda em prova) também são oferecidas. Estável: só as versões principais.',
-                ),
-              )}">
-                <span>${esc(t('Channel', 'Canal'))}</span>
-                <select id="rail-channel">
-                  <option value="stable">${esc(t('Stable', 'Estável'))}</option>
-                  <option value="test">${esc(t('Test', 'Teste'))}</option>
-                </select>
-              </label>
-              <button type="button" class="rail-releases" data-action="open-versions" data-no-i18n>${esc(t('Versions (install older or test ones)', 'Versões (instalar antigas ou de teste)'))}</button>
-              <span class="rail-best" id="rail-best" data-no-i18n hidden></span>
-              <label class="rail-auto" data-no-i18n title="${esc(
-                t(
-                  "After each session, sends its log and a summary of the PC (card, memory, Windows) to the Sherex developer, to fix crashes and tune each card. Your Windows user and PC names are taken out.",
-                  'Depois de cada sessão, envia o log e um resumo do PC (placa, memória, Windows) ao desenvolvedor do Sherex, para corrigir crashes e ajustar cada placa. O seu nome de usuário e o nome do PC são removidos.',
-                ),
-              )}">
-                <input type="checkbox" id="rail-share-logs" />
-                <span>${esc(t('Send logs to the developer', 'Enviar logs ao desenvolvedor'))}</span>
-              </label>
-              <button type="button" class="rail-releases" data-action="open-link" data-link="sherex-releases">Ver atualizações no GitHub</button>
             </div>
             <label class="rail-lang" data-no-i18n>
               <span>${lang === 'pt' ? 'Idioma' : 'Language'}</span>
@@ -5051,13 +5428,15 @@ function mountShell(): void {
                 <p class="page-meta" id="topbar-meta"></p>
               </header>
               <div class="update-banner" id="update-banner" role="region" aria-label="VODKA update" hidden></div>
-              <div class="update-banner versions-panel" id="versions-panel" role="region" aria-label="Sherex versions" hidden></div>
               <div class="notice" id="notice" role="status" hidden></div>
               <div id="pane" role="tabpanel"></div>
             </div>
           </main>
         </div>
       </div>
+
+      <div class="ver-modal" id="versions-panel" data-no-i18n hidden></div>
+      <div class="ver-modal" id="clean-panel" data-no-i18n hidden></div>
 
       <footer class="actionbar">
         <button type="button" class="foot-status" data-action="rail-status" title="Show details">
