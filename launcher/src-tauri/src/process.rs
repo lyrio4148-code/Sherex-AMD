@@ -347,6 +347,7 @@ const SHEREX_LARP_ENV_KEYS: &[&str] = &[
     "LARP_ASYNC_COMPUTE",
     "LARP_DEFER_LISTS",
     "LARP_MNK",
+    "LARP_ANTILAG",
     "LARP_RT_HOLD_FRAMES",
 ];
 
@@ -617,7 +618,9 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions) {
         .env("LARP_PLACE_MOVE", "0")
         .env("LARP_ASYNC_COMPUTE", if launch.async_compute { "1" } else { "0" })
         .env("LARP_DEFER_LISTS", if launch.defer_lists { "1" } else { "0" })
-        .env("LARP_MNK", if launch.keyboard_mouse { "1" } else { "0" });
+        .env("LARP_MNK", if launch.keyboard_mouse { "1" } else { "0" })
+        // AMD Anti-Lag 2 (larp-gpu `antilag`): the driver's wait before the game reads the input.
+        .env("LARP_ANTILAG", if launch.anti_lag { "1" } else { "0" });
     // Ray tracing held back on the first frames of each entry into the world (AMD cards hung there).
     child.env("LARP_RT_HOLD_FRAMES", launch.rt_hold_frames.unwrap_or(300).to_string());
 }

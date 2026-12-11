@@ -1,6 +1,6 @@
 [package]
 name = "sherex-launcher"
-version = "1.5.28"
+version = "1.6.28"
 edition = "2024"
 
 [workspace]

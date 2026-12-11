@@ -1204,6 +1204,16 @@ function renderQuickGraphicsInner(): string {
           { value: 'series-x', label: 'Series X' },
         ]),
       )}
+      ${row(
+        t('Gameplay', 'Jogabilidade'),
+        config.launch.keyboardMouse
+          ? t('Mouse and keyboard play the game (keys in Settings → Controls).', 'O mouse e o teclado jogam (teclas em Configurações → Controles).')
+          : t('The controller (Xbox/XInput) plays, in game and in the menus.', 'O controle (Xbox/XInput) joga, no jogo e nos menus.'),
+        renderSegmentedHtml('option', 'keyboardMouse', String(config.launch.keyboardMouse), [
+          { value: 'false', label: t('Controller', 'Controle') },
+          { value: 'true', label: t('Mouse & keyboard', 'Mouse e teclado') },
+        ]),
+      )}
       ${row('Resolution', 'Size of the game window.', renderResolutionSelectHtml('quick-resolution'))}
       ${row(
         'Upscaler',
@@ -4401,7 +4411,9 @@ function wireEvents(): void {
           saveTitleSetting(key, val)
           refreshSettingsViewPreservingFocus()
         } else {
-          setLaunchOptionValue(key as keyof LaunchOptions, val)
+          // Sherex AMD: a switch shown as two buttons (Gameplay: controller / mouse and keyboard).
+          const typed = typeof config.launch[key as keyof LaunchOptions] === 'boolean' ? val === 'true' : val
+          setLaunchOptionValue(key as keyof LaunchOptions, typed)
         }
       } else if (button.dataset.revertKind && button.dataset.revertKey) {
         const kind = button.dataset.revertKind
@@ -4804,7 +4816,7 @@ function mountShell(): void {
             </div>
             <div class="rail-update" id="rail-update">
               <div class="rail-update-head" title="Sherex AMD (base VODKA ${VODKA_BASE})">
-                <span class="rail-update-ver">Sherex v1.5.28</span>
+                <span class="rail-update-ver">Sherex v1.6.28</span>
                 <span class="rail-update-label">VODKA ${VODKA_BASE}</span>
               </div>
               <button type="button" class="btn sm rail-update-now" id="rail-update-btn" data-action="update-now">Procurar atualização</button>

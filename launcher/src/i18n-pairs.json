@@ -2666,5 +2666,9 @@
  {
   "en": "1 level down",
   "pt": "1 nível abaixo"
+ },
+ {
+  "en": "Less delay between the controller or mouse and the screen: AMD's driver holds the game just before it reads the input. Stands aside with frame generation. Needs Adrenalin 24 or newer.",
+  "pt": "Menos atraso entre o controle ou o mouse e a tela: o driver da AMD segura o jogo logo antes de ler a entrada. Fica de lado com geração de quadros. Precisa do Adrenalin 24 ou mais novo."
  }
 ]

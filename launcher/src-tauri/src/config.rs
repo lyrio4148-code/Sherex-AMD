@@ -81,7 +81,16 @@ pub struct LaunchOptions {
     /// Sherex AMD: send each session's log (no user name in it) and a summary of the PC to the
     /// Sherex developer, where `sherex-compat.json` names a place for them (`logshare`).
     pub share_logs: bool,
+    /// Sherex AMD: AMD Anti-Lag 2 in the engine (`LARP_ANTILAG`), on by default.
+    pub anti_lag: bool,
+    /// Sherex AMD: the launcher's own defaults this config has been brought to (missing in an
+    /// older one: 0). 1: the stream budget is the engine's automatic one, no longer 2500 MB.
+    #[serde(default)]
+    pub sherex_defaults: u32,
 }
+
+/// Sherex AMD: see [`LaunchOptions::sherex_defaults`].
+pub const SHEREX_DEFAULTS: u32 = 1;
 
 impl Default for LaunchOptions {
     fn default() -> Self {
@@ -89,8 +98,9 @@ impl Default for LaunchOptions {
             console: "series-s".into(),
             resolution: DEFAULT.into(),
             skip_intro: true,
-            // Sherex AMD: the budget tested on an 8 GB RX 6600.
-            stream_budget: Some(2500),
+            // Sherex AMD: the engine's own (a third of the card's memory under 10 GB, none above),
+            // as VODKA has it: 2500 MB held 12 and 16 GB cards to an 8 GB card's streaming.
+            stream_budget: None,
             card_budget: None,
             ultimate_edition: false,
             vice_city_pack: false,
@@ -118,6 +128,8 @@ impl Default for LaunchOptions {
             rt_hold_frames: Some(300),
             auto_update: true,
             share_logs: true,
+            anti_lag: true,
+            sherex_defaults: SHEREX_DEFAULTS,
         }
     }
 }
@@ -144,6 +156,20 @@ pub struct Config {
     pub paths: Paths,
     pub launch: LaunchOptions,
     pub theme: Theme,
+}
+
+/// Sherex AMD: brings a config saved by an older launcher to today's defaults, once. Every config
+/// holds every option, so 2500 MB, the old default, is taken for the default and goes back to the
+/// engine's automatic budget; any other value was chosen and stays. Whether anything changed.
+fn migrate_sherex_defaults(launch: &mut LaunchOptions) -> bool {
+    if launch.sherex_defaults >= SHEREX_DEFAULTS {
+        return false;
+    }
+    if launch.stream_budget == Some(2500) {
+        launch.stream_budget = None;
+    }
+    launch.sherex_defaults = SHEREX_DEFAULTS;
+    true
 }
 
 impl Config {
@@ -228,6 +254,7 @@ impl Config {
                     config.launch.rt = "hardware".into();
                     dirty = true;
                 }
+                dirty |= migrate_sherex_defaults(&mut config.launch);
                 if dirty {
                     let _ = config.save(base);
                 }
@@ -468,6 +495,28 @@ fn migrate_core_exe_path(paths: &mut Paths, beside: Option<&Path>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_old_default_stream_budget_goes_back_to_automatic_once() {
+        // A config of an older launcher: every option saved, no `sherexDefaults`.
+        let mut old: Config = serde_json::from_str(r#"{"launch": {"streamBudget": 2500}}"#).unwrap();
+        assert_eq!(old.launch.sherex_defaults, 0);
+        assert!(migrate_sherex_defaults(&mut old.launch));
+        assert_eq!(old.launch.stream_budget, None);
+        // Chosen again later, 2500 stays.
+        old.launch.stream_budget = Some(2500);
+        assert!(!migrate_sherex_defaults(&mut old.launch));
+        assert_eq!(old.launch.stream_budget, Some(2500));
+        // Another value was chosen: it stays.
+        let mut chosen: Config = serde_json::from_str(r#"{"launch": {"streamBudget": 3000}}"#).unwrap();
+        migrate_sherex_defaults(&mut chosen.launch);
+        assert_eq!(chosen.launch.stream_budget, Some(3000));
+        // A new install: automatic, nothing to bring over, Anti-Lag 2 on.
+        let mut new = LaunchOptions::default();
+        assert_eq!(new.stream_budget, None);
+        assert!(new.anti_lag);
+        assert!(!migrate_sherex_defaults(&mut new));
+    }
 
     #[test]
     fn dlss_int8_defaults_to_off_and_validates_modes() {

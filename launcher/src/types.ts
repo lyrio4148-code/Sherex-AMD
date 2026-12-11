@@ -50,6 +50,8 @@ export interface LaunchOptions {
   rtHoldFrames: number | null
   autoUpdate: boolean
   shareLogs: boolean
+  antiLag: boolean
+  sherexDefaults: number
 }
 
 export interface Theme {

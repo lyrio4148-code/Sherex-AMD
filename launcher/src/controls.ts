@@ -257,6 +257,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'antiLag',
+    label: 'AMD Anti-Lag 2',
+    description: 'Menos atraso entre o controle ou o mouse e a tela: o driver da AMD segura o jogo logo antes de ler a entrada. Fica de lado com geração de quadros. Precisa do Adrenalin 24 ou mais novo.',
+    control: 'toggle',
+  },
+  {
     key: 'deferLists',
     label: 'Listas diferidas (VODKA 0.5.0)',
     description: 'Traduz as listas de comando em threads próprias: é de onde vem o ganho de CPU da 0.5.0. Só roda no processador. Desligue se notar travadas ou quedas.',
@@ -398,6 +404,7 @@ export const graphicsTabFields: string[] = [
   'ultrawide',
   'allowTearing',
   'vsync',
+  'antiLag',
   'frame_rate',
   'texture_detail',
   'gamma',
