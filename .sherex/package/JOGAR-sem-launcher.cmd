@@ -45,6 +45,8 @@ set "LARP_DLSS_PATH=%RAIZ%dlss"
 set "LARP_FSR_VERSION=4"
 set "LARP_NO_MODS=1"
 set "LARP_LOG=info"
+rem Resolucao de outro formato que o monitor: a imagem estica e cobre o monitor inteiro, sem bordas pretas.
+set "LARP_BORDERLESS_STRETCH=1"
 set "LARP_KEPT_MIPS_MB=256"
 rem VRAM por parte no log a cada 10 s.
 set "LARP_MEM_LOG=1"

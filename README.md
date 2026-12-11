@@ -21,6 +21,16 @@ Feito e jogado numa **RX 6600 8 GB** (Ryzen 5 5600G, 16 GB de RAM, Windows 11, s
   - O launcher principal indica o Sherex RDNA como a versão ideal quando reconhece uma dessas placas, mas **nunca troca de edição sozinho**: você escolhe em Versões.
   - Ainda está em teste: os objetos que o jogo desenha com mesh shaders ainda não aparecem nessas placas, e o ray tracing em hardware fica desligado.
 
+## Teste RSR: 1.14.28 (pré-release)
+
+Para receber: no launcher, escolha o canal de atualização **teste**. A versão estável continua sendo a 1.13.28.
+
+- **Tela cheia sem bordas pretas** quando a resolução é menor ou de outro formato que o monitor. Nova opção **"Preencher a tela"** na aba Graphics:
+  - **Esticar** (padrão): cobre o monitor inteiro, na tela cheia em janela e na exclusiva (RSR). A imagem fica um pouco esticada se o formato for outro.
+  - **Cortar**: amplia sem esticar até cobrir o monitor e corta o que passa das bordas (pode cortar um pouco do HUD). Só na tela cheia em janela.
+  - **Bordas pretas**: mantém o formato e completa com faixas pretas, como antes.
+- Dica: uma resolução no mesmo formato do monitor (1600x900 ou 1280x720 num 1920x1080) cobre a tela sem esticar nem cortar.
+
 ## Novo na 1.13.28
 
 - **Fim da tela preta e das luzes estouradas** ao entrar no mundo ou depois de menus e cortes de câmera: a pausa do ray tracing na entrada dura no máximo uns 10 segundos, qualquer que seja o FPS (antes podia passar de 40 s com FPS baixo), e só se repete depois de 3 s sem ray tracing.

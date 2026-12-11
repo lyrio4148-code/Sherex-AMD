@@ -263,6 +263,17 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'fillScreen',
+    label: 'Preencher a tela',
+    description: 'Só muda algo quando a resolução tem outro formato que o monitor (4:3 ou 16:10 num monitor 16:9, por exemplo); no mesmo formato a imagem já cobre a tela inteira. Esticar: cobre o monitor inteiro e a imagem fica um pouco esticada (tela cheia em janela e exclusiva). Cortar: amplia sem esticar até cobrir o monitor e corta o que passa das bordas, em cima e embaixo ou nos lados, e pode cortar um pouco do HUD (só na tela cheia em janela; na exclusiva fica como Bordas pretas). Bordas pretas: mantém o formato e completa com faixas pretas. Vale na próxima vez que o jogo abrir.',
+    control: 'select',
+    choices: [
+      ['stretch', 'Esticar (sem bordas)'],
+      ['crop', 'Cortar (sem bordas, sem esticar)'],
+      ['bars', 'Bordas pretas'],
+    ],
+  },
+  {
     key: 'rtOff',
     label: 'Desativar ray tracing',
     description: 'Desliga o ray tracing no jogo inteiro: o motor não monta as estruturas de raios e libera de 600 a 960 MB da placa (mais FPS em placas de 8 GB). As opções de ray tracing do F10 vão para o mínimo. A luz e as sombras ficam mais simples. É só uma opção: vem desligada, e ao religar o ray tracing as suas configurações de antes voltam. Vale na próxima vez que o jogo abrir.',
@@ -418,6 +429,7 @@ export const graphicsTabFields: string[] = [
   'console',
   'display_mode',
   'exclusiveFullscreen',
+  'fillScreen',
   'hdr',
   'resolution',
   'ultrawide',

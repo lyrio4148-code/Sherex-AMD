@@ -52,7 +52,7 @@ const RECORD: usize = 32;
 /// Variables of these names change nothing a blob's name follows from:
 /// runtime knobs, logging, UI/presentation toggles, stall and crash
 /// diagnostics, and this switch itself.
-const RUNTIME_ONLY: [&str; 62] = [
+const RUNTIME_ONLY: [&str; 64] = [
     // (the alias pool's memory layout: no pipeline description follows from it)
     "LARP_ALIAS_OVERLAP_LIMIT",
     "LARP_RESIDENCY_ALIAS_POOL",
@@ -118,6 +118,9 @@ const RUNTIME_ONLY: [&str; 62] = [
     "LARP_ASYNC_COMPUTE",
     "LARP_RESOLUTION",
     "LARP_MIP_BIAS",
+    // (the window's placement and the screen's scaling: no pipeline description follows)
+    "LARP_BORDERLESS_STRETCH",
+    "LARP_BORDERLESS_CROP",
 ];
 /// Nor do those with these prefixes.
 const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_DS_"];

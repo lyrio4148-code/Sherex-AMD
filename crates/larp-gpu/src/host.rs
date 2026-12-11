@@ -15510,7 +15510,46 @@ extern "system" fn window_proc(
         return LRESULT(handled);
     }
     // SAFETY: the default handling for our window.
-    unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+    let done = unsafe { DefWindowProcW(hwnd, message, wparam, lparam) };
+    // Sherex AMD: cropped, the borderless window is bigger than its monitor ([`crop_asked`]);
+    // Windows caps a window's size at about the desktop's unless told otherwise.
+    if message == WM_GETMINMAXINFO && crop_asked() && lparam.0 != 0 {
+        // SAFETY: WM_GETMINMAXINFO's lParam is the MINMAXINFO to fill.
+        unsafe {
+            let info = &mut *(lparam.0 as *mut MINMAXINFO);
+            info.ptMaxTrackSize.x = info.ptMaxTrackSize.x.max(1 << 15);
+            info.ptMaxTrackSize.y = info.ptMaxTrackSize.y.max(1 << 15);
+        }
+    }
+    done
+}
+
+/// Sherex AMD: the launcher's "Cortar" (`LARP_BORDERLESS_CROP=1`): borderless, a picture of
+/// another aspect than the monitor's is enlarged keeping its aspect until it covers the whole
+/// monitor, and what passes the monitor's edges is cut (no bars, no stretch). Not under Wine,
+/// nor with `LARP_BORDERLESS_STRETCH`.
+pub(crate) fn crop_asked() -> bool {
+    static ASKED: OnceLock<bool> = OnceLock::new();
+    *ASKED.get_or_init(|| {
+        let on = |name: &str| {
+            std::env::var(name)
+                .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true"))
+        };
+        on("LARP_BORDERLESS_CROP") && !on("LARP_BORDERLESS_STRETCH") && !on_wine()
+    })
+}
+
+/// Sherex AMD: the cropped window has a region cut to its monitor ([`fit_borderless`]).
+static CROP_REGION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Sherex AMD: takes the region cut to the monitor off `hwnd`, if it has one.
+fn clear_crop_region(hwnd: HWND) {
+    if CROP_REGION.swap(false, Ordering::AcqRel) {
+        // SAFETY: our window, on its thread; no region is the whole window.
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::SetWindowRgn(hwnd, None, true);
+        }
+    }
 }
 
 /// Private window message posted to the shown window to switch display mode
@@ -15603,7 +15642,17 @@ fn switch_exclusive(enter: bool) {
         }
         let size = SWAPCHAIN_SIZE.load(Ordering::Acquire);
         let (width, height) = ((size >> 32) as u32, (size & 0xFFFF_FFFF) as u32);
-        let mode = exclusive_mode(&chain, width, height);
+        // Sherex AMD: the launcher's "Preencher a tela inteira" (`LARP_BORDERLESS_STRETCH=1`): the
+        // screen stretches a mode of another aspect over the whole panel, no black bars (the
+        // driver's own GPU scaling setting can still override it).
+        let stretch = std::env::var("LARP_BORDERLESS_STRETCH")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true"));
+        let mode = exclusive_mode(&chain, width, height).map(|mut m| {
+            if stretch {
+                m.Scaling = DXGI_MODE_SCALING_STRETCHED;
+            }
+            m
+        });
         if let Some(mode) = &mode {
             let _ = chain.ResizeTarget(mode);
         }
@@ -15921,6 +15970,32 @@ fn fit_aspect(mw: i32, mh: i32, sw: u32, sh: u32) -> (i32, i32, i32, i32) {
     (0, 0, mw, mh)
 }
 
+/// Sherex AMD: covers `(mw, mh)` with `(sw, sh)` preserving aspect ratio, centred, the sides
+/// past the monitor cut ([`crop_asked`]); returns `(ox, oy, w, h)`, `ox`/`oy` 0 or negative.
+/// Under 1% past an edge is stretched instead, as [`fit_aspect`] does with bars.
+fn cover_aspect(mw: i32, mh: i32, sw: u32, sh: u32) -> (i32, i32, i32, i32) {
+    if mw <= 0 || mh <= 0 || sw == 0 || sh == 0 {
+        return (0, 0, mw, mh);
+    }
+    let (mw64, mh64, sw64, sh64) = (i64::from(mw), i64::from(mh), i64::from(sw), i64::from(sh));
+    let lhs = mw64 * sh64;
+    let rhs = mh64 * sw64;
+    if lhs > rhs {
+        // Taller than the monitor (4:3 on 16:9): the full width, top and bottom cut.
+        let cover_h = ((lhs + sw64 / 2) / sw64) as i32;
+        if (cover_h - mh) * 100 > mh {
+            return (0, -((cover_h - mh) / 2), mw, cover_h);
+        }
+    } else if lhs < rhs {
+        // Wider than the monitor (16:9 on 16:10): the full height, the sides cut.
+        let cover_w = ((rhs + sh64 / 2) / sh64) as i32;
+        if (cover_w - mw) * 100 > mw {
+            return (-((cover_w - mw) / 2), 0, cover_w, mh);
+        }
+    }
+    (0, 0, mw, mh)
+}
+
 /// The backdrop window, once made.
 fn backdrop() -> Option<HWND> {
     let backdrop = BACKDROP.load(Ordering::Acquire);
@@ -16066,6 +16141,7 @@ fn switch_borderless(hwnd: HWND) {
     unsafe {
         if let Some(was) = was.filter(|w| w.hwnd == hwnd.0 as usize) {
             hide_backdrop();
+            clear_crop_region(hwnd);
             SetWindowLongPtrW(hwnd, GWL_STYLE, was.style);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, was.ex_style);
             let _ = SetWindowPlacement(hwnd, &was.placement);
@@ -16179,8 +16255,11 @@ fn fit_borderless(hwnd: HWND) -> Option<Fit> {
         let (sw, sh) = ((packed >> 32) as u32, packed as u32);
         // Under Wine, winex11 makes a window full-screen only if it covers its
         // whole monitor; a smaller window over a second one is not that.
+        let crop = crop_asked();
         let (ox, oy, fit_w, fit_h) = if wine || env_on("LARP_BORDERLESS_STRETCH") {
             (0, 0, mw, mh)
+        } else if crop {
+            cover_aspect(mw, mh, sw, sh)
         } else {
             fit_aspect(mw, mh, sw, sh)
         };
@@ -16216,6 +16295,19 @@ fn fit_borderless(hwnd: HWND) -> Option<Fit> {
             borderless_h,
             SWP_NOOWNERZORDER | SWP_FRAMECHANGED | z_flags,
         );
+        // Sherex AMD: cropped past the monitor's edges, with another monitor the part past them
+        // would show there: the window is cut to its own monitor (window coordinates).
+        if crop && (fit_w > mw || fit_h > mh) && GetSystemMetrics(SM_CMONITORS) > 1 {
+            use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
+            let region = CreateRectRgn(-ox, -oy, -ox + mw, -oy + mh);
+            if !region.is_invalid() {
+                // The system owns the region once it is set.
+                let _ = SetWindowRgn(hwnd, Some(region), true);
+                CROP_REGION.store(true, Ordering::Release);
+            }
+        } else {
+            clear_crop_region(hwnd);
+        }
         if letterboxed {
             // Made inside the Per-Monitor v2 scope above, so it measures
             // the monitor in the same pixels as the game window.
@@ -16945,6 +17037,21 @@ mod borderless_tests {
         // 4:3 on 16:9, and 16:9 on a portrait monitor.
         assert_eq!(fit_aspect(1920, 1080, 1024, 768), (240, 0, 1440, 1080));
         assert_eq!(fit_aspect(1080, 1920, 1920, 1080), (0, 656, 1080, 608));
+    }
+
+    #[test]
+    fn cover_aspect_cuts_the_sides_past_the_monitor() {
+        use super::cover_aspect;
+        // 4:3 on 16:9: the full width, 180 px cut top and bottom.
+        assert_eq!(cover_aspect(1920, 1080, 1280, 960), (0, -180, 1920, 1440));
+        // 16:10 on 16:9: the full width, 60 px cut top and bottom.
+        assert_eq!(cover_aspect(1920, 1080, 1680, 1050), (0, -60, 1920, 1200));
+        // 16:9 on 16:10: the full height, 142 px cut on each side.
+        assert_eq!(cover_aspect(2560, 1600, 2560, 1440), (-142, 0, 2844, 1600));
+        // Same aspect, or within 1%: the monitor.
+        assert_eq!(cover_aspect(1920, 1080, 1280, 720), (0, 0, 1920, 1080));
+        assert_eq!(cover_aspect(1366, 768, 1920, 1080), (0, 0, 1366, 768));
+        assert_eq!(cover_aspect(1920, 1080, 0, 0), (0, 0, 1920, 1080));
     }
 
     #[test]

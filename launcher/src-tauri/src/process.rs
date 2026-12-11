@@ -355,6 +355,8 @@ const SHEREX_LARP_ENV_KEYS: &[&str] = &[
     "LARP_SEND_AS_PREPARED_MIN_WEIGHT",
     "LARP_ALIAS_OVERLAP_LIMIT",
     "LARP_RESIDENCY_ALIAS_POOL",
+    "LARP_BORDERLESS_STRETCH",
+    "LARP_BORDERLESS_CROP",
 ];
 
 /// A `LARP_*` variable (its name in upper case) the launcher owns: cleared before each launch
@@ -740,6 +742,11 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions) {
     child.env("LARP_RT_HOLD_FRAMES", launch.rt_hold_frames.unwrap_or(300).to_string());
     // Exclusive fullscreen, which the driver's Radeon Super Resolution needs (off: the F10
     // menu's borderless or windowed).
+    // A picture of another aspect than the monitor's: stretched over it (borderless or exclusive),
+    // cropped to it keeping its aspect (borderless), or with black bars around.
+    let fill = launch.fill_screen.trim().to_ascii_lowercase();
+    child.env("LARP_BORDERLESS_STRETCH", if fill == "stretch" { "1" } else { "0" });
+    child.env("LARP_BORDERLESS_CROP", if fill == "crop" { "1" } else { "0" });
     if launch.exclusive_fullscreen {
         child.env("LARP_DISPLAY_MODE", "exclusive");
     }

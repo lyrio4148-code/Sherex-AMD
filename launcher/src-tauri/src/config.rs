@@ -102,6 +102,12 @@ pub struct LaunchOptions {
     /// back bright coloured sparkles on glass, cars and water edges when the picture changes.
     /// Off by default (since 1.11.28; 1.10.28 had it on for cards under 10 GB).
     pub vram_saver: bool,
+    /// Sherex AMD: how a picture of another aspect than the monitor's fills it: "stretch" (the whole
+    /// monitor, `LARP_BORDERLESS_STRETCH=1`; exclusive fullscreen asks the screen to stretch),
+    /// "crop" (borderless: enlarged keeping its aspect, the sides past the monitor cut,
+    /// `LARP_BORDERLESS_CROP=1`) or "bars" (its aspect, black bars around). "stretch" by default
+    /// (since 1.14.28).
+    pub fill_screen: String,
 }
 
 /// Sherex AMD: see [`LaunchOptions::sherex_defaults`].
@@ -149,6 +155,7 @@ impl Default for LaunchOptions {
             exclusive_fullscreen: false,
             rt_off: false,
             vram_saver: false,
+            fill_screen: "stretch".into(),
         }
     }
 }

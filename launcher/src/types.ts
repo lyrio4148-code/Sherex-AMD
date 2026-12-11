@@ -59,6 +59,8 @@ export interface LaunchOptions {
   rtOff: boolean
   /** Sherex AMD: LARP_ALIAS_OVERLAP_LIMIT=0 (less VRAM, may bring sparkles back). */
   vramSaver: boolean
+  /** Sherex AMD: a picture of another aspect than the monitor's: 'stretch', 'crop' or 'bars'. */
+  fillScreen: string
 }
 
 export interface Theme {
