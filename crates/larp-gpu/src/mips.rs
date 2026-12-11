@@ -1799,9 +1799,17 @@ impl Store {
             return;
         };
         self.limit = kept_limit(f.target(), kept_cap());
+        // Sherex AMD: past the budget itself the system moves memory to the
+        // PC's and every frame pays for it (RX 6600 log: 7.2 GB used of a
+        // 6.2 GB budget, 45-70 ms frames): the kept side shrinks to an
+        // eighth, no less than 32 MB. A limit the launch names (the launcher's
+        // 256 MB) is the ceiling, not a floor: it shrinks too.
+        if f.used > f.budget {
+            self.limit = (self.limit / 8).max(32 << 20);
+        }
         self.trim_to_limit(frame);
         let going: u64 = self.going.iter().map(|g| g.2).sum();
-        let asked = f.used.saturating_add(f.reserve()).saturating_sub(f.target());
+        let asked = f.heap_free_asked();
         if asked == 0 {
             return;
         }
@@ -2987,7 +2995,7 @@ pub(crate) fn line(frames: f64) {
                         "; the host textures' heaps: {} MB, {} MB of them free ({} MB asked free by the budget now)",
                         heaps >> 20,
                         heaps.saturating_sub(taken) >> 20,
-                        (f.used + f.reserve()).saturating_sub(f.target()) >> 20
+                        f.heap_free_asked() >> 20
                     )
                 });
                 format!(

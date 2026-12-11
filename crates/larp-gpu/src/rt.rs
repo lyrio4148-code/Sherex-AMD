@@ -198,11 +198,24 @@ unsafe impl Sync for Ready {}
 static READY: OnceLock<Option<Ready>> = OnceLock::new();
 
 /// `LARP_RT=off` keeps the DXR bindings valid with an empty TLAS.
+///
+/// Sherex AMD: not on an AMD card. There an RX 6600 hung (DXGI_ERROR_DEVICE_HUNG) at the first
+/// frames that traced, as the hold ([`held`]) ended, 4 times in 4 (1.15.28 tests; never with ray
+/// tracing on, the same settings otherwise): with the top level traced empty, and with one of an
+/// instance no ray meets; no page fault in the device-removed data, every list in flight done or
+/// not begun. So `off` is refused there and ray tracing stays on.
 fn off() -> bool {
     static OFF: OnceLock<bool> = OnceLock::new();
     *OFF.get_or_init(|| {
         let value = std::env::var("LARP_RT").unwrap_or_default();
         match value.trim().to_ascii_lowercase().as_str() {
+            "off" if larp_shader::emit::host_amd() => {
+                tracing::warn!(
+                    "host ray tracing: LARP_RT=off refused on an AMD card (the device hung at the first frames that \
+                     traced): ray tracing stays on"
+                );
+                false
+            }
             "off" => {
                 tracing::info!("host ray tracing: LARP_RT=off, rays trace against an empty TLAS");
                 true

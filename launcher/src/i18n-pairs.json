@@ -140,6 +140,14 @@
   "pt": "Abrir pasta de logs"
  },
  {
+  "en": "Crash Report",
+  "pt": "Relatório de crash"
+ },
+ {
+  "en": "Open Crash Report",
+  "pt": "Abrir relatório de crash"
+ },
+ {
   "en": "Free up 20+ GB on your Windows drive (or add a pagefile on another SSD) and close browsers/heavy apps.",
   "pt": "Libere 20+ GB no disco do Windows (ou adicione um arquivo de paginação em outro SSD) e feche navegadores/apps pesados."
  },

@@ -333,6 +333,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DS_LIGHTBAR",
     "LARP_MIP_BIAS",
     "LARP_DSTORAGE_CACHE_GB",
+    "LARP_MENU_LANG",
 ];
 
 /// Sherex AMD: the `LARP_*` variables `sherex_amd_env` sets on every launch (the configuration
@@ -369,6 +370,19 @@ fn is_managed_larp_env(upper_name: &str) -> bool {
             .iter()
             .filter_map(|def| def.env)
             .any(|key| key.eq_ignore_ascii_case(upper_name))
+}
+
+/// Sherex AMD: the language the launcher shows (`pt` or `en`), as the settings menu over the
+/// game takes it (`LARP_MENU_LANG`).
+fn menu_lang(lang: &str) -> Option<&'static str> {
+    let lang = lang.trim().to_ascii_lowercase();
+    if lang.starts_with("pt") {
+        Some("pt")
+    } else if lang.starts_with("en") {
+        Some("en")
+    } else {
+        None
+    }
 }
 
 fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> {
@@ -735,7 +749,8 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions) {
     if small {
         child.env("LARP_RESIDENCY_ALIAS_POOL", "0");
     }
-    if small || launch.vram_saver {
+    // "Corrigir brilhos na água e no vidro" (`water_fix`) keeps the limit on a small card.
+    if (small && !launch.water_fix) || launch.vram_saver {
         child.env("LARP_ALIAS_OVERLAP_LIMIT", "0");
     }
     // Ray tracing held back on the first frames of each entry into the world (AMD cards hung there).
@@ -878,12 +893,17 @@ impl Runner {
         config: Config,
         kind: Kind,
         changes: Values,
+        lang: Option<&str>,
     ) -> Result<()> {
         let mut active = self.active.lock().unwrap();
         ensure!(active.kind.is_none(), "An operation is already running");
         config.validate()?;
         let root = runtime_dir(&config.paths.larp_exe)?;
-        let first = prepare_command(&config, &root, kind)?;
+        let mut first = prepare_command(&config, &root, kind)?;
+        // Sherex AMD: the settings menu over the game (F10) speaks the launcher's language.
+        if let Some(lang) = lang.and_then(menu_lang) {
+            first.env("LARP_MENU_LANG", lang);
+        }
         if kind == Kind::Play {
             settings::save(&config.paths.data_dir, &changes)?;
         }
@@ -925,6 +945,7 @@ impl Runner {
         drop(active);
         let runner = self.clone();
         output.message(format!("Starting {}", kind.label()));
+        let started = Instant::now();
         thread::spawn(move || {
             output.note(format!(
                 "{} • {}",
@@ -940,6 +961,7 @@ impl Runner {
                 mark_shaders_prepared(&config, &root);
             }
             output.status.active = false;
+            let code = result.as_ref().ok().and_then(|report| report.exit.code());
             let message = if active.cancelled {
                 if kind == Kind::Play {
                     "Game stopped".into()
@@ -972,6 +994,23 @@ impl Runner {
             output.note(&message);
             // Sherex AMD: the session's log, closed, goes to the developer (where sharing is on).
             drop(output.session.take());
+            // Sherex AMD: a game or preparation that ended on an error leaves a crash report
+            // (`crashreport`), and the console shows it.
+            if output.status.failed && kind != Kind::Profile {
+                let crash_tail = read_recent_crash_tail(&root, &config.paths.data_dir);
+                let crash = crate::crashreport::Crash {
+                    what: kind.label(),
+                    game: kind == Kind::Play,
+                    message: &message,
+                    code,
+                    ran: started.elapsed(),
+                    crash_tail: &crash_tail,
+                };
+                if let Some(lines) = crate::crashreport::write(&base, session_path.as_deref(), &crash) {
+                    let lines: Vec<Line> = lines.into_iter().map(|text| Line { source: "launcher", text }).collect();
+                    output.lines(&lines);
+                }
+            }
             if let Some(path) = session_path
                 && kind != Kind::Profile
             {
@@ -1583,6 +1622,15 @@ mod tests {
         for key in &set {
             assert!(is_managed_larp_env(key), "{key} is set by prepare_command but not managed");
         }
+    }
+
+    #[test]
+    fn the_menu_takes_the_launchers_language() {
+        assert_eq!(menu_lang("pt"), Some("pt"));
+        assert_eq!(menu_lang(" pt-BR "), Some("pt"));
+        assert_eq!(menu_lang("en"), Some("en"));
+        assert_eq!(menu_lang("de"), None);
+        assert!(is_managed_larp_env("LARP_MENU_LANG"));
     }
 
     #[test]

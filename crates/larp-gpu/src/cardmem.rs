@@ -130,7 +130,24 @@ impl Figures {
     pub(crate) fn reserve(&self) -> u64 {
         (self.budget / 16).clamp(RESERVE_LEAST, RESERVE_MOST)
     }
+
+    /// Sherex AMD: the free space `crate::mips` `Store::trim` holds the
+    /// streamed textures' heaps at: what the use over the target with the
+    /// [`Figures::reserve`] asks, at most the textures of a few frames (a
+    /// sixty-fourth of the budget, between [`HEAP_FREE_LEAST`] and
+    /// [`HEAP_FREE_MOST`]). Pieces freed in the heaps do not lower the card's
+    /// use (the heaps stay made), so asking more only dropped every kept
+    /// texture at every frame to read it again from the disc a moment later
+    /// (RX 6600 and RX 9070 XT logs: thousands a second, the 1% lows).
+    pub(crate) fn heap_free_asked(&self) -> u64 {
+        let over = self.used.saturating_add(self.reserve()).saturating_sub(self.target());
+        over.min((self.budget / 64).clamp(HEAP_FREE_LEAST, HEAP_FREE_MOST))
+    }
 }
+
+/// Sherex AMD: the bounds of [`Figures::heap_free_asked`]'s cap.
+const HEAP_FREE_LEAST: u64 = 64 << 20;
+const HEAP_FREE_MOST: u64 = 256 << 20;
 
 /// The least margin between the budget and the target.
 const MARGIN_LEAST: u64 = 256 << 20;
@@ -260,10 +277,16 @@ static PRESSURE: Mutex<Pressure> = Mutex::new(Pressure { over: 0, under: 0, cool
 /// it); one goes back when the use stays under the target by an eighth of the
 /// budget (at least [`PRESSURE_ROOM_LEAST`]) for [`PRESSURE_UNDER_SECS`].
 /// After either step nothing moves for [`PRESSURE_COOLDOWN_SECS`].
-fn pressure_step(p: &mut Pressure, f: Figures, auto: u32, player: u32) -> Option<u32> {
+///
+/// Sherex AMD: on a card with room (`large`, a budget of [`SHARE_UNDER`] or
+/// more) only the use past the budget itself counts, where the system moves
+/// memory to the PC's and the frames stutter, and [`MOST_LARGE_DROP`] levels
+/// at most come off: the quality holds whenever the memory does.
+fn pressure_step(p: &mut Pressure, f: Figures, auto: u32, player: u32, large: bool) -> Option<u32> {
     let target = f.target();
     let room = (f.budget / 8).max(PRESSURE_ROOM_LEAST);
-    if f.used > target {
+    let over = if large { f.used > f.budget } else { f.used > target };
+    if over {
         p.over += 1;
         p.under = 0;
     } else if f.used.saturating_add(room) < target {
@@ -282,7 +305,13 @@ fn pressure_step(p: &mut Pressure, f: Figures, auto: u32, player: u32) -> Option
     // after levels that change nothing; past the budget itself one more level
     // ([`MOST_AUTO_DROP`]). Back down only to the player's.
     let now = auto.max(player);
-    let most = if f.used > f.budget { MOST_AUTO_DROP } else { MOST_TEXTURE_DROP };
+    let most = if large {
+        MOST_LARGE_DROP
+    } else if f.used > f.budget {
+        MOST_AUTO_DROP
+    } else {
+        MOST_TEXTURE_DROP
+    };
     let next = if p.over >= PRESSURE_OVER_SECS && now < most {
         now + 1
     } else if p.under >= PRESSURE_UNDER_SECS && auto > player {
@@ -293,6 +322,10 @@ fn pressure_step(p: &mut Pressure, f: Figures, auto: u32, player: u32) -> Option
     *p = Pressure { over: 0, under: 0, cooldown: PRESSURE_COOLDOWN_SECS };
     Some(next)
 }
+
+/// Sherex AMD: the most levels the automatic drop takes on a card with room
+/// ([`pressure_step`]'s `large`).
+const MOST_LARGE_DROP: u32 = 1;
 
 /// Sherex AMD: `LARP_AUTO_TEXTURES=0` turns the automatic drop off.
 fn auto_textures_enabled() -> bool {
@@ -306,19 +339,21 @@ fn auto_textures_enabled() -> bool {
 /// Sherex AMD: once a second (`crate::hostmem` `second`). On a card whose
 /// budget is under [`SHARE_UNDER`] (8 GB cards), takes streamed textures a
 /// level coarser while the card's memory stays over the target and gives the
-/// level back once there is room again ([`pressure_step`]). It is the texture
+/// level back once there is room again ([`pressure_step`]); on a larger card,
+/// one level only, while the use stays past the budget itself. It is the texture
 /// detail's own path ([`ask_texture_drop`]): the title streams the levels by
 /// its own choice, so the card's memory and the PC's both shrink; nothing is
 /// moved to the PC's memory. The player's choice holds where it drops more.
 pub(crate) fn pressure_second() {
-    if !auto_textures_enabled() || !TEXTURE_DROP_PLACED.load(Relaxed) || !tight_budget() {
+    if !auto_textures_enabled() || !TEXTURE_DROP_PLACED.load(Relaxed) {
         return;
     }
     let Some(f) = figures() else { return };
+    let large = !tight_budget();
     let auto = AUTO_DROP.load(Relaxed) as u32;
     let mut p = PRESSURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let player = (TEXTURE_DROP.load(Relaxed) as u32).min(MOST_TEXTURE_DROP);
-    let Some(next) = pressure_step(&mut p, f, auto, player) else { return };
+    let Some(next) = pressure_step(&mut p, f, auto, player, large) else { return };
     AUTO_DROP.store(u64::from(next), Relaxed);
     tracing::info!(
         used_mb = f.used >> 20,
@@ -433,6 +468,11 @@ static AMD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(f
 /// The host device is AMD's under Windows (said once, when it is made).
 pub(crate) fn set_amd(on: bool) {
     AMD.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Sherex AMD: whether the host device is AMD's under Windows ([`set_amd`]).
+pub(crate) fn amd() -> bool {
+    AMD.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Sherex AMD (from jaxe AMD / clancy-larp): whether the small buffer-object
@@ -556,7 +596,7 @@ mod tests {
     fn run(p: &mut Pressure, used: u64, auto: u32, player: u32, secs: u32) -> Option<u32> {
         let mut out = None;
         for _ in 0..secs {
-            if let Some(n) = pressure_step(p, eight(used), auto, player) {
+            if let Some(n) = pressure_step(p, eight(used), auto, player, false) {
                 out = Some(n);
                 break;
             }
@@ -570,9 +610,9 @@ mod tests {
         // Over the target for 4 s: nothing yet.
         assert_eq!(run(&mut p, 7 * GB + GB / 2, 0, 0, PRESSURE_OVER_SECS - 1), None);
         // A second under the target resets the count.
-        assert_eq!(pressure_step(&mut p, eight(6 * GB + GB / 2), 0, 0), None);
+        assert_eq!(pressure_step(&mut p, eight(6 * GB + GB / 2), 0, 0, false), None);
         assert_eq!(run(&mut p, 7 * GB + GB / 2, 0, 0, PRESSURE_OVER_SECS - 1), None);
-        assert_eq!(pressure_step(&mut p, eight(7 * GB + GB / 2), 0, 0), Some(1));
+        assert_eq!(pressure_step(&mut p, eight(7 * GB + GB / 2), 0, 0, false), Some(1));
         assert_eq!(p.cooldown, PRESSURE_COOLDOWN_SECS);
     }
 
@@ -608,7 +648,7 @@ mod tests {
         assert_eq!(run(&mut p, 6 * GB + 900 * (1 << 20), 1, 0, 1000), None);
         // Well under it for two minutes: one level back.
         assert_eq!(run(&mut p, 5 * GB, 1, 0, PRESSURE_UNDER_SECS - 1), None);
-        assert_eq!(pressure_step(&mut p, eight(5 * GB), 1, 0), Some(0));
+        assert_eq!(pressure_step(&mut p, eight(5 * GB), 1, 0, false), Some(0));
         // At 0 nothing more is given back.
         assert_eq!(run(&mut p, 5 * GB, 0, 0, 1000), None);
     }
@@ -638,6 +678,42 @@ mod tests {
             assert_eq!(placement_cap(budget, true), budget / 10 * 8, "budget {} MB", budget >> 20);
             assert_eq!(placement_cap(budget, false), budget / 10 * 8);
         }
+    }
+
+    /// A 16 GB card with other programs open (RX 9070 XT log): ~13.2 GB.
+    fn sixteen(used: u64) -> Figures {
+        let budget = 13509 << 20;
+        Figures { budget, system: budget, used }
+    }
+
+    #[test]
+    fn a_large_card_drops_one_level_only_past_its_budget() {
+        let mut p = Pressure::default();
+        let step = |p: &mut Pressure, used: u64, auto: u32, secs: u32| {
+            (0..secs).find_map(|_| pressure_step(p, sixteen(used), auto, 0, true))
+        };
+        // Over the target, under the budget: the quality holds.
+        assert_eq!(step(&mut p, 13400 << 20, 0, 1000), None);
+        // Past the budget for the seconds: one level.
+        assert_eq!(step(&mut p, 13600 << 20, 0, PRESSURE_OVER_SECS), Some(1));
+        // Never a second one, even far past it.
+        assert_eq!(step(&mut p, 15 * GB, 1, 1000), None);
+        // Room again: given back.
+        assert_eq!(step(&mut p, 9 * GB, 1, PRESSURE_COOLDOWN_SECS + PRESSURE_UNDER_SECS), Some(0));
+    }
+
+    #[test]
+    fn the_heaps_are_held_at_a_few_frames_of_textures_only() {
+        // At or under the target nothing is asked.
+        assert_eq!(sixteen(11 * GB).heap_free_asked(), 0);
+        // Past the budget: a sixty-fourth of it, not the whole overage
+        // (which once dropped every kept texture at every frame).
+        let f = sixteen(13516 << 20);
+        assert_eq!(f.heap_free_asked(), f.budget / 64);
+        assert!(f.heap_free_asked() <= HEAP_FREE_MOST);
+        // An 8 GB card: at least the floor.
+        let f = eight(8 * GB);
+        assert_eq!(f.heap_free_asked(), (f.budget / 64).max(HEAP_FREE_LEAST));
     }
 
     #[test]

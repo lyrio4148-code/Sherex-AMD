@@ -4,7 +4,7 @@
 larp feito só para NVIDIA; em placa AMD ela cai. O Sherex AMD junta o **motor da VODKA** (a parte de processador, de onde vêm os
 ganhos dela) com o **tradutor de shaders do canal AMD do larp** e corrige a trava que a VODKA tem em placa AMD.
 
-**Versão atual: Sherex AMD 1.14.28, base VODKA 0.5.5**. Anterior: **Sherex AMD 1.13.28**, **1.12.28**, **1.11.28**, **1.10.28** e **1.9.28** (0.5.5) e **1.7.28** (0.5.4). Versão de teste: **Sherex RDNA 1.13.28**, a edição para placas AMD mais antigas (antes: Sherex AMD 1.8.28 e Sherex RDNA 1.8.28 de teste) (antes: 1.6.28 e 1.5.28 também sobre a 0.5.4, 1.4.28 e 1.3.28 também sobre a 0.5.2, 1.2.28 sobre a VODKA 0.5.1, 0.1.28 sobre a 0.5.0, 0.28 sobre a 0.4.14).
+**Versão atual: Sherex AMD 1.15.28, base VODKA 0.5.5**. Anterior: **Sherex AMD 1.14.28**, **1.13.28**, **1.12.28**, **1.11.28**, **1.10.28** e **1.9.28** (0.5.5) e **1.7.28** (0.5.4). Versão de teste: **Sherex RDNA 1.13.28**, a edição para placas AMD mais antigas (antes: Sherex AMD 1.8.28 e Sherex RDNA 1.8.28 de teste) (antes: 1.6.28 e 1.5.28 também sobre a 0.5.4, 1.4.28 e 1.3.28 também sobre a 0.5.2, 1.2.28 sobre a VODKA 0.5.1, 0.1.28 sobre a 0.5.0, 0.28 sobre a 0.4.14).
 O "28" do fim é o nome do Sherex e nunca muda: as versões seguem 1.3.28, 1.4.28, 1.5.28...
 
 Feito e jogado numa **RX 6600 8 GB** (Ryzen 5 5600G, 16 GB de RAM, Windows 11, sem SAM/ReBAR), console Series S, 1080p com FSR 4.
@@ -20,6 +20,17 @@ Feito e jogado numa **RX 6600 8 GB** (Ryzen 5 5600G, 16 GB de RAM, Windows 11, s
   - O launcher dela só atualiza para versões RDNA.
   - O launcher principal indica o Sherex RDNA como a versão ideal quando reconhece uma dessas placas, mas **nunca troca de edição sozinho**: você escolhe em Versões.
   - Ainda está em teste: os objetos que o jogo desenha com mesh shaders ainda não aparecem nessas placas, e o ray tracing em hardware fica desligado.
+
+## Novo na 1.15.28
+
+- **FSR 3x e 4x (experimental)**: o FSR gera o quadro do meio e o Sherex monta os outros a partir dos vetores de movimento do jogo. Pode aparecer borrão ou "fantasma" na borda do que se mexe rápido. Se o passo do Sherex falhar, volta sozinho para 2x.
+- **3x e 4x com qualquer gerador**, e trocar de gerador não derruba mais para 2x. O XeSS continua em 2x em placa AMD (limite da biblioteca da Intel).
+- **Menos engasgos**: o motor não joga mais fora as texturas guardadas a cada quadro e guarda menos quando a memória de vídeo estoura (~32 MB no lugar de ~256 MB). A varredura de memória feita para o cache de shaders da NVIDIA não roda mais em AMD (levava até 16 s por minuto nos primeiros minutos de jogo e causava engasgos).
+- **Placas de 16 GB** (como a RX 9070 XT): as texturas distantes baixam 1 nível só quando a memória de vídeo estoura, e voltam quando sobra memória.
+- **Fim do travamento com "Desativar ray tracing"**: em placa AMD a GPU parava (erro 0x887A0006) uns 10 s depois de entrar no mundo. A opção saiu do launcher e, em placa AMD, o motor mantém o ray tracing ligado, também pelo JOGAR-sem-launcher.cmd e em configurações antigas.
+- **Nova opção "Corrigir brilhos na água e no vidro"** (desligada por padrão): tira as manchas verdes e os brilhos coloridos na água, nos vidros e nos carros, usando cerca de 800 MB a mais da placa. Em placas de 8 GB, o jogo baixa sozinho as texturas mais distantes para caber.
+- **Relatório de crash**: quando o jogo cai, o console do launcher mostra a causa, a placa, o FPS e a memória de vídeo antes da queda, os erros e dicas para AMD. O relatório fica salvo em `logs\crashes`, com um .zip pronto para mandar, e o botão **Relatório de crash** abre a pasta.
+- **Menu F10 em português**, no idioma do launcher.
 
 ## Novo na 1.14.28
 

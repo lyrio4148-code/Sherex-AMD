@@ -95,13 +95,20 @@ pub struct LaunchOptions {
     pub exclusive_fullscreen: bool,
     /// Sherex AMD: ray tracing off in the whole game (`LARP_RT=off`, rays against an empty
     /// structure: no BVH builds, no structure memory on the card), and the F10 ray-traced
-    /// options at their lowest. Off by default.
+    /// options at their lowest. Not offered since 1.15.28: an AMD card hung at the first frames
+    /// that traced (an RX 6600, 4 times in 4); a saved one is turned off at the load
+    /// ([`Config::load`]), and the player's own ray-tracing values come back.
     pub rt_off: bool,
     /// Sherex AMD: the alias pool's resources share more memory on the card
     /// (`LARP_ALIAS_OVERLAP_LIMIT=0`: 512 instead of ~1,330 MB on an 8 GB card), which can bring
     /// back bright coloured sparkles on glass, cars and water edges when the picture changes.
     /// Off by default (since 1.11.28; 1.10.28 had it on for cards under 10 GB).
     pub vram_saver: bool,
+    /// Sherex AMD: on a card under 10 GB, the alias pool's common-byte overlap limit stays on
+    /// (`LARP_ALIAS_OVERLAP_LIMIT` unset: ~1,330 MB instead of 512 on an 8 GB card): no bright
+    /// coloured sparkles or green patches on water, glass and cars. Off by default; on 8 GB the
+    /// streamed textures go a level or two lower to fit. `vram_saver` wins.
+    pub water_fix: bool,
     /// Sherex AMD: how a picture of another aspect than the monitor's fills it: "stretch" (the whole
     /// monitor, `LARP_BORDERLESS_STRETCH=1`; exclusive fullscreen asks the screen to stretch),
     /// "crop" (borderless: enlarged keeping its aspect, the sides past the monitor cut,
@@ -155,6 +162,7 @@ impl Default for LaunchOptions {
             exclusive_fullscreen: false,
             rt_off: false,
             vram_saver: false,
+            water_fix: false,
             fill_screen: "stretch".into(),
         }
     }
@@ -278,6 +286,11 @@ impl Config {
                 }
                 if config.launch.rt != "hardware" {
                     config.launch.rt = "hardware".into();
+                    dirty = true;
+                }
+                // Sherex AMD: "Desativar ray tracing" hung AMD cards (`LaunchOptions::rt_off`).
+                if config.launch.rt_off {
+                    config.launch.rt_off = false;
                     dirty = true;
                 }
                 dirty |= migrate_sherex_defaults(&mut config.launch);
@@ -566,6 +579,18 @@ mod tests {
             config.validate().unwrap_err().to_string(),
             "Choose a supported DLSS INT8 mode"
         );
+    }
+
+    #[test]
+    fn a_saved_rt_off_is_turned_off() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("launcher-config.json"),
+            r#"{"launch": {"rtOff": true}}"#,
+        )
+        .unwrap();
+        let loaded = Config::load(dir.path()).unwrap();
+        assert!(!loaded.launch.rt_off);
     }
 
     #[test]

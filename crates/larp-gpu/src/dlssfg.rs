@@ -116,8 +116,11 @@ const OVER_REST: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOU
 const FAILURES_TO_GIVE_UP: u32 = 8;
 
 /// The frames FSR generates to one of the title's: the one between two of
-/// them (`frame-interpolation.md`).
-const FSR_MOST: u32 = 1;
+/// them (`frame-interpolation.md`); Sherex AMD: up to three, the others
+/// made by the layer's pass ([`crate::fsrmfg`]) unless `LARP_FSR_MFG=0`.
+fn fsr_most() -> u32 {
+    if crate::fsrmfg::on() { crate::fsrmfg::MOST } else { 1 }
+}
 
 /// What generates the frames.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -472,7 +475,7 @@ fn available_fsr() -> Result<u32, String> {
         return Err("AMD's FidelityFX runtime offers no frame generation on this card".to_owned());
     }
     let _ = FSR_VERSIONS.set(versions);
-    Ok(FSR_MOST)
+    Ok(fsr_most())
 }
 
 /// What the layer's answer to the title's upscaler dispatch (DLSS's or
@@ -1441,7 +1444,10 @@ pub(crate) fn present(
     if p.refused == Some(wanted) {
         return aside(p, failed);
     }
-    let Some(pictures) = p.pictures_for(size, format, each as usize, over) else {
+    // FSR's own picture, and where it goes among the generated ones (`crate::fsrmfg`).
+    let fsr_slot = crate::fsrmfg::fsr_slot(each as usize);
+    let mut extras = each > 1;
+    let Some(pictures) = p.pictures_for(size, format, crate::fsrmfg::pictures(each as usize), over) else {
         give_up(generator, format_args!("no textures for the generated frames"));
         return aside(p, failed);
     };
@@ -1495,7 +1501,7 @@ pub(crate) fn present(
                     depth: &inputs.copies.depth,
                     vectors: &inputs.copies.vectors,
                     picture: &pictures.kept,
-                    output: &pictures.generated[0],
+                    output: &pictures.generated[fsr_slot],
                     size,
                     format,
                     render: inputs.render,
@@ -1511,6 +1517,18 @@ pub(crate) fn present(
                     forward,
                 };
                 failure = feature.context.generate(list, &frame).err();
+                if extras && failure.is_none() {
+                    let more = crate::fsrmfg::Frame {
+                        fsr: &pictures.generated[fsr_slot],
+                        title: &pictures.kept,
+                        vectors: &inputs.copies.vectors,
+                        vectors_size: inputs.vectors_size,
+                        vectors_scale: inputs.vectors_scale,
+                        size,
+                        format,
+                    };
+                    extras = crate::fsrmfg::record(list, &more, &pictures.generated, each as usize);
+                }
                 let to_show: Vec<_> = pictures
                     .generated
                     .iter()
@@ -1562,13 +1580,16 @@ pub(crate) fn present(
     p.anew = false;
     p.earlier = Some(view);
     RESETS.fetch_add(u64::from(reset), Relaxed);
+    // Without the layer's pass only FSR's own is shown (2x).
+    let shown: Vec<usize> = if extras || each <= 1 { (0..each as usize).collect() } else { vec![fsr_slot] };
+    let each = shown.len() as u32;
     GENERATED[generator.index()].fetch_add(u64::from(each), Relaxed);
     // The first generated frame now; the others and the title's own at
     // even steps of its frame time.
-    p.show(host, Shown::Generated(0));
+    p.show(host, Shown::Generated(shown[0]));
     let step = p.interval / (each + 1);
-    for k in 1..each {
-        p.waiting.push_back((now + step * k, Shown::Generated(k as usize)));
+    for (k, &slot) in shown.iter().enumerate().skip(1) {
+        p.waiting.push_back((now + step * k as u32, Shown::Generated(slot)));
     }
     p.waiting.push_back((now + step * each, Shown::Kept));
     drop(presenting);

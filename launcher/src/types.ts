@@ -59,6 +59,8 @@ export interface LaunchOptions {
   rtOff: boolean
   /** Sherex AMD: LARP_ALIAS_OVERLAP_LIMIT=0 (less VRAM, may bring sparkles back). */
   vramSaver: boolean
+  /** Sherex AMD: keeps LARP_ALIAS_OVERLAP_LIMIT on a card under 10 GB (no sparkles on water, more VRAM). */
+  waterFix: boolean
   /** Sherex AMD: a picture of another aspect than the monitor's: 'stretch', 'crop' or 'bars'. */
   fillScreen: string
 }
@@ -175,6 +177,16 @@ export interface LogLine {
 export interface StoredLogLine extends LogLine {
   category: 'game' | 'shaders'
   timestamp: string
+}
+
+/** Sherex AMD: the latest crash report (`crashreport::Last`). */
+export interface LastCrash {
+  /** When its session started (`11/12/2026 12:43:54`). */
+  when: string
+  /** Whether that session was the last one (nothing ran after it). */
+  fresh: boolean
+  /** The lines the console showed at its end. */
+  lines: string[]
 }
 
 export interface Package {

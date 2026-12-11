@@ -71,8 +71,6 @@ rem set "LARP_ALIAS_OVERLAP_LIMIT=0"
 set "LARP_ANTILAG=1"
 rem Controle no slot do jogador (teclado e mouse desligados no jogo). Troque para 1 para jogar no teclado.
 set "LARP_MNK=0"
-rem Para desligar o ray tracing no jogo inteiro (mais FPS, luz mais simples), tire o "rem" da linha abaixo.
-rem set "LARP_RT=off"
 set "CARIMBO="
 for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "CARIMBO=%%i"
 if not defined CARIMBO set "CARIMBO=sem-data"

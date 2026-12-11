@@ -53,6 +53,7 @@ import type {
   Config,
   Definition,
   Hardware,
+  LastCrash,
   LaunchOptions,
   LiveTelemetry,
   LogFilter,
@@ -260,15 +261,17 @@ function isIntelGpu(): boolean {
 }
 
 function frameGenerationOptions(): SegmentedOption[] {
+  // Sherex AMD: 3×/4× can be picked with every generator again; each makes what it can on this
+  // GPU (the engine holds the count to it).
   const gen = settingValue('frame_generator')
   const xessNonIntel = gen === 'xess' && !isIntelGpu()
-  const fsrOnly2x = gen === 'fsr'
-  if (!xessNonIntel && !fsrOnly2x) return segmentedTitleControls.frame_generation
-  const reason = fsrOnly2x
-    ? 'FSR Frame Generation supports 2× only.'
-    : 'Intel XeSS Frame Generation runs at 2× on NVIDIA/AMD GPUs (3×/4× require Intel Arc).'
+  const fsrWarp = gen === 'fsr'
+  if (!xessNonIntel && !fsrWarp) return segmentedTitleControls.frame_generation
+  const reason = fsrWarp
+    ? t('AMD FSR makes the middle frame; at 3×/4× Sherex makes the others from the motion vectors (experimental).', 'O FSR da AMD gera o quadro do meio; em 3×/4× o Sherex monta os outros pelos vetores de movimento (experimental).')
+    : t('Intel XeSS makes 2× on NVIDIA/AMD GPUs (3×/4× on Intel Arc).', 'O XeSS da Intel gera 2× em NVIDIA/AMD (3×/4× nas Intel Arc).')
   return segmentedTitleControls.frame_generation.map(opt =>
-    opt.value === '3x' || opt.value === '4x' ? { ...opt, disabled: true, title: reason } : opt,
+    opt.value === '3x' || opt.value === '4x' ? { ...opt, title: reason } : opt,
   )
 }
 
@@ -554,14 +557,7 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
   else values[key] = nextValue
   pendingSettingWrites[key] = nextValue
 
-  // Clamp 3x/4x down to 2x when switching to a generator that caps this GPU at 2x.
-  if (key === 'frame_generator' && (nextValue === 'fsr' || (nextValue === 'xess' && !isIntelGpu()))) {
-    const fg = settingValue('frame_generation')
-    if (fg === '3x' || fg === '4x') {
-      values.frame_generation = '2x'
-      pendingSettingWrites.frame_generation = '2x'
-    }
-  }
+  // Sherex AMD: 3×/4× stay as picked with any generator (the engine makes what the GPU can).
 
   const readable = label ?? definitions.get(key)?.label ?? key
   const valLabel = nextValue === 'default' ? 'Auto' : formatChoiceLabel(nextValue)
@@ -1225,9 +1221,9 @@ function renderQuickGraphicsInner(): string {
       ${row(
         'Frame generation',
         !fgOff && gen === 'xess' && !isIntelGpu()
-          ? 'Intel XeSS runs at 2× on NVIDIA/AMD (3×/4× require Intel Arc).'
+          ? t('Intel XeSS makes 2× on NVIDIA/AMD (3×/4× on Intel Arc).', 'O XeSS gera 2× em NVIDIA/AMD (3×/4× nas Intel Arc).')
           : !fgOff && gen === 'fsr'
-            ? 'AMD FSR inserts 1 generated frame (2×) on any GPU.'
+            ? t('AMD FSR: 2× on any GPU; 3×/4× with Sherex frames (experimental).', 'FSR da AMD: 2× em qualquer placa; 3×/4× com quadros do Sherex (experimental).')
             : 'Inserts generated frames between rendered ones.',
         renderSegmentedHtml('setting', 'frame_generation', fg, frameGenerationOptions()) +
           renderSegmentedHtml('setting', 'frame_generator', gen, segmentedTitleControls.frame_generator, fgOff),
@@ -2710,6 +2706,7 @@ function renderConsole(): string {
           <button type="button" class="btn sm" id="copy-logs-btn" data-action="copy-logs">${icons.copy}<span>Copy</span></button>
           <button type="button" class="btn sm" data-action="clear-logs">Clear</button>
           <button type="button" class="btn sm" data-action="open-logs">${icons.folder}<span>Open Logs Folder</span></button>
+          <button type="button" class="btn sm" data-action="open-crash-report">${icons.info}<span>Crash Report</span></button>
         </div>
       </div>
       <div class="console-surface">
@@ -2750,6 +2747,21 @@ function appendConsoleLines(lines: StoredLogLine[], reset = false): void {
     const jump = el('jump-latest')
     if (jump) jump.hidden = true
   }
+}
+
+/** Sherex AMD: the last session ended in a crash, and the launcher was closed (or its page
+ *  reloaded) since: its crash report goes back in the console. */
+async function showLastCrash(): Promise<void> {
+  const last = await invoke<LastCrash | null>('last_crash').catch(() => null)
+  if (!last?.fresh || logLines.length > 0) return
+  const timestamp = last.when.split(' ')[1] ?? formatTimestamp()
+  const heading = t(`The last session (${last.when}) ended in a crash:`, `A última sessão (${last.when}) terminou em crash:`)
+  const stamped = [heading, ...last.lines].map(
+    (text): StoredLogLine => ({ source: 'launcher', text, category: 'game', timestamp }),
+  )
+  logLines.push(...stamped)
+  updateConsoleFilterCounts()
+  if (tab === 'Console') appendConsoleLines(stamped)
 }
 
 /* ============================================================================
@@ -3317,7 +3329,8 @@ async function launchProcess(kind: ProcessKind): Promise<void> {
   try {
     await flushSettingWrites()
     await Promise.all([configQueue, settingsQueue])
-    await invoke<void>('start_process', { config, kind, changes: {} })
+    // Sherex AMD: the language the launcher shows is the one the menu over the game (F10) speaks.
+    await invoke<void>('start_process', { config, kind, changes: {}, lang })
   } catch (error) {
     telemetry.startedAt = null
     // Sherex AMD: the preparation did not start; its window shows nothing to wait for.
@@ -4145,6 +4158,9 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     case 'open-logs':
       await invoke<void>('open_logs')
+      break
+    case 'open-crash-report':
+      await invoke<void>('open_crash_report')
       break
     case 'open-link':
       await invoke<void>('open_link', { name: triggerBtn?.dataset.link ?? '' })
@@ -5584,7 +5600,14 @@ async function main(): Promise<void> {
         telemetry.startedAt = null
         if (process.failed && process.message) {
           const refined = refineFailureNotice(process.message)
-          setNotice(refined.text, true, refined.actions)
+          // Sherex AMD: a game or preparation that failed left a crash report (with its log).
+          const actions =
+            process.kind === 'profile'
+              ? refined.actions
+              : refined.actions.map(a =>
+                  a.action === 'open-logs' ? { label: 'Open Crash Report', action: 'open-crash-report' } : a,
+                )
+          setNotice(refined.text, true, actions)
         } else {
           setNotice(process.message, process.failed)
         }
@@ -5630,6 +5653,7 @@ async function main(): Promise<void> {
   applyThemeToDocument(config.theme)
   wireEvents()
   renderPane()
+  void showLastCrash()
   void syncWindowMaxState()
   void applyUiScale()
   window.addEventListener('resize', () => {

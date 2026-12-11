@@ -88,7 +88,7 @@ fn install_id(base: &Path) -> String {
 }
 
 /// `text` without the Windows user's folder, user name and computer name.
-fn anonymize(text: &str) -> String {
+pub(crate) fn anonymize(text: &str) -> String {
     let mut text = text.to_owned();
     for (var, stand_in) in [("USERPROFILE", "%USERPROFILE%"), ("USERNAME", "<user>"), ("COMPUTERNAME", "<pc>")] {
         if let Ok(value) = std::env::var(var)
@@ -119,22 +119,23 @@ fn ends(text: &str, head: usize, tail: usize) -> String {
     format!("{}\n[... {} MB do meio do log omitidos ...]\n{}", &text[..a], (b - a) >> 20, &text[b..])
 }
 
-fn zip(log: &str, summary: &str) -> Result<Vec<u8>> {
+fn zip(log: &str, name: &str, text: &str) -> Result<Vec<u8>> {
     use zip::write::SimpleFileOptions;
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    writer.start_file("resumo.txt", options)?;
-    writer.write_all(summary.as_bytes())?;
+    writer.start_file(name, options)?;
+    writer.write_all(text.as_bytes())?;
     writer.start_file("sessao.log", options)?;
     writer.write_all(log.as_bytes())?;
     Ok(writer.finish()?.into_inner())
 }
 
-/// The session's log and summary, zipped under `MAX_ZIP` (the middle of a long log left out).
-fn package(log: &str, summary: &str) -> Result<Vec<u8>> {
+/// The session's log and a text beside it (`name`: its summary, or a crash report), zipped under
+/// `MAX_ZIP` (the middle of a long log left out).
+pub(crate) fn package(log: &str, name: &str, text: &str) -> Result<Vec<u8>> {
     let mut keep = 64usize << 20;
     loop {
-        let bytes = zip(&ends(log, keep / 8, keep - keep / 8), summary)?;
+        let bytes = zip(&ends(log, keep / 8, keep - keep / 8), name, text)?;
         if bytes.len() <= MAX_ZIP || keep < (1 << 20) {
             return Ok(bytes);
         }
@@ -148,7 +149,7 @@ pub struct Ended<'a> {
     pub failed: bool,
 }
 
-fn summary(base: &Path, ended: &Ended) -> String {
+pub(crate) fn summary(base: &Path, ended: &Ended) -> String {
     let pc = crate::compat::Pc::detect();
     let hardware = crate::hardware::detect();
     let os = serde_json::to_value(&hardware).ok().and_then(|v| v["os"].as_str().map(str::to_owned)).unwrap_or_default();
@@ -191,7 +192,7 @@ fn send(base: &Path, path: &Path, ended: &Ended) -> Result<()> {
     let Some(url) = webhook(base) else { return Ok(()) };
     let log = anonymize(&String::from_utf8_lossy(&fs::read(path).context("Reading the session log")?));
     let summary = summary(base, ended);
-    let zip = package(&log, &summary)?;
+    let zip = package(&log, "resumo.txt", &summary)?;
     let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("sessao").to_owned() + ".zip";
     let mut content = summary.clone();
     if content.chars().count() > 1900 {
@@ -265,7 +266,7 @@ mod tests {
                 char::from(b'!' + (x % 90) as u8)
             })
             .collect();
-        assert!(package(&log, "resumo").unwrap().len() <= MAX_ZIP);
+        assert!(package(&log, "resumo.txt", "resumo").unwrap().len() <= MAX_ZIP);
     }
 
     #[test]

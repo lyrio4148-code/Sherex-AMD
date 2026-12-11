@@ -3,6 +3,11 @@
 //! it), drawn here by hand. `#` is a pixel set; rows top to bottom, split
 //! by `/`. [`glyph`] smooths them to ten by eighteen (Scale2x), which
 //! rounds the diagonals.
+//!
+//! Sherex AMD: and the accented letters Portuguese writes ([`ACCENTED`]), for
+//! the settings menu in Portuguese (`larp_hle` `settings::pt`): the accent in
+//! the two rows above a small letter; a capital is drawn five rows high under
+//! its accent.
 
 /// Glyphs from 0x20 (space) to 0x7E (tilde).
 const GLYPHS: [&str; 95] = [
@@ -103,6 +108,40 @@ const GLYPHS: [&str; 95] = [
     "...../...../.#.../#.#.#/...#./...../...../...../.....", // ~
 ];
 
+/// Sherex AMD: the accented letters of Portuguese, as [`GLYPHS`] draws.
+const ACCENTED: [(char, &str); 30] = [
+    ('á', "...#./..#../.###./....#/.####/#...#/.####/...../....."),
+    ('à', ".#.../..#../.###./....#/.####/#...#/.####/...../....."),
+    ('â', "..#../.#.#./.###./....#/.####/#...#/.####/...../....."),
+    ('ã', ".##.#/#..#./.###./....#/.####/#...#/.####/...../....."),
+    ('é', "...#./..#../.###./#...#/#####/#..../.###./...../....."),
+    ('ê', "..#../.#.#./.###./#...#/#####/#..../.###./...../....."),
+    ('í', "...#./..#../...../.##../..#../..#../.###./...../....."),
+    ('ó', "...#./..#../.###./#...#/#...#/#...#/.###./...../....."),
+    ('ô', "..#../.#.#./.###./#...#/#...#/#...#/.###./...../....."),
+    ('õ', ".##.#/#..#./.###./#...#/#...#/#...#/.###./...../....."),
+    ('ú', "...#./..#../#...#/#...#/#...#/#..##/.##.#/...../....."),
+    ('ü', "...../.#.#./#...#/#...#/#...#/#..##/.##.#/...../....."),
+    ('ç', "...../...../.###./#..../#..../#...#/.###./..#../.#..."),
+    ('Á', "...#./..#../.###./#...#/#####/#...#/#...#/...../....."),
+    ('À', ".#.../..#../.###./#...#/#####/#...#/#...#/...../....."),
+    ('Â', "..#../.#.#./.###./#...#/#####/#...#/#...#/...../....."),
+    ('Ã', ".##.#/#..#./.###./#...#/#####/#...#/#...#/...../....."),
+    ('É', "...#./..#../#####/#..../####./#..../#####/...../....."),
+    ('Ê', "..#../.#.#./#####/#..../####./#..../#####/...../....."),
+    ('Í', "...#./..#../.###./..#../..#../..#../.###./...../....."),
+    ('Ó', "...#./..#../.###./#...#/#...#/#...#/.###./...../....."),
+    ('Ô', "..#../.#.#./.###./#...#/#...#/#...#/.###./...../....."),
+    ('Õ', ".##.#/#..#./.###./#...#/#...#/#...#/.###./...../....."),
+    ('Ú', "...#./..#../#...#/#...#/#...#/#...#/.###./...../....."),
+    ('Ü', ".#.#./...../#...#/#...#/#...#/#...#/.###./...../....."),
+    ('Ç', ".###./#...#/#..../#..../#..../#...#/.###./..#../.#..."),
+    ('º', ".###./.#.#./.###./...../.###./...../...../...../....."),
+    ('ª', ".###./...#./.####/.#..#/.####/...../.###./...../....."),
+    ('°', ".##../#..#./.##../...../...../...../...../...../....."),
+    ('·', "...../...../...../..#../...../...../...../...../....."),
+];
+
 /// A glyph's size before smoothing.
 pub(crate) const WIDTH: usize = 5;
 pub(crate) const HEIGHT: usize = 9;
@@ -111,15 +150,15 @@ pub(crate) const HEIGHT: usize = 9;
 /// what the font does not have.
 fn rows(c: char) -> [u8; HEIGHT] {
     let code = c as u32;
-    if !(0x20..0x7F).contains(&code) {
+    let drawn = if (0x20..0x7F).contains(&code) {
+        GLYPHS[(code - 0x20) as usize]
+    } else if let Some(&(_, drawn)) = ACCENTED.iter().find(|(letter, _)| *letter == c) {
+        drawn
+    } else {
         return [0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F, 0, 0];
-    }
+    };
     let mut out = [0u8; HEIGHT];
-    for (row, text) in GLYPHS[(code - 0x20) as usize]
-        .split('/')
-        .enumerate()
-        .take(HEIGHT)
-    {
+    for (row, text) in drawn.split('/').enumerate().take(HEIGHT) {
         out[row] = text
             .bytes()
             .fold(0, |bits, b| (bits << 1) | u8::from(b == b'#'));
@@ -172,4 +211,27 @@ pub(crate) fn glyph(c: char) -> [[bool; 2 * WIDTH]; 2 * HEIGHT] {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every glyph is nine rows of five pixels, and an accented one is not the box.
+    #[test]
+    fn the_glyphs_are_whole() {
+        for drawn in GLYPHS.iter().chain(ACCENTED.iter().map(|(_, drawn)| drawn)) {
+            let rows: Vec<&str> = drawn.split('/').collect();
+            assert_eq!(rows.len(), HEIGHT, "{drawn}");
+            assert!(rows.iter().all(|row| row.len() == WIDTH && row.bytes().all(|b| b == b'#' || b == b'.')), "{drawn}");
+        }
+        let unknown = rows('\u{2192}');
+        for c in "áàâãéêíóôõúüçÁÉÍÓÚÃÕÇ".chars() {
+            assert_ne!(rows(c), unknown, "{c}");
+        }
+        // The accent stands above a small letter's body.
+        assert_ne!(rows('ã')[0], 0);
+        assert_eq!(rows('ã')[2..], rows('a')[2..]);
+        assert_eq!(rows('ç')[..7], rows('c')[..7]);
+    }
 }

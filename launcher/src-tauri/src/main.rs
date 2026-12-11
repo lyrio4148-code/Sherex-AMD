@@ -4,6 +4,7 @@ mod bindings;
 mod cleanup;
 mod compat;
 mod config;
+mod crashreport;
 mod hardware;
 mod logshare;
 mod pcsetup;
@@ -161,13 +162,14 @@ fn start_process(
     config: Config,
     kind: process::Kind,
     changes: Values,
+    lang: Option<String>,
 ) -> Reply<()> {
     let _operation = state
         .operations
         .try_lock()
         .map_err(|_| "Runtime installation is in progress".to_owned())?;
     let _settings = state.settings_io.lock().unwrap();
-    reply(state.runner.start(app, &state.base, config, kind, changes))
+    reply(state.runner.start(app, &state.base, config, kind, changes, lang.as_deref()))
 }
 
 /// Sherex AMD: "Limpeza total" (`cleanup`).
@@ -435,6 +437,46 @@ fn open_logs(state: State<'_, Launcher>) -> Reply<()> {
     })())
 }
 
+/// Sherex AMD: the latest crash report, and whether the last session ended in it (`crashreport`).
+#[tauri::command]
+fn last_crash(state: State<'_, Launcher>) -> Option<crashreport::Last> {
+    crashreport::last(&state.base)
+}
+
+/// Sherex AMD: the latest crash report's zip, picked out in Explorer (the folder when there is none).
+#[tauri::command]
+fn open_crash_report(state: State<'_, Launcher>) -> Reply<()> {
+    reply((|| {
+        let dir = crashreport::folder(&state.base);
+        fs::create_dir_all(&dir).context("Creating the crash reports folder")?;
+        let explorer = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .context("The Windows folder could not be located")?
+            .join("explorer.exe");
+        let mut command = process::command(explorer);
+        match crashreport::latest_file(&state.base) {
+            Some(file) => select_in_explorer(&mut command, &file),
+            None => {
+                command.arg(&dir);
+            }
+        }
+        command.spawn().context("Opening the crash reports folder")?;
+        Ok(())
+    })())
+}
+
+/// `explorer.exe /select,"<file>"`: the folder open with `file` picked out.
+#[cfg(windows)]
+fn select_in_explorer(command: &mut std::process::Command, file: &Path) {
+    use std::os::windows::process::CommandExt;
+    command.raw_arg(format!("/select,\"{}\"", file.display()));
+}
+
+#[cfg(not(windows))]
+fn select_in_explorer(command: &mut std::process::Command, file: &Path) {
+    command.arg(file);
+}
+
 /// The build's identity (`build.rs`), kept in the executable as
 /// `VODKA-BUILD-ID:<id>;` for scripts/build-release.ps1 to check.
 #[used]
@@ -513,6 +555,8 @@ fn main() {
             shaders_prepared,
             install_update,
             open_logs,
+            last_crash,
+            open_crash_report,
             open_link,
             pc_checks,
             pc_fix,

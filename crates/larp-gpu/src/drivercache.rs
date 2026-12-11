@@ -31,6 +31,16 @@ pub(crate) fn start() {
         let Some((every, trim)) = switch() else {
             return;
         };
+        // Sherex AMD: the cache is NVIDIA's (DXCache): on an AMD card there is
+        // none to trim, and the walk of the whole address space took 0.4 s
+        // (RX 9070 XT) to 16 s (RX 6600, busy CPU) a minute on an idle-priority
+        // thread holding the address-space lock that the title's commits wait
+        // on: stutters in the first minutes of play. Set LARP_DRIVER_CACHE_TRIM
+        // explicitly to run it anyway.
+        if crate::cardmem::amd() && std::env::var_os("LARP_DRIVER_CACHE_TRIM").is_none() {
+            tracing::info!("driver shader cache trimmer: not on an AMD card (NVIDIA's cache only)");
+            return;
+        }
         if let Err(error) = std::thread::Builder::new()
             .name("larp-driver-cache".into())
             .spawn(move || run(every, trim))
