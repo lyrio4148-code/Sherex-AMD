@@ -4,7 +4,7 @@
 larp feito só para NVIDIA; em placa AMD ela cai. O Sherex AMD junta o **motor da VODKA** (a parte de processador, de onde vêm os
 ganhos dela) com o **tradutor de shaders do canal AMD do larp** e corrige a trava que a VODKA tem em placa AMD.
 
-**Versão atual: Sherex AMD 1.12.28, base VODKA 0.5.5**. Anterior: **Sherex AMD 1.11.28**, **1.10.28** e **1.9.28** (0.5.5) e **1.7.28** (0.5.4). Versão de teste: **Sherex RDNA 1.12.28**, a edição para placas AMD mais antigas (antes: Sherex AMD 1.8.28 e Sherex RDNA 1.8.28 de teste) (antes: 1.6.28 e 1.5.28 também sobre a 0.5.4, 1.4.28 e 1.3.28 também sobre a 0.5.2, 1.2.28 sobre a VODKA 0.5.1, 0.1.28 sobre a 0.5.0, 0.28 sobre a 0.4.14).
+**Versão atual: Sherex AMD 1.13.28, base VODKA 0.5.5**. Anterior: **Sherex AMD 1.12.28**, **1.11.28**, **1.10.28** e **1.9.28** (0.5.5) e **1.7.28** (0.5.4). Versão de teste: **Sherex RDNA 1.13.28**, a edição para placas AMD mais antigas (antes: Sherex AMD 1.8.28 e Sherex RDNA 1.8.28 de teste) (antes: 1.6.28 e 1.5.28 também sobre a 0.5.4, 1.4.28 e 1.3.28 também sobre a 0.5.2, 1.2.28 sobre a VODKA 0.5.1, 0.1.28 sobre a 0.5.0, 0.28 sobre a 0.4.14).
 O "28" do fim é o nome do Sherex e nunca muda: as versões seguem 1.3.28, 1.4.28, 1.5.28...
 
 Feito e jogado numa **RX 6600 8 GB** (Ryzen 5 5600G, 16 GB de RAM, Windows 11, sem SAM/ReBAR), console Series S, 1080p com FSR 4.
@@ -20,6 +20,14 @@ Feito e jogado numa **RX 6600 8 GB** (Ryzen 5 5600G, 16 GB de RAM, Windows 11, s
   - O launcher dela só atualiza para versões RDNA.
   - O launcher principal indica o Sherex RDNA como a versão ideal quando reconhece uma dessas placas, mas **nunca troca de edição sozinho**: você escolhe em Versões.
   - Ainda está em teste: os objetos que o jogo desenha com mesh shaders ainda não aparecem nessas placas, e o ray tracing em hardware fica desligado.
+
+## Novo na 1.13.28
+
+- **Fim da tela preta e das luzes estouradas** ao entrar no mundo ou depois de menus e cortes de câmera: a pausa do ray tracing na entrada dura no máximo uns 10 segundos, qualquer que seja o FPS (antes podia passar de 40 s com FPS baixo), e só se repete depois de 3 s sem ray tracing.
+- **VRAM que não estoura em placas de 8 GB** (quedas bruscas de FPS, principalmente com OBS aberto):
+  - Em placas com menos de 10 GB o limite de sobreposição do alias pool fica desligado, como na 1.11.28 (cerca de 900 MB a menos). Alguns brilhos coloridos em vidros podem voltar quando a tela muda.
+  - A redução automática de textura parte do nível que você escolheu e desce mais um nível quando a placa passa do limite de verdade.
+- Opção **"Economia de VRAM (alias pool)"**: em placas com menos de 10 GB já vem ligada sozinha; nas maiores continua opcional.
 
 ## Novo na 1.12.28
 

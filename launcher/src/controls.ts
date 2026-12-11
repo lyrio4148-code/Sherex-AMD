@@ -271,7 +271,7 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'vramSaver',
     label: 'Economia de VRAM (alias pool)',
-    description: 'Faz os alvos de desenho do jogo dividirem mais memória da placa (512 MB em vez de ~1,3 GB numa placa de 8 GB). Só ligue se a placa estiver estourando a VRAM: pode trazer de volta os brilhos coloridos em vidros, carros e na beira da água quando a tela muda. Vem desligada. Vale na próxima vez que o jogo abrir.',
+    description: 'Faz os alvos de desenho do jogo dividirem mais memória da placa (512 MB em vez de ~1,3 GB). Em placas com menos de 10 GB isso já vem ligado sozinho, porque a VRAM não cabe de outro jeito. Nas placas maiores, só ligue se a VRAM estiver estourando: pode trazer de volta alguns brilhos coloridos em vidros, carros e na beira da água quando a tela muda. Vale na próxima vez que o jogo abrir.',
     control: 'toggle',
   },
   {

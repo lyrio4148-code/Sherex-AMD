@@ -255,6 +255,12 @@ fn made() -> Option<&'static Ready> {
 /// the world (an RX 7600 on Windows 10; most boots into a house): not with those dispatches
 /// dropped, nor with them held back 300 frames. So it is the first tracing frames meeting the
 /// world's loading, not what is traced.
+///
+/// Sherex AMD: held back the scene has no lighting from the tracing (black rooms, blown-out
+/// lights), and at 5-8 fps 300 frames were 40-60 s, re-armed by any 30-frame stretch without (a
+/// menu, a cut). So the hold also ends after the time `LARP_RT_HOLD_FRAMES` takes at 30 fps (300:
+/// 10 s, what was tried safe), never under 60 frames, and re-arms only after a stretch without of
+/// [`HOLD_GAP`] frames and [`HOLD_GAP_MS`] both.
 fn held() -> bool {
     static FRAMES: OnceLock<u64> = OnceLock::new();
     let frames = *FRAMES.get_or_init(|| {
@@ -273,17 +279,60 @@ fn held() -> bool {
         return false;
     }
     static START: AtomicU64 = AtomicU64::new(0);
+    static START_MS: AtomicU64 = AtomicU64::new(0);
     static LAST: AtomicU64 = AtomicU64::new(u64::MAX);
+    static LAST_MS: AtomicU64 = AtomicU64::new(0);
+    static BASE: OnceLock<std::time::Instant> = OnceLock::new();
     let now = crate::frame::current();
+    let ms = BASE.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
     let last = LAST.swap(now, Ordering::Relaxed);
-    if last == u64::MAX || now > last.saturating_add(HOLD_GAP) {
+    let last_ms = LAST_MS.swap(ms, Ordering::Relaxed);
+    if last == u64::MAX || (now > last.saturating_add(HOLD_GAP) && ms.saturating_sub(last_ms) >= HOLD_GAP_MS) {
         START.store(now, Ordering::Relaxed);
+        START_MS.store(ms, Ordering::Relaxed);
     }
-    now < START.load(Ordering::Relaxed) + frames
+    hold_left(
+        frames,
+        now.saturating_sub(START.load(Ordering::Relaxed)),
+        ms.saturating_sub(START_MS.load(Ordering::Relaxed)),
+    )
+}
+
+/// Whether [`held`] still holds `frames_in` frames and `ms_in` ms into a hold of `frames`.
+fn hold_left(frames: u64, frames_in: u64, ms_in: u64) -> bool {
+    frames_in < frames && (frames_in < frames.min(HOLD_LEAST) || ms_in < frames.saturating_mul(1000) / 30)
 }
 
 /// Frames without a dispatch that traces after which [`held`] holds the next ones back again.
 const HOLD_GAP: u64 = 30;
+
+/// Sherex AMD: and the time without, so a few slow frames (a menu, a cut) do not re-arm it.
+const HOLD_GAP_MS: u64 = 3000;
+
+/// Sherex AMD: the fewest frames [`held`] holds, however long they take.
+const HOLD_LEAST: u64 = 60;
+
+#[cfg(test)]
+mod hold_tests {
+    use super::hold_left;
+
+    #[test]
+    fn the_hold_ends_by_frames_or_by_time() {
+        // 300 frames at 30 fps: the frames end it.
+        assert!(hold_left(300, 299, 9_900));
+        assert!(!hold_left(300, 300, 9_990));
+        // At 6 fps: the time ends it after 10 s, not 50.
+        assert!(hold_left(300, 59, 9_900));
+        assert!(hold_left(300, 59, 30_000));
+        assert!(hold_left(300, 61, 9_999));
+        assert!(!hold_left(300, 61, 10_000));
+        // Never under 60 frames.
+        assert!(hold_left(300, 30, 20_000));
+        // A short hold is all frames.
+        assert!(hold_left(40, 39, 60_000));
+        assert!(!hold_left(40, 40, 0));
+    }
+}
 
 fn make_ready() -> Option<Ready> {
     let _zone = larp_tracy::zone!("ray tracing: set-up");

@@ -212,16 +212,24 @@ pub fn ask_texture_drop(levels: u32) {
 /// coarsest stays.
 const MOST_TEXTURE_DROP: u32 = 2;
 
+/// Sherex AMD: the most levels the automatic drop takes while the card's use is
+/// past the budget itself ([`pressure_step`]): the system then moves memory to
+/// the PC's and the frames crawl (RX 6600: 5-10 fps), so every streamed texture
+/// goes to the coarsest band until there is room again.
+const MOST_AUTO_DROP: u32 = 3;
+
 /// The levels below the title's choice; read at every band the title
 /// chooses: the player's, or the automatic drop under VRAM pressure where
 /// that is more ([`pressure_second`]).
 pub fn texture_drop() -> u32 {
-    (TEXTURE_DROP.load(Relaxed).max(AUTO_DROP.load(Relaxed)) as u32).min(MOST_TEXTURE_DROP)
+    let player = (TEXTURE_DROP.load(Relaxed) as u32).min(MOST_TEXTURE_DROP);
+    let auto = (AUTO_DROP.load(Relaxed) as u32).min(MOST_AUTO_DROP);
+    player.max(auto)
 }
 
 /// Sherex AMD: the levels the layer itself takes off the streamed textures
 /// while the card's memory is short ([`pressure_second`]), 0 to
-/// [`MOST_TEXTURE_DROP`].
+/// [`MOST_AUTO_DROP`].
 static AUTO_DROP: AtomicU64 = AtomicU64::new(0);
 
 /// Sherex AMD: seconds over the target before a level is taken off.
@@ -252,7 +260,7 @@ static PRESSURE: Mutex<Pressure> = Mutex::new(Pressure { over: 0, under: 0, cool
 /// it); one goes back when the use stays under the target by an eighth of the
 /// budget (at least [`PRESSURE_ROOM_LEAST`]) for [`PRESSURE_UNDER_SECS`].
 /// After either step nothing moves for [`PRESSURE_COOLDOWN_SECS`].
-fn pressure_step(p: &mut Pressure, f: Figures, auto: u32) -> Option<u32> {
+fn pressure_step(p: &mut Pressure, f: Figures, auto: u32, player: u32) -> Option<u32> {
     let target = f.target();
     let room = (f.budget / 8).max(PRESSURE_ROOM_LEAST);
     if f.used > target {
@@ -269,9 +277,15 @@ fn pressure_step(p: &mut Pressure, f: Figures, auto: u32) -> Option<u32> {
         p.cooldown -= 1;
         return None;
     }
-    let next = if p.over >= PRESSURE_OVER_SECS && auto < MOST_TEXTURE_DROP {
-        auto + 1
-    } else if p.under >= PRESSURE_UNDER_SECS && auto > 0 {
+    // Sherex AMD: steps from the level in effect (the player's where it drops
+    // more), so a player already at two levels gets the third at once instead of
+    // after levels that change nothing; past the budget itself one more level
+    // ([`MOST_AUTO_DROP`]). Back down only to the player's.
+    let now = auto.max(player);
+    let most = if f.used > f.budget { MOST_AUTO_DROP } else { MOST_TEXTURE_DROP };
+    let next = if p.over >= PRESSURE_OVER_SECS && now < most {
+        now + 1
+    } else if p.under >= PRESSURE_UNDER_SECS && auto > player {
         auto - 1
     } else {
         return None;
@@ -303,7 +317,8 @@ pub(crate) fn pressure_second() {
     let Some(f) = figures() else { return };
     let auto = AUTO_DROP.load(Relaxed) as u32;
     let mut p = PRESSURE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(next) = pressure_step(&mut p, f, auto) else { return };
+    let player = (TEXTURE_DROP.load(Relaxed) as u32).min(MOST_TEXTURE_DROP);
+    let Some(next) = pressure_step(&mut p, f, auto, player) else { return };
     AUTO_DROP.store(u64::from(next), Relaxed);
     tracing::info!(
         used_mb = f.used >> 20,
@@ -538,10 +553,10 @@ mod tests {
         Figures { budget, system: budget, used }
     }
 
-    fn run(p: &mut Pressure, used: u64, auto: u32, secs: u32) -> Option<u32> {
+    fn run(p: &mut Pressure, used: u64, auto: u32, player: u32, secs: u32) -> Option<u32> {
         let mut out = None;
         for _ in 0..secs {
-            if let Some(n) = pressure_step(p, eight(used), auto) {
+            if let Some(n) = pressure_step(p, eight(used), auto, player) {
                 out = Some(n);
                 break;
             }
@@ -553,35 +568,49 @@ mod tests {
     fn steps_down_only_after_sustained_pressure() {
         let mut p = Pressure::default();
         // Over the target for 4 s: nothing yet.
-        assert_eq!(run(&mut p, 7 * GB + GB / 2, 0, PRESSURE_OVER_SECS - 1), None);
+        assert_eq!(run(&mut p, 7 * GB + GB / 2, 0, 0, PRESSURE_OVER_SECS - 1), None);
         // A second under the target resets the count.
-        assert_eq!(pressure_step(&mut p, eight(6 * GB + GB / 2), 0), None);
-        assert_eq!(run(&mut p, 7 * GB + GB / 2, 0, PRESSURE_OVER_SECS - 1), None);
-        assert_eq!(pressure_step(&mut p, eight(7 * GB + GB / 2), 0), Some(1));
+        assert_eq!(pressure_step(&mut p, eight(6 * GB + GB / 2), 0, 0), None);
+        assert_eq!(run(&mut p, 7 * GB + GB / 2, 0, 0, PRESSURE_OVER_SECS - 1), None);
+        assert_eq!(pressure_step(&mut p, eight(7 * GB + GB / 2), 0, 0), Some(1));
         assert_eq!(p.cooldown, PRESSURE_COOLDOWN_SECS);
     }
 
     #[test]
     fn cooldown_then_second_level_then_cap() {
         let mut p = Pressure::default();
-        assert_eq!(run(&mut p, 8 * GB, 0, PRESSURE_OVER_SECS), Some(1));
+        // Over the target, not past the budget itself: two levels at most.
+        let over = 7 * GB + GB / 2;
+        assert_eq!(run(&mut p, over, 0, 0, PRESSURE_OVER_SECS), Some(1));
         // Still over: nothing during the cooldown, then the second level.
-        assert_eq!(run(&mut p, 8 * GB, 1, PRESSURE_COOLDOWN_SECS), None);
-        assert_eq!(run(&mut p, 8 * GB, 1, PRESSURE_OVER_SECS), Some(2));
-        // Never past the most.
-        assert_eq!(run(&mut p, 8 * GB, 2, 1000), None);
+        assert_eq!(run(&mut p, over, 1, 0, PRESSURE_COOLDOWN_SECS), None);
+        assert_eq!(run(&mut p, over, 1, 0, PRESSURE_OVER_SECS), Some(2));
+        // Never past the most under the budget.
+        assert_eq!(run(&mut p, over, 2, 0, 1000), None);
+    }
+
+    #[test]
+    fn past_the_budget_a_third_level_from_the_players() {
+        let mut p = Pressure::default();
+        // The player at two levels, the card past its budget: the third at once.
+        assert_eq!(run(&mut p, 8 * GB, 0, 2, PRESSURE_OVER_SECS), Some(3));
+        // Never past the coarsest band.
+        assert_eq!(run(&mut p, 8 * GB, 3, 2, 1000), None);
+        // Room again: back to the player's two levels, and no further.
+        assert_eq!(run(&mut p, 5 * GB, 3, 2, PRESSURE_COOLDOWN_SECS + PRESSURE_UNDER_SECS), Some(2));
+        assert_eq!(run(&mut p, 5 * GB, 2, 2, 1000), None);
     }
 
     #[test]
     fn gives_back_only_with_real_room() {
         let mut p = Pressure::default();
         // Just under the target (no room): never steps up.
-        assert_eq!(run(&mut p, 6 * GB + 900 * (1 << 20), 1, 1000), None);
+        assert_eq!(run(&mut p, 6 * GB + 900 * (1 << 20), 1, 0, 1000), None);
         // Well under it for two minutes: one level back.
-        assert_eq!(run(&mut p, 5 * GB, 1, PRESSURE_UNDER_SECS - 1), None);
-        assert_eq!(pressure_step(&mut p, eight(5 * GB), 1), Some(0));
+        assert_eq!(run(&mut p, 5 * GB, 1, 0, PRESSURE_UNDER_SECS - 1), None);
+        assert_eq!(pressure_step(&mut p, eight(5 * GB), 1, 0), Some(0));
         // At 0 nothing more is given back.
-        assert_eq!(run(&mut p, 5 * GB, 0, 1000), None);
+        assert_eq!(run(&mut p, 5 * GB, 0, 0, 1000), None);
     }
 
     const GIB: u64 = 1 << 30;

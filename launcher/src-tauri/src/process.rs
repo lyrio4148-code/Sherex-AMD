@@ -724,14 +724,16 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions) {
         // AMD Anti-Lag 2 (larp-gpu `antilag`): the driver's wait before the game reads the input.
         .env("LARP_ANTILAG", if launch.anti_lag { "1" } else { "0" });
     // Cards under 10 GB: the alias pool's HIGH residency priority cost fps (RX 6600), so it is
-    // off there. The common-byte overlap limit stays on (it takes the pool from 512 to ~1,330 MB on
-    // an 8 GB card): without it the title reads bytes another target overwrote, the bright
-    // coloured sparkles on glass, cars and water edges when the picture changes (1.10.28 had it off
-    // on these cards). "Economia de VRAM" (`vram_saver`) turns it off for a card that overflows.
-    if small_card(crate::hardware::detect().vram()) {
+    // off there. The common-byte overlap limit is off there too, as in 1.11.28: it takes the pool
+    // from 512 to ~1,330-1,420 MB on an 8 GB card, and with OBS and the rest the card went 1-2 GB
+    // past its budget (5-7 fps, 1.12.28 logs). Without it some bright coloured sparkles on glass
+    // can come back when the picture changes. "Economia de VRAM" (`vram_saver`) turns it off on a
+    // bigger card that overflows.
+    let small = small_card(crate::hardware::detect().vram());
+    if small {
         child.env("LARP_RESIDENCY_ALIAS_POOL", "0");
     }
-    if launch.vram_saver {
+    if small || launch.vram_saver {
         child.env("LARP_ALIAS_OVERLAP_LIMIT", "0");
     }
     // Ray tracing held back on the first frames of each entry into the world (AMD cards hung there).
