@@ -13858,6 +13858,9 @@ struct Presenter {
     ahead: Vec<(HostList, u64)>,
     hwnd: HWND,
     meter: Meter,
+    /// Sherex AMD: the swap chain was in exclusive fullscreen when its buffers were last made
+    /// ([`exclusive_asked`]).
+    fullscreen: bool,
 }
 
 /// The profiler's plots (`larp_tracy`), at each present: the frame's
@@ -14449,6 +14452,38 @@ impl Host {
                 std::process::exit(1);
             }
         }
+        // Sherex AMD: exclusive fullscreen entered or left (on the window's thread, `alt_enter`,
+        // or by Windows at Alt+Tab): the buffers are made again for it, as DXGI asks.
+        if exclusive_asked() {
+            let mut full = windows::core::BOOL(0);
+            // SAFETY: our swap chain; writes `full`.
+            let now = unsafe { p.swap_chain.GetFullscreenState(Some(&mut full), None) }.is_ok() && full.as_bool();
+            if now != p.fullscreen {
+                settle_now(WHY_SYNC);
+                invalidate_target_views();
+                crate::dlssfg::before_resize();
+                // SAFETY: no back buffer is held; every submission was waited for.
+                let resized = unsafe {
+                    p.swap_chain.ResizeBuffers(buffers(), p.width, p.height, p.format, swap_chain_flags())
+                };
+                match resized {
+                    Ok(()) => {
+                        p.fullscreen = now;
+                        crate::hdr::apply_swap_chain(&p.swap_chain, p.format);
+                        tracing::info!(
+                            fullscreen = now,
+                            width = p.width,
+                            height = p.height,
+                            "swap chain: buffers made again for exclusive fullscreen"
+                        );
+                    }
+                    Err(e) => {
+                        tracing::warn!(error = %e, "swap chain: not made again for exclusive fullscreen");
+                        return None;
+                    }
+                }
+            }
+        }
         if (p.width, p.height, p.format) != (width, height, format) {
             // Presents sent ahead hold back buffers until they have run.
             settle_now(WHY_SYNC);
@@ -14689,8 +14724,10 @@ impl Host {
                     false
                 }
             };
+            // Sherex AMD: a present in exclusive fullscreen may not name tearing (FreeSync still
+            // follows the frames there).
             TEARING.store(
-                !no_tearing && !oversized && asked.is_ok() && tearing.as_bool(),
+                !no_tearing && !oversized && !exclusive_asked() && asked.is_ok() && tearing.as_bool(),
                 Ordering::Relaxed,
             );
             let desc = DXGI_SWAP_CHAIN_DESC1 {
@@ -14740,7 +14777,11 @@ impl Host {
             // windowed was requested via settings or LARP_DISPLAY_MODE.
             let asked = DISPLAY_ASKED.load(Ordering::Acquire);
             let env_mode = std::env::var("LARP_DISPLAY_MODE").ok();
-            if startup_borderless(asked, env_mode.as_deref()) {
+            if exclusive_asked() {
+                *EXCLUSIVE_CHAIN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Chain(swap_chain.clone()));
+                let _ = PostMessageW(Some(hwnd), WM_APP_EXCLUSIVE, WPARAM(1), LPARAM(0));
+                tracing::info!(width, height, "display mode: exclusive fullscreen queued (Radeon Super Resolution)");
+            } else if startup_borderless(asked, env_mode.as_deref()) {
                 let _ = PostMessageW(
                     Some(hwnd),
                     WM_APP_BORDERLESS,
@@ -14772,6 +14813,7 @@ impl Host {
                 ahead: Vec::new(),
                 hwnd,
                 meter: Meter::new(),
+                fullscreen: false,
             })
         }
     }
@@ -15466,6 +15508,158 @@ extern "system" fn window_proc(
 /// safely on its own Win32 message-loop thread.
 const WM_APP_BORDERLESS: u32 = WM_APP + 0x4C;
 
+/// Sherex AMD: private message to the shown window: enter (1) or leave (0) exclusive fullscreen,
+/// on the window's own thread (DXGI sends it messages as it switches).
+const WM_APP_EXCLUSIVE: u32 = WM_APP + 0x4D;
+
+/// Sherex AMD: exclusive fullscreen asked (`LARP_DISPLAY_MODE=exclusive`, the launcher's "Tela cheia
+/// exclusiva (RSR)"): the screen is set to the game's output size, which the driver's Radeon
+/// Super Resolution needs (a borderless window is composed by Windows at the screen's own size,
+/// so RSR has nothing to scale). Not with Intel's frame generation, whose swap chain is its own.
+pub(crate) fn exclusive_asked() -> bool {
+    static ASKED: OnceLock<bool> = OnceLock::new();
+    *ASKED.get_or_init(|| {
+        let asked = std::env::var("LARP_DISPLAY_MODE")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "exclusive" | "fullscreen-exclusive"));
+        if asked && crate::xefg::on() {
+            tracing::warn!("display mode: exclusive fullscreen is not used with XeSS frame generation; borderless");
+            return false;
+        }
+        asked
+    })
+}
+
+/// Sherex AMD: the player's wish for exclusive fullscreen now (Alt+Enter turns it off and on).
+static EXCLUSIVE_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// Sherex AMD: refusals of exclusive fullscreen in a row; at [`EXCLUSIVE_TRIES`] it is given up.
+static EXCLUSIVE_FAILS: AtomicU32 = AtomicU32::new(0);
+const EXCLUSIVE_TRIES: u32 = 5;
+
+/// Sherex AMD: the swap chain, for the window's thread to switch it ([`exclusive_message`]).
+struct Chain(IDXGISwapChain3);
+// SAFETY: DXGI's swap chain is free-threaded; the window's thread only switches its state.
+unsafe impl Send for Chain {}
+static EXCLUSIVE_CHAIN: Mutex<Option<Chain>> = Mutex::new(None);
+
+/// Sherex AMD: on the shown window's thread, in exclusive fullscreen mode: our message, coming
+/// back to the game (enter again), and Alt+Enter (leave or enter). `None`: not ours.
+fn exclusive_message(hwnd: HWND, message: u32, wparam: usize, lparam: isize) -> Option<bool> {
+    const ALT: isize = 1 << 29;
+    const REPEAT: isize = 1 << 30;
+    const VK_RETURN: usize = 0x0D;
+    match message {
+        WM_APP_EXCLUSIVE => {
+            switch_exclusive(wparam == 1);
+            Some(true)
+        }
+        // Back in the game after Alt+Tab, which Windows left exclusive fullscreen for.
+        WM_ACTIVATE if (wparam & 0xFFFF) != WA_INACTIVE as usize && (wparam >> 16) & 0xFFFF == 0 => {
+            if EXCLUSIVE_WANTED.load(Ordering::Relaxed) {
+                // SAFETY: posts to our presentation window.
+                let _ = unsafe { PostMessageW(Some(hwnd), WM_APP_EXCLUSIVE, WPARAM(1), LPARAM(0)) };
+            }
+            Some(false)
+        }
+        WM_SYSKEYDOWN if wparam == VK_RETURN && lparam & ALT != 0 => {
+            if lparam & REPEAT == 0 {
+                let wanted = !EXCLUSIVE_WANTED.load(Ordering::Relaxed);
+                EXCLUSIVE_WANTED.store(wanted, Ordering::Relaxed);
+                switch_exclusive(wanted);
+            }
+            Some(true)
+        }
+        WM_SYSCHAR if wparam == usize::from(b'\r') && lparam & ALT != 0 => Some(true),
+        _ => None,
+    }
+}
+
+/// Sherex AMD: puts the swap chain in or out of exclusive fullscreen, the screen set to the
+/// game's output size at its highest refresh rate; the present remakes the buffers
+/// (`Host::present`). Given up, with a line, after [`EXCLUSIVE_TRIES`] refusals in a row.
+fn switch_exclusive(enter: bool) {
+    let Some(chain) = EXCLUSIVE_CHAIN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|c| c.0.clone()) else {
+        return;
+    };
+    // SAFETY: our swap chain, on the window's thread; plain DXGI calls.
+    unsafe {
+        let mut full = windows::core::BOOL(0);
+        let now = chain.GetFullscreenState(Some(&mut full), None).is_ok() && full.as_bool();
+        if now == enter {
+            return;
+        }
+        if !enter {
+            let _ = chain.SetFullscreenState(false, None);
+            tracing::info!("display mode: exclusive fullscreen left (Alt+Enter: back to it)");
+            return;
+        }
+        let size = SWAPCHAIN_SIZE.load(Ordering::Acquire);
+        let (width, height) = ((size >> 32) as u32, (size & 0xFFFF_FFFF) as u32);
+        let mode = exclusive_mode(&chain, width, height);
+        if let Some(mode) = &mode {
+            let _ = chain.ResizeTarget(mode);
+        }
+        match chain.SetFullscreenState(true, None) {
+            Ok(()) => {
+                // The mode again in exclusive fullscreen: there it is the screen's.
+                if let Some(mode) = &mode {
+                    let _ = chain.ResizeTarget(mode);
+                }
+                EXCLUSIVE_FAILS.store(0, Ordering::Relaxed);
+                tracing::info!(
+                    width,
+                    height,
+                    refresh = mode.as_ref().map_or(0, |m| m.RefreshRate.Numerator / m.RefreshRate.Denominator.max(1)),
+                    "display mode: exclusive fullscreen; the driver's Radeon Super Resolution scales a size below the screen's"
+                );
+            }
+            Err(e) => {
+                let fails = EXCLUSIVE_FAILS.fetch_add(1, Ordering::Relaxed) + 1;
+                tracing::warn!(error = %e, fails, "display mode: exclusive fullscreen refused");
+                if fails >= EXCLUSIVE_TRIES {
+                    EXCLUSIVE_WANTED.store(false, Ordering::Relaxed);
+                    tracing::warn!("display mode: exclusive fullscreen given up; borderless");
+                    let shown = SHOWN_IN.load(Ordering::Acquire);
+                    if shown != 0 {
+                        let _ = PostMessageW(
+                            Some(HWND(shown as *mut std::ffi::c_void)),
+                            WM_APP_BORDERLESS,
+                            WPARAM(usize::from(ASKED_BORDERLESS)),
+                            LPARAM(0),
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Sherex AMD: the screen's mode of `width` x `height` with the highest refresh rate, else the
+/// closest one Windows has; `None` when the screen lists none.
+fn exclusive_mode(chain: &IDXGISwapChain3, width: u32, height: u32) -> Option<DXGI_MODE_DESC> {
+    // SAFETY: plain DXGI queries into buffers of the sizes given.
+    unsafe {
+        let output = chain.GetContainingOutput().ok()?;
+        let format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        let mut count = 0u32;
+        output.GetDisplayModeList(format, DXGI_ENUM_MODES(0), &mut count, None).ok()?;
+        let mut modes = vec![DXGI_MODE_DESC::default(); count as usize];
+        output.GetDisplayModeList(format, DXGI_ENUM_MODES(0), &mut count, Some(modes.as_mut_ptr())).ok()?;
+        modes.truncate(count as usize);
+        let rate = |m: &DXGI_MODE_DESC| f64::from(m.RefreshRate.Numerator) / f64::from(m.RefreshRate.Denominator.max(1));
+        if let Some(best) = modes
+            .iter()
+            .filter(|m| m.Width == width && m.Height == height)
+            .max_by(|a, b| rate(a).total_cmp(&rate(b)))
+        {
+            return Some(*best);
+        }
+        let wanted = DXGI_MODE_DESC { Width: width, Height: height, Format: format, ..Default::default() };
+        let mut closest = DXGI_MODE_DESC::default();
+        output.FindClosestMatchingMode(&wanted, &mut closest, None).ok()?;
+        Some(closest)
+    }
+}
+
 /// Display mode requested by settings (`ask_display_mode`): 0 none yet,
 /// 1 windowed, 2 borderless fullscreen.
 static DISPLAY_ASKED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -15529,6 +15723,11 @@ pub fn display_mode_status() -> String {
 /// generation (made for the picture's size) is told anything.
 pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lparam: isize) -> bool {
     let shown = SHOWN_IN.load(Ordering::Acquire);
+    if exclusive_asked() && hwnd as usize == shown {
+        if let Some(consumed) = exclusive_message(HWND(hwnd), message, wparam, lparam) {
+            return consumed;
+        }
+    }
     if message == WM_APP_BORDERLESS && hwnd as usize == shown {
         if wparam == REFIT {
             refit_borderless(HWND(hwnd));

@@ -1057,6 +1057,14 @@ pub fn use_pipeline_cache(dir: std::path::PathBuf) {
     blobs::use_pipeline_cache(dir);
 }
 
+/// Sherex AMD: makes every pipeline earlier runs listed, before the game (`make::prepare_listed`),
+/// and writes their blobs; `report(made, of)` as they are made. `(0, 0)` with no list yet.
+pub fn prepare_listed(report: &mut dyn FnMut(u64, u64)) -> (u64, u64) {
+    let made = make::prepare_listed(report);
+    save_pipeline_cache();
+    made
+}
+
 /// The title's watchdog heartbeat is at `at` (`larp_loader::watchdog_heartbeat`):
 /// while the title's threads wait for pipelines it is fed ([`make`]).
 pub fn feed_watchdog_at(at: usize) {

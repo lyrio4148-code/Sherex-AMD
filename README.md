@@ -4,12 +4,41 @@
 larp feito só para NVIDIA; em placa AMD ela cai. O Sherex AMD junta o **motor da VODKA** (a parte de processador, de onde vêm os
 ganhos dela) com o **tradutor de shaders do canal AMD do larp** e corrige a trava que a VODKA tem em placa AMD.
 
-**Versão atual: Sherex AMD 1.6.28, base VODKA 0.5.4** (antes: 1.5.28 também sobre a 0.5.4, 1.4.28 e 1.3.28 também sobre a 0.5.2, 1.2.28 sobre a VODKA 0.5.1, 0.1.28 sobre a 0.5.0, 0.28 sobre a 0.4.14).
+**Versão atual: Sherex AMD 1.7.28, base VODKA 0.5.4.** Versões de teste: **Sherex AMD 1.8.28** e **Sherex RDNA 1.8.28**, a edição para placas AMD mais antigas (antes: 1.6.28 e 1.5.28 também sobre a 0.5.4, 1.4.28 e 1.3.28 também sobre a 0.5.2, 1.2.28 sobre a VODKA 0.5.1, 0.1.28 sobre a 0.5.0, 0.28 sobre a 0.4.14).
 O "28" do fim é o nome do Sherex e nunca muda: as versões seguem 1.3.28, 1.4.28, 1.5.28...
 
 Feito e jogado numa **RX 6600 8 GB** (Ryzen 5 5600G, 16 GB de RAM, Windows 11, sem SAM/ReBAR), console Series S, 1080p com FSR 4.
 
 **Este repositório não tem nenhum arquivo do jogo** (nem código, nem dados, nem saves, nem caches). Use a sua própria cópia.
+
+## Versões de teste e Sherex RDNA
+
+- **Canal de atualização**: no menu lateral do launcher, escolha **Estável** (o padrão, só as versões principais) ou **Teste** (as versões de teste também, publicadas como *pre-release*).
+- **Versões**: o botão no menu lateral lista todas as versões, com as de teste marcadas. Instale qualquer uma, inclusive as **mais antigas**, para voltar atrás. O pacote é conferido por SHA-256, e as configurações, saves e cache ficam.
+- **Sherex RDNA**: edição separada para placas AMD mais antigas (RX 5000, RX 580/570/480 e anteriores, Vega).
+  - Ela é publicada à parte (tags `rdna-<versão>`, pacote `Sherex-RDNA-<versão>-win64.zip`), com as mesmas pastas e arquivos.
+  - O launcher dela só atualiza para versões RDNA.
+  - O launcher principal indica o Sherex RDNA como a versão ideal quando reconhece uma dessas placas, mas **nunca troca de edição sozinho**: você escolhe em Versões.
+  - Ainda está em teste: os objetos que o jogo desenha com mesh shaders ainda não aparecem nessas placas, e o ray tracing em hardware fica desligado.
+
+## Novo na 1.8.28 (teste)
+
+- **AMD Radeon Super Resolution**: opção **"Tela cheia exclusiva (AMD Super Resolution)"** em Configurações → Gráficos, desligada por padrão (`LARP_DISPLAY_MODE=exclusive`).
+  - O RSR do Adrenalin só funciona em tela cheia exclusiva, numa resolução menor que a do monitor; em tela sem bordas o driver não reconhece o jogo.
+  - Com a opção ligada, a tela passa para a resolução do jogo, na maior taxa de atualização disponível. Ligue o RSR no Adrenalin e escolha no jogo uma resolução menor que a do monitor.
+  - Alt+Tab sai e volta sozinho; Alt+Enter liga e desliga.
+
+## Novo na 1.7.28
+
+- **Canal de teste, lista de versões e Sherex RDNA** (acima).
+- **Preparar shaders também monta os pipelines do jogo.** Shader não é a mesma coisa que pipeline:
+  - O jogo tem cerca de 26 mil shaders (programas).
+  - Com eles, cria cerca de 96 mil pipelines (cada shader com o estado de desenho). É isso que o contador "Compiling pipelines X / 96230" conta.
+  - A preparação monta antes do jogo os pipelines que as sessões anteriores listaram, e grava o cache deles. Depois de uma atualização ou de um driver novo, o menu não compila tudo de novo.
+- **Crash ao abrir** (`0x80000003` em `+0x19f4f58`, `r11 = 0xC0000017`): a causa era o Windows recusando memória enquanto aumenta o arquivo de paginação (PCs de 16 GB), não a janela.
+  - O motor tenta de novo por ~7 s e registra no log.
+  - O launcher explica o arquivo de paginação se a memória acabar de vez.
+- **Aba Save**: os saves aparecem à medida que são encontrados e podem ser usados durante a busca.
 
 ## Novo na 1.6.28
 
@@ -271,7 +300,7 @@ Sherex AMD 1.6.28 is the VODKA 0.5.4 engine (an NVIDIA-only fork of larp) runnin
 channel's shader translator (VODKA's own translator emits compute shaders that crash `amdxc64.dll`), the larp AMD replacement shaders
 built for AMD's 2,097,152-descriptor view heap (VODKA loads builds made for 1,000,000, which read the wrong descriptors and hung the GPU
 on entering the world), and the larp AMD channel's AMD safeguards in the engine; VODKA's async compute queue is off on AMD unless
-`LARP_ASYNC_COMPUTE=1`. New in 1.6.28: AMD Anti-Lag 2 through AMD's SDK (the driver's wait just before the game reads the input, where NVIDIA Reflex sleeps; on by default, aside while frame generation runs, `LARP_ANTILAG=0` turns it off), the automatic stream budget back as the default (2500 MB held 12/16 GB cards back; configs holding the old default move to automatic once), and a Controller / Mouse & keyboard switch on the Play page. New in 1.5.28: VODKA 0.5.4 (smoother mouse, mirror makeup fix, GPU crash fixes, 8 GB DLSS-G hotfix, 32 GB compile RAM guard); Prepare Shaders reads each game file once on up to four threads, skipping the texture packs (.ttpf, no shaders), caches and other ports' folders, and remembers files without shaders (the scan went from minutes to ~4 s), at normal priority leaving one logical processor free; a Save tab that finds the game's saves on every drive, keeps them in a local library and swaps the current save in two clicks (rewritten in the layout the port reads, so old versions' saves load); and an update check every 10 minutes. New in 1.4.28: shader preparation is a launcher tab instead of a blocking window (its bar also fills while the game files are read; vodka.exe runs below normal priority), the launcher in Portuguese or English (the Windows language, or picked in the rail), the best release for each PC read from `sherex-compat.json` in this repository, per-session logs in `logs\sessoes\` ready to be sent to the developer with no user or PC name once `sherex-compat.json` names a webhook (empty for now: nothing is sent; a rail switch turns it off), the DirectStorage cache kept in RAM too (1.5 GB on 16 GB, 6 GB on 32 GB, always 6 GB left free), and a retry when Windows refuses the game window at start. New in 1.3.28: VODKA 0.5.2; pipeline compilers and kept arena pages sized by system RAM (16 GB: 4 and 64 MB; 24 GB: 6 and 256 MB; 32 GB: 8, the AMD cap, and 256 MB); a smaller mip cache on cards under 7 GB; and a GitHub Actions workflow that follows each VODKA release (three-way merge keeping every AMD change, version bumped keeping the ".28", tests, build, release), opening an issue instead of publishing when a release conflicts. New in 1.2.28: VODKA 0.5.1 (no audio crackle, smooth frame pacing), adaptive streamed-texture detail on cards
+`LARP_ASYNC_COMPUTE=1`. New in 1.7.28: an update channel (Stable / Test, test releases are GitHub pre-releases) and a version list that installs any release, older ones included; Sherex RDNA, a separate edition for older AMD cards (RX 5000, RX 400/500, Vega) with its own releases (`rdna-<version>`), suggested by the main launcher for those cards but never installed by itself (in test: mesh-shader geometry does not show on those cards yet, no hardware ray tracing); Prepare Shaders also builds the game's own pipelines earlier runs listed (~96,000 shader and draw-state combinations from ~26,000 shaders), so the menu does not compile them again after an update or a new driver; the start crash at +0x19f4f58 (r11 = 0xC0000017) was a memory commit refused while the pagefile grows, now tried again for ~7 s; saves listed as they are found. New in 1.8.28 (test): exclusive fullscreen at the game's resolution so the driver's Radeon Super Resolution can scale it (off by default, `LARP_DISPLAY_MODE=exclusive`). New in 1.6.28: AMD Anti-Lag 2 through AMD's SDK (the driver's wait just before the game reads the input, where NVIDIA Reflex sleeps; on by default, aside while frame generation runs, `LARP_ANTILAG=0` turns it off), the automatic stream budget back as the default (2500 MB held 12/16 GB cards back; configs holding the old default move to automatic once), and a Controller / Mouse & keyboard switch on the Play page. New in 1.5.28: VODKA 0.5.4 (smoother mouse, mirror makeup fix, GPU crash fixes, 8 GB DLSS-G hotfix, 32 GB compile RAM guard); Prepare Shaders reads each game file once on up to four threads, skipping the texture packs (.ttpf, no shaders), caches and other ports' folders, and remembers files without shaders (the scan went from minutes to ~4 s), at normal priority leaving one logical processor free; a Save tab that finds the game's saves on every drive, keeps them in a local library and swaps the current save in two clicks (rewritten in the layout the port reads, so old versions' saves load); and an update check every 10 minutes. New in 1.4.28: shader preparation is a launcher tab instead of a blocking window (its bar also fills while the game files are read; vodka.exe runs below normal priority), the launcher in Portuguese or English (the Windows language, or picked in the rail), the best release for each PC read from `sherex-compat.json` in this repository, per-session logs in `logs\sessoes\` ready to be sent to the developer with no user or PC name once `sherex-compat.json` names a webhook (empty for now: nothing is sent; a rail switch turns it off), the DirectStorage cache kept in RAM too (1.5 GB on 16 GB, 6 GB on 32 GB, always 6 GB left free), and a retry when Windows refuses the game window at start. New in 1.3.28: VODKA 0.5.2; pipeline compilers and kept arena pages sized by system RAM (16 GB: 4 and 64 MB; 24 GB: 6 and 256 MB; 32 GB: 8, the AMD cap, and 256 MB); a smaller mip cache on cards under 7 GB; and a GitHub Actions workflow that follows each VODKA release (three-way merge keeping every AMD change, version bumped keeping the ".28", tests, build, release), opening an issue instead of publishing when a release conflicts. New in 1.2.28: VODKA 0.5.1 (no audio crackle, smooth frame pacing), adaptive streamed-texture detail on cards
 under 10 GB (one or two levels coarser only while VRAM stays over target; `LARP_AUTO_TEXTURES=0` turns it off), a "Preparing shaders"
 window before Play, and self-update from this repository's releases (button and an on-by-default auto-update switch in the rail;
 SHA-256 checked, only program files replaced, files an older version shipped removed, settings/saves/cache kept). Tested on an RX 6600

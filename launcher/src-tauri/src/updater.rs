@@ -53,6 +53,49 @@ impl Source {
         }
     }
 }
+/// Sherex AMD: the edition this launcher is, set when it is built (`SHEREX_EDITION`): "amd" (Sherex
+/// AMD, the main one) or "rdna" (Sherex RDNA, for older AMD cards). Each updates only to its own
+/// releases; the other edition is installed only when the player picks it in the version list.
+pub const EDITION: &str = match option_env!("SHEREX_EDITION") {
+    Some(edition) => edition,
+    None => "amd",
+};
+
+/// Sherex AMD: whether this launcher is Sherex RDNA.
+pub fn rdna_edition() -> bool {
+    EDITION.eq_ignore_ascii_case("rdna")
+}
+
+/// Sherex AMD: a Sherex RDNA release is tagged `rdna-<version>`; a Sherex AMD one `<version>`.
+const RDNA_TAG: &str = "rdna-";
+
+/// Sherex AMD: the edition a release tag is of.
+fn edition_of_tag(tag: &str) -> &'static str {
+    if tag.trim().to_ascii_lowercase().starts_with(RDNA_TAG) { "rdna" } else { "amd" }
+}
+
+/// Sherex AMD: the version a release tag names (`rdna-1.8.28` and `v1.8.28` name 1.8.28).
+fn version_of_tag(tag: &str) -> String {
+    let tag = tag.trim();
+    let tag = if tag.to_ascii_lowercase().starts_with(RDNA_TAG) { &tag[RDNA_TAG.len()..] } else { tag };
+    tag.trim_start_matches(['v', 'V']).to_owned()
+}
+
+/// Sherex AMD: the tag of `version` in `edition`.
+fn tag_of(edition: &str, version: &str) -> String {
+    if edition == "rdna" { format!("{RDNA_TAG}{version}") } else { version.to_owned() }
+}
+
+/// Sherex AMD: the full package's file name of `version` in `edition`.
+fn asset_name_of(edition: &str, version: &str) -> String {
+    if edition == "rdna" { format!("Sherex-RDNA-{version}-win64.zip") } else { format!("Sherex-AMD-{version}-win64.zip") }
+}
+
+/// Sherex AMD: the edition's name.
+pub fn product(edition: &str) -> &'static str {
+    if edition == "rdna" { "Sherex RDNA" } else { "Sherex AMD" }
+}
+
 /// Sherex AMD: the release zip is `Sherex-AMD-<version>-win64.zip` ([`is_release_asset`]).
 const ASSET_PREFIX: &str = "sherex-amd-";
 const ASSET_SUFFIX: &str = "-win64.zip";
@@ -75,7 +118,9 @@ const OWNED_DIRS: [&str; 2] = [SHADER_DIR, "licencas"];
 /// `-update.zip` one made to be extracted over an install by hand).
 fn is_release_asset(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    lower.starts_with(ASSET_PREFIX) && lower.ends_with(ASSET_SUFFIX) && !lower.contains("-update")
+    (lower.starts_with(ASSET_PREFIX) || lower.starts_with("sherex-rdna-"))
+        && lower.ends_with(ASSET_SUFFIX)
+        && !lower.contains("-update")
 }
 
 /// Sherex AMD: a package-relative path as the manifest and the prune compare it.
@@ -154,6 +199,35 @@ pub struct UpdateInfo {
     /// Why that release suits this PC.
     pub why_pt: String,
     pub why_en: String,
+    /// Sherex AMD: the edition of the release offered ("amd" or "rdna") and of this launcher.
+    pub edition: String,
+    pub current_edition: String,
+    /// Sherex AMD: the release offered is a test one (a GitHub pre-release).
+    pub prerelease: bool,
+    /// Sherex AMD: this PC's card is an older AMD one, for which Sherex RDNA is the version to
+    /// install (offered in the version list, never installed by itself).
+    pub suggest_rdna: bool,
+}
+
+/// Sherex AMD: a release in the version list (`list_releases`): any version, older ones and
+/// test ones included, of either edition.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseEntry {
+    pub tag: String,
+    pub version: String,
+    pub edition: String,
+    pub prerelease: bool,
+    pub name: String,
+    pub published: String,
+    pub notes: String,
+    pub url: String,
+    pub asset_url: String,
+    pub asset_name: String,
+    pub asset_size: u64,
+    pub checksums_url: Option<String>,
+    /// The version and edition installed now.
+    pub installed: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -168,6 +242,12 @@ pub struct UpdateProgress {
 #[derive(Deserialize)]
 struct GitHubRelease {
     tag_name: String,
+    #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    published_at: Option<String>,
     #[serde(default)]
     name: String,
     #[serde(default)]
@@ -316,10 +396,146 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
 
 /// The Sherex AMD release for this PC: the one `sherex-compat.json` names for it
 /// (`crate::compat`, the manifest read again or kept in `base`), else the latest on GitHub.
-pub fn check(base: &Path) -> Result<UpdateInfo> {
+///
+/// Sherex AMD: with `test` (the test channel) the newest release of this edition, test ones
+/// included; Sherex RDNA always looks among its own releases.
+pub fn check(base: &Path, test: bool) -> Result<UpdateInfo> {
     let pc = crate::compat::Pc::detect();
-    let rule = crate::compat::load(base).and_then(|manifest| manifest.rule_for(&pc).cloned());
+    let mut info = if test || rdna_edition() {
+        match newest(test) {
+            Ok(Some(info)) => info,
+            Ok(None) => nothing_newer(),
+            // The main edition's stable release answers when the list cannot be had.
+            Err(_) if !rdna_edition() => stable(base, &pc)?,
+            Err(error) => return Err(error),
+        }
+    } else {
+        stable(base, &pc)?
+    };
+    info.suggest_rdna = !rdna_edition() && older_amd(&pc.gpu);
+    Ok(info)
+}
+
+/// Sherex AMD: the main edition's release for this PC (`sherex-compat.json`), else its latest.
+fn stable(base: &Path, pc: &crate::compat::Pc) -> Result<UpdateInfo> {
+    let rule = crate::compat::load(base).and_then(|manifest| manifest.rule_for(pc).cloned());
     recommend(check_latest(), rule)
+}
+
+/// Sherex AMD: the newest release of this edition (test ones with `test`), from the list.
+fn newest(test: bool) -> Result<Option<UpdateInfo>> {
+    let newest = list_releases()?
+        .into_iter()
+        .filter(|r| r.edition.eq_ignore_ascii_case(EDITION) && (test || !r.prerelease))
+        .max_by(|a, b| {
+            parse_semver(&a.version).cmp(&parse_semver(&b.version)).then(b.prerelease.cmp(&a.prerelease))
+        });
+    Ok(newest.map(|r| from_entry(&r)))
+}
+
+/// Sherex AMD: no release newer than the installed one.
+fn nothing_newer() -> UpdateInfo {
+    let mut info = release_by_tag(&tag_of(EDITION, CURRENT_VERSION));
+    info.update_available = false;
+    info
+}
+
+/// Sherex AMD: a release of the list as an update to install.
+fn from_entry(r: &ReleaseEntry) -> UpdateInfo {
+    let same_edition = r.edition.eq_ignore_ascii_case(EDITION);
+    UpdateInfo {
+        current_version: CURRENT_VERSION.to_owned(),
+        latest_version: r.version.clone(),
+        update_available: !same_edition || is_newer(CURRENT_VERSION, &r.version),
+        release_name: r.name.clone(),
+        release_url: r.url.clone(),
+        notes: r.notes.clone(),
+        asset_url: Some(r.asset_url.clone()),
+        asset_name: Some(r.asset_name.clone()),
+        asset_size: Some(r.asset_size),
+        checksums_url: r.checksums_url.clone(),
+        source: "GitHub".to_owned(),
+        recommended: false,
+        downgrade: same_edition && is_newer(&r.version, CURRENT_VERSION),
+        why_pt: String::new(),
+        why_en: String::new(),
+        edition: r.edition.clone(),
+        current_edition: EDITION.to_owned(),
+        prerelease: r.prerelease,
+        suggest_rdna: false,
+    }
+}
+
+/// Sherex AMD: every release on GitHub with a full package (both editions, test and older ones),
+/// newest first.
+pub fn list_releases() -> Result<Vec<ReleaseEntry>> {
+    let client = http_client(Duration::from_secs(20))?;
+    let response = client
+        .get(format!("https://api.github.com/repos/{REPO}/releases?per_page=100"))
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .send()
+        .context("Listing the Sherex releases on GitHub")?;
+    ensure!(response.status().is_success(), "GitHub returned HTTP {}", response.status());
+    let releases: Vec<GitHubRelease> =
+        serde_json::from_str(&response.text().context("Reading the release list")?).context("Parsing the release list")?;
+    Ok(entries(releases))
+}
+
+/// Sherex AMD: the releases with their full package, newest first.
+fn entries(releases: Vec<GitHubRelease>) -> Vec<ReleaseEntry> {
+    let mut list: Vec<ReleaseEntry> = releases
+        .into_iter()
+        .filter(|r| !r.draft)
+        .filter_map(|r| {
+            let edition = edition_of_tag(&r.tag_name);
+            let version = version_of_tag(&r.tag_name);
+            parse_semver(&version)?;
+            let exact = asset_name_of(edition, &version);
+            let asset = r.assets.iter().find(|a| a.name.eq_ignore_ascii_case(&exact)).or_else(|| {
+                let prefix = if edition == "rdna" { "sherex-rdna-" } else { ASSET_PREFIX };
+                r.assets.iter().find(|a| is_release_asset(&a.name) && a.name.to_ascii_lowercase().starts_with(prefix))
+            })?;
+            let checksums = r.assets.iter().find(|a| a.name.eq_ignore_ascii_case(CHECKSUMS_NAME));
+            Some(ReleaseEntry {
+                installed: edition.eq_ignore_ascii_case(EDITION) && version == CURRENT_VERSION,
+                name: if r.name.trim().is_empty() { format!("{} {version}", product(edition)) } else { r.name.clone() },
+                url: r.html_url.clone(),
+                notes: r.body.clone(),
+                published: r.published_at.clone().unwrap_or_default(),
+                asset_url: asset.browser_download_url.clone(),
+                asset_name: asset.name.clone(),
+                asset_size: asset.size,
+                checksums_url: checksums.map(|a| a.browser_download_url.clone()),
+                prerelease: r.prerelease,
+                edition: edition.to_owned(),
+                tag: r.tag_name.clone(),
+                version,
+            })
+        })
+        .collect();
+    list.sort_by(|a, b| parse_semver(&b.version).cmp(&parse_semver(&a.version)).then(a.edition.cmp(&b.edition)));
+    list
+}
+
+/// Sherex AMD: an older AMD card, without the mesh shaders and hardware ray tracing the game's
+/// renderer uses (RDNA 1: RX 5300-5700; Polaris: RX 460-590; Vega; older GCN), for which Sherex
+/// RDNA is the version to install.
+pub fn older_amd(gpu: &str) -> bool {
+    let gpu = gpu.to_ascii_lowercase();
+    if !(gpu.contains("radeon") || gpu.contains("amd")) {
+        return false;
+    }
+    if gpu.contains("vega") || gpu.contains("radeon vii") || gpu.contains("r9 ") || gpu.contains("r7 ") {
+        return true;
+    }
+    let Some(at) = gpu.find("rx ") else { return false };
+    let number: String = gpu[at + 3..].chars().take_while(char::is_ascii_digit).collect();
+    match number.parse::<u32>() {
+        Ok(n) if number.len() == 3 => (400..600).contains(&n),
+        Ok(n) if number.len() == 4 => (5000..6000).contains(&n),
+        _ => false,
+    }
 }
 
 /// `latest` (or its error) with `rule`'s release in its place where it names another one.
@@ -351,15 +567,18 @@ fn check_latest() -> Result<UpdateInfo> {
 }
 
 /// Sherex AMD: the release tagged `version`, at its usual download addresses (no API call).
-fn release_by_tag(version: &str) -> UpdateInfo {
-    let asset_name = format!("Sherex-AMD-{version}-win64.zip");
-    let download = format!("https://github.com/{REPO}/releases/download/{version}");
+fn release_by_tag(tag: &str) -> UpdateInfo {
+    let edition = edition_of_tag(tag);
+    let version = version_of_tag(tag);
+    let version = version.as_str();
+    let asset_name = asset_name_of(edition, version);
+    let download = format!("https://github.com/{REPO}/releases/download/{tag}");
     UpdateInfo {
         current_version: CURRENT_VERSION.to_owned(),
         latest_version: version.to_owned(),
-        update_available: is_newer(CURRENT_VERSION, version),
-        release_name: format!("Sherex AMD {version}"),
-        release_url: format!("https://github.com/{REPO}/releases/tag/{version}"),
+        update_available: edition != EDITION || is_newer(CURRENT_VERSION, version),
+        release_name: format!("{} {version}", product(edition)),
+        release_url: format!("https://github.com/{REPO}/releases/tag/{tag}"),
         notes: String::new(),
         asset_url: Some(format!("{download}/{asset_name}")),
         asset_name: Some(asset_name),
@@ -370,6 +589,10 @@ fn release_by_tag(version: &str) -> UpdateInfo {
         downgrade: false,
         why_pt: String::new(),
         why_en: String::new(),
+        edition: edition.to_owned(),
+        current_edition: EDITION.to_owned(),
+        prerelease: false,
+        suggest_rdna: false,
     }
 }
 
@@ -466,6 +689,10 @@ fn check_source(source: Source) -> Result<UpdateInfo> {
         downgrade: false,
         why_pt: String::new(),
         why_en: String::new(),
+        edition: "amd".to_owned(),
+        current_edition: EDITION.to_owned(),
+        prerelease: release.prerelease,
+        suggest_rdna: false,
     })
 }
 
@@ -622,7 +849,10 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
         .components()
         .next()
         .and_then(|c| c.as_os_str().to_str())
-        .is_some_and(|top| top.to_ascii_lowercase().starts_with("sherex-amd") && clean.components().count() > 1)
+        .is_some_and(|top| {
+            let top = top.to_ascii_lowercase();
+            (top.starts_with("sherex-amd") || top.starts_with("sherex-rdna")) && clean.components().count() > 1
+        })
     {
         clean = clean.components().skip(1).collect();
     }
@@ -770,11 +1000,40 @@ fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u
 }
 
 /// Download, SHA-256 verify, extract, self-replace, and relaunch VODKA from the latest GitHub Release.
-pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path) -> Result<UpdateInfo> {
-    let info = check(base)?;
-    if !info.update_available {
-        bail!("Sherex AMD v{} is already up to date", info.current_version);
-    }
+///
+/// Sherex AMD: with `tag`, that release from the version list (an older one, a test one or the
+/// other edition), whatever its version; else this channel's newest (`test`).
+pub fn install_and_restart(
+    app: &AppHandle,
+    base: &Path,
+    core_exe: &Path,
+    tag: Option<&str>,
+    test: bool,
+) -> Result<UpdateInfo> {
+    let info = match tag {
+        Some(tag) => {
+            ensure!(
+                !tag.is_empty() && tag.bytes().all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b)),
+                "Not a release tag: {tag}"
+            );
+            match list_releases() {
+                Ok(list) => list
+                    .iter()
+                    .find(|r| r.tag.eq_ignore_ascii_case(tag))
+                    .map(from_entry)
+                    .with_context(|| format!("No release {tag} with a package on GitHub"))?,
+                // GitHub's API refused (60 calls an hour): the release's usual addresses.
+                Err(_) => release_by_tag(tag),
+            }
+        }
+        None => {
+            let info = check(base, test)?;
+            if !info.update_available {
+                bail!("{} v{} is already up to date", product(EDITION), info.current_version);
+            }
+            info
+        }
+    };
 
     let current_exe = std::env::current_exe().context("Locating current launcher executable")?;
     // Sherex AMD: the launcher and vodka.exe ship side by side, so the install is the launcher's
@@ -791,7 +1050,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path) -> Res
     emit_progress(
         app,
         "installing",
-        format!("Installing Sherex AMD v{}…", info.latest_version),
+        format!("Installing {} v{}…", product(&info.edition), info.latest_version),
         0,
         None,
     );
@@ -826,7 +1085,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path) -> Res
     emit_progress(
         app,
         "restarting",
-        format!("Updated to v{} — restarting Sherex AMD…", info.latest_version),
+        format!("Updated to v{} — restarting {}…", info.latest_version, product(&info.edition)),
         0,
         None,
     );
@@ -899,6 +1158,57 @@ mod tests {
         assert!(recommend(Err(anyhow!("offline")), Some(rule(""))).is_err());
         assert!(recommend(latest(), Some(rule("not a version"))).is_err());
         assert!(!recommend(latest(), None).unwrap().recommended);
+    }
+
+    #[test]
+    fn editions_have_their_own_tags_and_packages() {
+        assert_eq!(edition_of_tag("rdna-1.8.28"), "rdna");
+        assert_eq!(edition_of_tag("1.8.28"), "amd");
+        assert_eq!(version_of_tag("rdna-1.8.28"), "1.8.28");
+        assert_eq!(version_of_tag("v1.8.28"), "1.8.28");
+        let rdna = release_by_tag("rdna-1.8.28");
+        assert_eq!(rdna.edition, "rdna");
+        assert_eq!(
+            rdna.asset_url.as_deref(),
+            Some("https://github.com/lyrio4148-code/Sherex-AMD/releases/download/rdna-1.8.28/Sherex-RDNA-1.8.28-win64.zip")
+        );
+        assert!(is_release_asset("Sherex-RDNA-1.8.28-win64.zip"));
+        assert_eq!(allowed_release_entry("Sherex-RDNA-1.8.28/vodka.exe"), Some(PathBuf::from("vodka.exe")));
+    }
+
+    #[test]
+    fn the_list_keeps_both_editions_and_test_releases_newest_first() {
+        let asset = |name: &str| GitHubAsset { name: name.into(), browser_download_url: format!("https://github.com/x/{name}"), size: 1 };
+        let release = |tag: &str, pre: bool, assets: Vec<GitHubAsset>| GitHubRelease {
+            tag_name: tag.into(),
+            prerelease: pre,
+            draft: false,
+            published_at: None,
+            name: String::new(),
+            body: String::new(),
+            html_url: String::new(),
+            assets,
+        };
+        let list = entries(vec![
+            release("1.6.28", false, vec![asset("Sherex-AMD-1.6.28-win64.zip"), asset("SHA256SUMS.txt")]),
+            release("1.8.28", true, vec![asset("Sherex-AMD-1.8.28-win64.zip")]),
+            release("rdna-1.8.28", true, vec![asset("Sherex-RDNA-1.8.28-win64.zip")]),
+            release("1.7.28", false, vec![asset("notes.txt")]),
+        ]);
+        let tags: Vec<&str> = list.iter().map(|r| r.tag.as_str()).collect();
+        assert_eq!(tags, ["1.8.28", "rdna-1.8.28", "1.6.28"]);
+        assert!(list[0].prerelease && list[1].edition == "rdna");
+        assert!(list[2].checksums_url.is_some());
+    }
+
+    #[test]
+    fn older_amd_cards_are_told_apart() {
+        for old in ["AMD Radeon RX 580 2048SP", "Radeon RX 5700 XT", "AMD Radeon RX 5500 XT", "Radeon RX Vega 56", "AMD Radeon RX 470"] {
+            assert!(older_amd(old), "{old}");
+        }
+        for new in ["AMD Radeon RX 6600", "AMD Radeon RX 6750 XT", "AMD Radeon RX 9070 XT", "NVIDIA GeForce RTX 3060", "AMD Radeon RX 7600"] {
+            assert!(!older_amd(new), "{new}");
+        }
     }
 
     #[test]

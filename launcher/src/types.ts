@@ -52,6 +52,10 @@ export interface LaunchOptions {
   shareLogs: boolean
   antiLag: boolean
   sherexDefaults: number
+  /** Sherex AMD: 'stable' or 'test' (test releases offered too). */
+  updateChannel: string
+  /** Sherex AMD: the exclusive fullscreen the driver's Radeon Super Resolution needs. */
+  exclusiveFullscreen: boolean
 }
 
 export interface Theme {
@@ -77,6 +81,8 @@ export interface Definition {
 
 export interface Bootstrap {
   appVersion: string
+  /** Sherex AMD: 'amd' (Sherex AMD) or 'rdna' (Sherex RDNA). */
+  appEdition: string
   config: Config
   configPath: string
   defaultLaunch: LaunchOptions
@@ -101,6 +107,30 @@ export interface UpdateInfo {
   downgrade: boolean
   whyPt: string
   whyEn: string
+  /** Sherex AMD: the edition of the release offered and of this launcher ('amd' / 'rdna'). */
+  edition: string
+  currentEdition: string
+  /** The release offered is a test one (GitHub pre-release). */
+  prerelease: boolean
+  /** This PC's card is an older AMD one: Sherex RDNA is the version for it (picked by hand). */
+  suggestRdna: boolean
+}
+
+/** Sherex AMD: a release in the version list (older, test and both editions). */
+export interface ReleaseEntry {
+  tag: string
+  version: string
+  edition: string
+  prerelease: boolean
+  name: string
+  published: string
+  notes: string
+  url: string
+  assetUrl: string
+  assetName: string
+  assetSize: number
+  checksumsUrl: string | null
+  installed: boolean
 }
 
 export interface UpdateProgress {
@@ -126,6 +156,9 @@ export interface ProcessStatus {
   /** Sherex AMD: bytes of game files read while the shaders are looked for. */
   scanned: number | null
   scanTotal: number | null
+  /** Sherex AMD: the game's pipelines made after the shaders. */
+  pipelines: number | null
+  pipelinesTotal: number | null
   failed: boolean
 }
 

@@ -136,7 +136,7 @@ pub extern "system" fn XMemVirtualAlloc(
     }
     // SAFETY: the title's own arguments, cleaned of console bits; the
     // parameter points at `requirements`, which outlives the call.
-    let at = unsafe {
+    let mut call = || unsafe {
         VirtualAlloc2(
             GetCurrentProcess(),
             base,
@@ -151,6 +151,10 @@ pub extern "system" fn XMemVirtualAlloc(
             constrained.into(),
         )
     };
+    let mut at = call();
+    if at.is_null() && kind & MEM_COMMIT != 0 {
+        at = retry_commit("XMemVirtualAlloc", size, call);
+    }
     if base.is_null() {
         tracing::debug!(
             size,
@@ -259,6 +263,47 @@ fn hooks() -> [usize; 2] {
     unsafe { (at as *const [usize; 2]).read() }
 }
 
+/// Sherex AMD: waits before each new try of a commit Windows refused for want of memory, about
+/// 7 s in all (the title's watchdog allows 30 s).
+const COMMIT_RETRY_MS: [u64; 10] = [100, 200, 300, 500, 700, 1000, 1000, 1000, 1000, 1000];
+
+/// Sherex AMD: a commit Windows refused for want of memory (out of memory, its commit limit),
+/// tried again after the waits above. A system-managed pagefile grows only after a commit was
+/// refused, so a moment later the same commit goes through: the title asserted at once at its
+/// start (0x80000003 at +0x19f4f58, r11 = 0xC0000017 STATUS_NO_MEMORY) on 16 GB PCs, and a start
+/// later went through with nothing changed. Other errors are not tried again.
+fn retry_commit(what: &'static str, size: usize, mut call: impl FnMut() -> *mut c_void) -> *mut c_void {
+    use windows_sys::Win32::Foundation::{ERROR_NOT_ENOUGH_MEMORY, ERROR_OUTOFMEMORY, GetLastError};
+    for (n, wait) in COMMIT_RETRY_MS.iter().enumerate() {
+        // SAFETY: the calling thread's last error, just set by the refused call.
+        let error = unsafe { GetLastError() };
+        if !matches!(error, ERROR_NOT_ENOUGH_MEMORY | ERROR_OUTOFMEMORY | ERROR_COMMITMENT_LIMIT) {
+            tracing::warn!(what, size, error, "memory: Windows refused the title's memory");
+            return std::ptr::null_mut();
+        }
+        tracing::warn!(
+            what,
+            size,
+            error,
+            try_no = n + 1,
+            wait_ms = wait,
+            "memory: Windows has no memory to give now (pagefile full); trying again"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(*wait));
+        let at = call();
+        if !at.is_null() {
+            tracing::info!(what, size, tries = n + 2, "memory: given after Windows refused it");
+            return at;
+        }
+    }
+    tracing::error!(
+        what,
+        size,
+        "memory: Windows still has no memory to give; the title will stop. Set the Windows pagefile to System managed with free space on its drive, close heavy apps"
+    );
+    std::ptr::null_mut()
+}
+
 /// The title's general allocator, for middleware too: its hook if it has
 /// one, else [`XMemAllocDefault`].
 pub extern "system" fn XMemAlloc(size: usize, attributes: u64) -> *mut c_void {
@@ -303,9 +348,13 @@ pub extern "system" fn XMemAllocDefault(size: usize, attributes: u64) -> *mut c_
     // (the title uses its GPU heap). Sub-allocate from a
     // reservation below 2^40 if one does.
     // SAFETY: the layout has a non-zero size.
-    let block = unsafe { alloc(layout) };
+    let mut block = unsafe { alloc(layout) };
     if block.is_null() {
-        return block.cast();
+        // SAFETY: as above.
+        block = retry_commit("XMemAlloc", layout.size(), || unsafe { alloc(layout) }.cast()).cast();
+        if block.is_null() {
+            return block.cast();
+        }
     }
     // SAFETY: the block holds the alignment (at least the header) and then
     // `size` bytes.

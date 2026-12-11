@@ -74,6 +74,7 @@ import type {
   StoredLogLine,
   Tab,
   UpdateInfo,
+  ReleaseEntry,
   UpdateProgress,
   Values,
 } from './types'
@@ -3015,7 +3016,7 @@ interface PrepState {
   open: boolean
   thenPlay: boolean
   cancelAsked: boolean
-  phase: 'scan' | 'translate' | null
+  phase: 'scan' | 'translate' | 'pipelines' | null
   samples: { t: number; d: number }[]
   error?: string
 }
@@ -3036,7 +3037,7 @@ function closePrep(): void {
 }
 
 /** "under a minute" / "about 4 min" from the last 30 s of progress in this phase. */
-function prepTimeLeft(phase: 'scan' | 'translate', done: number, total: number): string {
+function prepTimeLeft(phase: 'scan' | 'translate' | 'pipelines', done: number, total: number): string {
   if (prep.phase !== phase) {
     prep.phase = phase
     prep.samples = []
@@ -3059,6 +3060,16 @@ function prepTimeLeft(phase: 'scan' | 'translate', done: number, total: number):
 /** Where the preparation is: its stage, its bar (0–100, null while nothing is counted) and the line under it. */
 function prepProgress(): { stage: string; pct: number | null; counts: string } {
   const p = process?.kind === 'shaders' ? process : undefined
+  // Sherex AMD: after the shaders, the game's pipelines (a shader with its draw state; the game
+  // makes ~96,000 of them from ~26,000 shaders), the ones its earlier runs listed.
+  if (p?.pipelinesTotal) {
+    const done = Math.min(p.pipelines ?? 0, p.pipelinesTotal)
+    return {
+      stage: t("Building the game's pipelines (shaders with their draw states)", 'Montando os pipelines do jogo (shaders com seus estados de desenho)'),
+      pct: (done / p.pipelinesTotal) * 100,
+      counts: t(`${num(done)} of ${num(p.pipelinesTotal)}`, `${num(done)} de ${num(p.pipelinesTotal)}`) + ' · ' + prepTimeLeft('pipelines', done, p.pipelinesTotal),
+    }
+  }
   if (p?.total) {
     const done = Math.min(p.done ?? 0, p.total)
     return {
@@ -3789,26 +3800,68 @@ function renderSaves(): string {
         </div>
         <div class="runtimes-top-actions">
           <button type="button" class="btn sm" data-action="saves-rescan"${savesScanning ? ' disabled' : ''}>${icons.refresh}<span>${esc(t('Search again', 'Procurar de novo'))}</span></button>
-          <button type="button" class="btn sm" data-action="saves-browse"${savesScanning ? ' disabled' : ''}>${icons.folder}<span>${esc(t('Pick folder', 'Escolher pasta'))}</span></button>
+          <button type="button" class="btn sm" data-action="saves-browse">${icons.folder}<span>${esc(t('Pick folder', 'Escolher pasta'))}</span></button>
         </div>
       </section>
       <section class="card" aria-label="${esc(t('Saves found', 'Saves encontrados'))}">${rows}</section>
     </div>`
 }
 
-/** Scans for saves; `wholePc` false looks only at the current save, the library and the picked folder, keeping what the last full scan found elsewhere. */
+/** The folder of the newest save from another version: the newest with story saves, else the newest. */
+function pickLastFound(sources: SaveSource[]): string | null {
+  const elsewhere = sources.filter(s => s.kind === 'pc')
+  return (elsewhere.find(s => s.slots > 0) ?? elsewhere[0])?.saves ?? null
+}
+
+/** Puts `next` in view, keeping the PC's saves the last whole-PC search found that `next` (a quick look) did not. */
+function showSaves(next: SaveOverview, keepPc: boolean): void {
+  if (keepPc && savesOverview) {
+    const kept = savesOverview.sources.filter(s => s.kind === 'pc' && !next.sources.some(n => n.saves === s.saves))
+    next.sources = [...next.sources, ...kept]
+  }
+  next.sources.sort((a, b) => b.newest - a.newest)
+  next.lastFound = pickLastFound(next.sources)
+  savesOverview = next
+  if (tab === 'Saves') renderPane()
+}
+
+let savesRenderQueued = false
+
+/** A save the search just found (`saves-found`): listed at once, usable while the search goes on. */
+function savesFound(source: SaveSource): void {
+  const view = savesOverview
+  if (!view || source.kind === 'current') return
+  const at = view.sources.findIndex(s => s.saves === source.saves)
+  if (at >= 0) view.sources[at] = source
+  else view.sources.push(source)
+  view.sources.sort((a, b) => b.newest - a.newest)
+  view.lastFound = pickLastFound(view.sources)
+  if (tab === 'Saves' && !savesRenderQueued) {
+    savesRenderQueued = true
+    window.requestAnimationFrame(() => {
+      savesRenderQueued = false
+      if (tab === 'Saves') renderPane()
+    })
+  }
+}
+
+/**
+ * Sherex AMD: the save in use, the library and the picked folder first (a moment), then, with
+ * `wholePc`, every drive; each save found there shows up as it is found (`savesFound`), so one can
+ * be chosen while the search goes on.
+ */
 async function refreshSaves(wholePc = true): Promise<void> {
-  if (savesScanning || !config.paths.dataDir) return
+  if (!config.paths.dataDir) return
+  try {
+    showSaves(await invoke<SaveOverview>('saves_scan', { dataDir: config.paths.dataDir, extra: savesExtra, wholePc: false }), true)
+  } catch (error) {
+    setNotice(error, true)
+  }
+  if (!wholePc || savesScanning) return
   savesScanning = true
   if (tab === 'Saves') renderPane()
   try {
-    const next = await invoke<SaveOverview>('saves_scan', { dataDir: config.paths.dataDir, extra: savesExtra, wholePc })
-    if (!wholePc && savesOverview) {
-      const kept = savesOverview.sources.filter(s => s.kind === 'pc' && !next.sources.some(n => n.saves === s.saves))
-      next.sources = [...next.sources, ...kept].sort((a, b) => b.newest - a.newest)
-      if (!next.lastFound) next.lastFound = savesOverview.lastFound
-    }
-    savesOverview = next
+    showSaves(await invoke<SaveOverview>('saves_scan', { dataDir: config.paths.dataDir, extra: savesExtra, wholePc: true }), false)
   } catch (error) {
     setNotice(error, true)
   } finally {
@@ -4108,6 +4161,26 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'check-update':
       await checkForUpdates(true)
       break
+    case 'open-versions':
+      await toggleVersions()
+      break
+    case 'version-install': {
+      const tag = triggerBtn?.dataset.tag ?? ''
+      if (!tag || updateInstalling) break
+      window.clearTimeout(versionsArmTimer)
+      if (versionsArmed !== tag) {
+        versionsArmed = tag
+        versionsArmTimer = window.setTimeout(() => {
+          versionsArmed = null
+          drawVersions()
+        }, 5000)
+        drawVersions()
+        break
+      }
+      versionsArmed = null
+      await installUpdate(tag)
+      break
+    }
     case 'update-now':
       if (updateInfo?.updateAvailable) await installUpdate()
       else await checkForUpdates(true)
@@ -4133,6 +4206,8 @@ let autoUpdatePending = false
 function maybeAutoUpdate(): void {
   // A release older than the installed one, named for this PC, goes in only when asked.
   if (!config?.launch.autoUpdate || !updateInfo?.updateAvailable || updateInfo.downgrade || updateInstalling) return
+  // Sherex AMD: the other edition (Sherex RDNA / Sherex AMD) goes in only when picked by hand.
+  if (updateInfo.edition && updateInfo.edition !== updateInfo.currentEdition) return
   if (isBusyProcess() || runtimeBusy || prep.open) {
     autoUpdatePending = true
     return
@@ -4177,7 +4252,15 @@ function drawUpdateUi(): void {
   if (share && config) share.checked = config.launch.shareLogs !== false
   // Sherex AMD: the release for this PC (sherex-compat.json) and why.
   const best = el('rail-best')
-  if (best) {
+  if (best && updateInfo?.suggestRdna && !updateInfo.recommended) {
+    // Sherex AMD: an older AMD card: Sherex RDNA is the version for it (picked in Versions).
+    best.hidden = false
+    best.textContent = t('Best for your card: Sherex RDNA (see Versions)', 'Ideal para sua placa: Sherex RDNA (veja Versões)')
+    best.title = t(
+      'Your card has no mesh shaders or hardware ray tracing; Sherex RDNA is made for it. Installed only when you pick it.',
+      'Sua placa não tem mesh shaders nem ray tracing em hardware; o Sherex RDNA é feito para ela. Só é instalado quando você escolhe.',
+    )
+  } else if (best) {
     const why = updateInfo?.recommended ? t(updateInfo.whyEn, updateInfo.whyPt) : ''
     best.hidden = !updateInfo?.recommended
     if (updateInfo?.recommended) {
@@ -4228,7 +4311,12 @@ function drawUpdateUi(): void {
           `Sherex AMD v${updateInfo.latestVersion} is the best version for your PC`,
           `Sherex AMD v${updateInfo.latestVersion} é a melhor versão para o seu PC`,
         )
-      : t(`Sherex AMD v${updateInfo.latestVersion} available`, `Sherex AMD v${updateInfo.latestVersion} disponível`)
+      : updateInfo.prerelease
+        ? t(
+            `${editionName(updateInfo.edition)} v${updateInfo.latestVersion} (test version) available`,
+            `${editionName(updateInfo.edition)} v${updateInfo.latestVersion} (versão de teste) disponível`,
+          )
+        : t(`${editionName(updateInfo.edition)} v${updateInfo.latestVersion} available`, `${editionName(updateInfo.edition)} v${updateInfo.latestVersion} disponível`)
     banner.innerHTML = `
       <div class="update-banner-head" data-no-i18n>
         <div class="update-banner-copy">
@@ -4251,6 +4339,101 @@ function drawUpdateUi(): void {
   }
 }
 
+/** Sherex AMD: the test channel is on (test releases offered by the updater). */
+function testChannel(): boolean {
+  return config?.launch.updateChannel === 'test'
+}
+
+const editionName = (edition: string): string => (edition === 'rdna' ? 'Sherex RDNA' : 'Sherex AMD')
+
+/** Sherex AMD: the version list (older, test and both editions), opened from the rail. */
+let versionsOpen = false
+let versionsList: ReleaseEntry[] | null = null
+let versionsError = ''
+let versionsArmed: string | null = null
+let versionsArmTimer = 0
+
+async function toggleVersions(): Promise<void> {
+  versionsOpen = !versionsOpen
+  drawVersions()
+  if (!versionsOpen) return
+  versionsError = ''
+  try {
+    versionsList = await invoke<ReleaseEntry[]>('list_releases')
+  } catch (error) {
+    versionsError = String(error)
+  }
+  drawVersions()
+}
+
+function drawVersions(): void {
+  const panel = el('versions-panel')
+  if (!panel) return
+  panel.hidden = !versionsOpen
+  if (!versionsOpen) return
+  const edition = boot?.appEdition || 'amd'
+  const busy = isBusyProcess() || runtimeBusy || updateInstalling
+  const suggestion =
+    edition === 'rdna'
+      ? t(
+          'You are on Sherex RDNA, the version for older AMD cards (RX 5000, RX 580 and older). It updates only to Sherex RDNA releases.',
+          'Você está no Sherex RDNA, a versão para placas AMD mais antigas (RX 5000, RX 580 e anteriores). Ele só atualiza para versões Sherex RDNA.',
+        )
+      : updateInfo?.suggestRdna
+        ? t(
+            'Your card is an older AMD one: Sherex RDNA is the version to install for it (in test). Pick it below; it is never installed by itself.',
+            'Sua placa é uma AMD mais antiga: o Sherex RDNA é a versão ideal para ela (em teste). Escolha abaixo; ela nunca é instalada sozinha.',
+          )
+        : ''
+  const rows =
+    versionsList === null
+      ? `<p class="versions-note">${esc(versionsError || t('Reading the releases on GitHub…', 'Lendo as versões no GitHub…'))}</p>`
+      : versionsList.length === 0
+        ? `<p class="versions-note">${esc(t('No release with a package.', 'Nenhuma versão com pacote.'))}</p>`
+        : `<ul class="versions-list">${versionsList
+            .map(r => {
+              const tags = [
+                r.edition === 'rdna' ? 'RDNA' : '',
+                r.prerelease ? t('test', 'teste') : '',
+                r.installed ? t('installed', 'instalada') : '',
+              ].filter(Boolean)
+              const armed = versionsArmed === r.tag
+              const label = r.installed
+                ? t('Installed', 'Instalada')
+                : armed
+                  ? t('Click again to install', 'Clique de novo para instalar')
+                  : r.edition !== edition
+                    ? t(`Switch to ${editionName(r.edition)}`, `Trocar para ${editionName(r.edition)}`)
+                    : t('Install', 'Instalar')
+              const date = r.published ? new Date(r.published).toLocaleDateString(lang === 'pt' ? 'pt-BR' : 'en-US') : ''
+              return `<li class="version-row${r.edition !== edition ? ' other' : ''}">
+                <div class="version-copy">
+                  <strong>${esc(editionName(r.edition))} ${esc(r.version)}</strong>${tags.map(x => ` <span class="version-tag">${esc(x)}</span>`).join('')}
+                  <small>${esc([date, formatBytes(r.assetSize)].filter(Boolean).join(' · '))}</small>
+                </div>
+                <button type="button" class="btn sm${armed ? ' primary' : ''}" data-action="version-install" data-tag="${esc(r.tag)}"${r.installed || busy ? ' disabled' : ''}>${esc(label)}</button>
+              </li>`
+            })
+            .join('')}</ul>`
+  panel.innerHTML = `
+    <div class="update-banner-head" data-no-i18n>
+      <div class="update-banner-copy">
+        <strong>${esc(t('Sherex versions', 'Versões do Sherex'))}</strong>
+        <small>${esc(
+          t(
+            'Any version can be installed, older ones too: checked by SHA-256, your settings, saves and cache stay. Test versions are marked.',
+            'Dá para instalar qualquer versão, mais antigas também: conferida por SHA-256, suas configurações, saves e cache ficam. As versões de teste estão marcadas.',
+          ),
+        )}</small>
+        ${suggestion ? `<small class="versions-suggest">${esc(suggestion)}</small>` : ''}
+      </div>
+      <div class="update-banner-actions">
+        <button type="button" class="btn sm ghost" data-action="open-versions">${esc(t('Close', 'Fechar'))}</button>
+      </div>
+    </div>
+    ${rows}`
+}
+
 async function checkForUpdates(manual: boolean): Promise<void> {
   if (updateChecking || updateInstalling) return
   if (manual && updateInfo?.updateAvailable && updateDismissed) {
@@ -4261,7 +4444,7 @@ async function checkForUpdates(manual: boolean): Promise<void> {
   updateChecking = true
   drawUpdateUi()
   try {
-    const info = await invoke<UpdateInfo>('check_update')
+    const info = await invoke<UpdateInfo>('check_update', { test: testChannel() })
     updateInfo = info
     if (info.updateAvailable) {
       updateDismissed = false
@@ -4287,7 +4470,7 @@ async function checkForUpdates(manual: boolean): Promise<void> {
   }
 }
 
-async function installUpdate(): Promise<void> {
+async function installUpdate(tag?: string): Promise<void> {
   if (updateInstalling) return
   if (isBusyProcess()) {
     setNotice('Feche o jogo antes de atualizar.', true)
@@ -4302,7 +4485,7 @@ async function installUpdate(): Promise<void> {
   updateProgress = { stage: 'checking', message: 'Starting update…', bytes: 0, total: null }
   updateChrome()
   try {
-    await invoke<UpdateInfo>('install_update', { larpExe: config.paths.larpExe })
+    await invoke<UpdateInfo>('install_update', { larpExe: config.paths.larpExe, tag: tag ?? null, test: testChannel() })
   } catch (error) {
     updateInstalling = false
     updateProgress = undefined
@@ -4816,7 +4999,7 @@ function mountShell(): void {
             </div>
             <div class="rail-update" id="rail-update">
               <div class="rail-update-head" title="Sherex AMD (base VODKA ${VODKA_BASE})">
-                <span class="rail-update-ver">Sherex v1.6.28</span>
+                <span class="rail-update-ver">${boot?.appEdition === 'rdna' ? 'RDNA · ' : ''}Sherex v1.8.28</span>
                 <span class="rail-update-label">VODKA ${VODKA_BASE}</span>
               </div>
               <button type="button" class="btn sm rail-update-now" id="rail-update-btn" data-action="update-now">Procurar atualização</button>
@@ -4824,6 +5007,19 @@ function mountShell(): void {
                 <input type="checkbox" id="rail-auto-update" />
                 <span>Atualização automática</span>
               </label>
+              <label class="rail-auto rail-channel" data-no-i18n title="${esc(
+                t(
+                  'Test: test versions (the newest changes, still being tried) are offered too. Stable: only the main versions.',
+                  'Teste: as versões de teste (as novidades ainda em prova) também são oferecidas. Estável: só as versões principais.',
+                ),
+              )}">
+                <span>${esc(t('Channel', 'Canal'))}</span>
+                <select id="rail-channel">
+                  <option value="stable">${esc(t('Stable', 'Estável'))}</option>
+                  <option value="test">${esc(t('Test', 'Teste'))}</option>
+                </select>
+              </label>
+              <button type="button" class="rail-releases" data-action="open-versions" data-no-i18n>${esc(t('Versions (install older or test ones)', 'Versões (instalar antigas ou de teste)'))}</button>
               <span class="rail-best" id="rail-best" data-no-i18n hidden></span>
               <label class="rail-auto" data-no-i18n title="${esc(
                 t(
@@ -4855,6 +5051,7 @@ function mountShell(): void {
                 <p class="page-meta" id="topbar-meta"></p>
               </header>
               <div class="update-banner" id="update-banner" role="region" aria-label="VODKA update" hidden></div>
+              <div class="update-banner versions-panel" id="versions-panel" role="region" aria-label="Sherex versions" hidden></div>
               <div class="notice" id="notice" role="status" hidden></div>
               <div id="pane" role="tabpanel"></div>
             </div>
@@ -4905,6 +5102,7 @@ async function main(): Promise<void> {
   definitions = new Map(boot.definitions.map(def => [def.key, def]))
 
   await Promise.all([
+    listen<SaveSource>('saves-found', ({ payload }) => savesFound(payload)),
     listen<ProcessStatus>('process-status', ({ payload }) => {
       const wasActive = !!process?.active
       process = payload
@@ -4933,7 +5131,7 @@ async function main(): Promise<void> {
         ingestLogMetrics(line)
         const looksShader =
           currentKind === 'shaders' ||
-          /^(?:PROGRESS |SCAN |programs\s+\d+|containers\s+\d+|DXIL\s+|replaced\s+\d+)/i.test(line.text.trim())
+          /^(?:PROGRESS |PIPELINES |SCAN |programs\s+\d+|containers\s+\d+|DXIL\s+|replaced\s+\d+)/i.test(line.text.trim())
         return {
           ...line,
           category: looksShader ? 'shaders' : 'game',
@@ -4985,6 +5183,20 @@ async function main(): Promise<void> {
     drawUpdateUi()
     if (config.launch.autoUpdate) maybeAutoUpdate()
   })
+  // Sherex AMD: the update channel (stable / test), saved with the settings; checked again at once.
+  const channel = el<HTMLSelectElement>('rail-channel')
+  if (channel) {
+    channel.value = testChannel() ? 'test' : 'stable'
+    channel.addEventListener('change', () => {
+      config.launch.updateChannel = channel.value === 'test' ? 'test' : 'stable'
+      void saveConfig(
+        testChannel()
+          ? t('Test channel: test versions are offered too', 'Canal de teste: versões de teste também são oferecidas')
+          : t('Stable channel: main versions only', 'Canal estável: só as versões principais'),
+      )
+      void checkForUpdates(true)
+    })
+  }
   // Sherex AMD: sending the session logs to the developer (logshare.rs), saved with the settings.
   el<HTMLInputElement>('rail-share-logs')?.addEventListener('change', event => {
     config.launch.shareLogs = (event.target as HTMLInputElement).checked

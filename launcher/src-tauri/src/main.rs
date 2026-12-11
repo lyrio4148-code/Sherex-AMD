@@ -42,6 +42,8 @@ fn reply<T>(result: Result<T>) -> Reply<T> {
 #[serde(rename_all = "camelCase")]
 struct Bootstrap {
     app_version: String,
+    /// Sherex AMD: "amd" (Sherex AMD) or "rdna" (Sherex RDNA).
+    app_edition: String,
     config: Config,
     config_path: PathBuf,
     default_launch: LaunchOptions,
@@ -57,6 +59,7 @@ fn bootstrap(state: State<'_, Launcher>) -> Bootstrap {
     };
     Bootstrap {
         app_version: updater::CURRENT_VERSION.to_owned(),
+        app_edition: updater::EDITION.to_owned(),
         config,
         config_path: state.base.join("launcher-config.json"),
         default_launch: LaunchOptions::default(),
@@ -221,9 +224,18 @@ async fn shaders_prepared(config: Config) -> Reply<bool> {
 }
 
 #[tauri::command]
-async fn check_update(state: State<'_, Launcher>) -> Reply<updater::UpdateInfo> {
+async fn check_update(state: State<'_, Launcher>, test: Option<bool>) -> Reply<updater::UpdateInfo> {
     let base = state.base.clone();
-    async_runtime::spawn_blocking(move || reply(updater::check(&base)))
+    async_runtime::spawn_blocking(move || reply(updater::check(&base, test.unwrap_or(false))))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Sherex AMD: every release with a package (older and test ones, both editions), for the
+/// version list.
+#[tauri::command]
+async fn list_releases() -> Reply<Vec<updater::ReleaseEntry>> {
+    async_runtime::spawn_blocking(move || reply(updater::list_releases()))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -233,6 +245,8 @@ async fn install_update(
     app: AppHandle,
     state: State<'_, Launcher>,
     larp_exe: PathBuf,
+    tag: Option<String>,
+    test: Option<bool>,
 ) -> Reply<updater::UpdateInfo> {
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
@@ -245,7 +259,7 @@ async fn install_update(
                 !state.runner.busy(),
                 "Stop VODKA before installing an update"
             );
-            updater::install_and_restart(&app, &state.base, &larp_exe)
+            updater::install_and_restart(&app, &state.base, &larp_exe, tag.as_deref(), test.unwrap_or(false))
         })())
     })
     .await
@@ -285,9 +299,21 @@ async fn pc_fix(state: State<'_, Launcher>, config: Config, id: String) -> Reply
 }
 
 #[tauri::command]
-async fn saves_scan(state: State<'_, Launcher>, data_dir: PathBuf, extra: Option<PathBuf>, whole_pc: bool) -> Reply<saves::Overview> {
+async fn saves_scan(
+    app: AppHandle,
+    state: State<'_, Launcher>,
+    data_dir: PathBuf,
+    extra: Option<PathBuf>,
+    whole_pc: bool,
+) -> Reply<saves::Overview> {
+    use tauri::Emitter;
     let base = state.base.clone();
-    async_runtime::spawn_blocking(move || saves::scan(&data_dir, &base, extra.as_deref(), whole_pc))
+    // Each save as it is found (`saves-found`), so the Save tab lists it at once.
+    async_runtime::spawn_blocking(move || {
+        saves::scan_with(&data_dir, &base, extra.as_deref(), whole_pc, &mut |source| {
+            let _ = app.emit("saves-found", source);
+        })
+    })
         .await
         .map_err(|error| error.to_string())
 }
@@ -380,6 +406,14 @@ fn main() {
             updater::cleanup_old_launcher();
             // Sherex AMD: a release extracted over an older one by hand leaves no old files behind.
             updater::prune_stale_files();
+            // Sherex AMD: Sherex RDNA says its own name in the window's title.
+            if updater::rdna_edition() {
+                for window in app.webview_windows().values() {
+                    if let Ok(title) = window.title() {
+                        let _ = window.set_title(&title.replace("Sherex AMD", "Sherex RDNA"));
+                    }
+                }
+            }
             let user_data = Path::new("F:/UserData");
             let portable = std::env::current_exe()
                 .ok()
@@ -427,6 +461,7 @@ fn main() {
             install_runtimes,
             import_runtime,
             check_update,
+            list_releases,
             shaders_prepared,
             install_update,
             open_logs,

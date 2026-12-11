@@ -257,6 +257,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'exclusiveFullscreen',
+    label: 'Tela cheia exclusiva (AMD Super Resolution)',
+    description: 'A tela passa para a resolução do jogo, como o Radeon Super Resolution (RSR) do Adrenalin precisa: ligue o RSR no Adrenalin e escolha no jogo uma resolução menor que a do monitor, e o driver amplia a imagem. Em tela sem bordas o RSR não aparece. Alt+Enter sai e volta. Em teste: se a tela ficar preta, desligue.',
+    control: 'toggle',
+  },
+  {
     key: 'antiLag',
     label: 'AMD Anti-Lag 2',
     description: 'Menos atraso entre o controle ou o mouse e a tela: o driver da AMD segura o jogo logo antes de ler a entrada. Fica de lado com geração de quadros. Precisa do Adrenalin 24 ou mais novo.',
@@ -399,6 +405,7 @@ export const keybindGroups: KeybindGroupMeta[] = [
 export const graphicsTabFields: string[] = [
   'console',
   'display_mode',
+  'exclusiveFullscreen',
   'hdr',
   'resolution',
   'ultrawide',

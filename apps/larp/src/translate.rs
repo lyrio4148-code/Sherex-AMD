@@ -1240,6 +1240,27 @@ pub fn prepare_shaders(
         pipe_count.load(Ordering::Relaxed),
         skip_count.load(Ordering::Relaxed),
     );
+    let _ = std::io::stdout().flush();
+
+    // Sherex AMD: then the game's own pipelines (a shader with its draw state: some 96,000 of
+    // them from the ~26,000 shaders), the ones earlier runs listed, made with their blobs written,
+    // so the game's menu does not compile them all again ("Compiling pipelines ... / 96230").
+    if pipelines {
+        let began = std::time::Instant::now();
+        let mut shown = u64::MAX;
+        let (made, of) = larp_hle::modules::d3d12x::prepare_listed(&mut |made, of| {
+            if made != shown {
+                shown = made;
+                println!("PIPELINES {made}/{of}");
+                let _ = std::io::stdout().flush();
+            }
+        });
+        if of == 0 {
+            println!("pipelines    none listed yet: the game lists its pipelines as it runs, the next preparation makes them");
+        } else {
+            println!("pipelines    {made}/{of} of the game's pipelines made in {:.0?}", began.elapsed());
+        }
+    }
     Ok(())
 }
 

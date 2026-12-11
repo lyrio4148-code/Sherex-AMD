@@ -305,8 +305,9 @@ fn label_of(saves: &Path) -> String {
     }
 }
 
-/// `saves` folders of the game under `root`, `depth` levels down at most.
-fn walk(root: &Path, depth: usize, budget: &mut usize, skip: &[PathBuf], out: &mut Vec<PathBuf>) {
+/// `saves` folders of the game under `root`, `depth` levels down at most, each given to
+/// `out` as found.
+fn walk(root: &Path, depth: usize, budget: &mut usize, skip: &[PathBuf], out: &mut dyn FnMut(PathBuf)) {
     let Ok(entries) = fs::read_dir(root) else { return };
     for entry in entries.flatten() {
         if *budget == 0 {
@@ -322,7 +323,7 @@ fn walk(root: &Path, depth: usize, budget: &mut usize, skip: &[PathBuf], out: &m
         if name.eq_ignore_ascii_case(TITLE) {
             let saves = path.join("saves");
             if saves.is_dir() {
-                out.push(saves);
+                out(saves);
             }
             continue;
         }
@@ -365,6 +366,19 @@ fn same(a: &Path, b: &Path) -> bool {
 /// The current save, the library and every save found on the PC (`extra`:
 /// a folder the user picked, looked at first and deeper).
 pub fn scan(data_dir: &Path, base: &Path, extra: Option<&Path>, whole_pc: bool) -> Overview {
+    scan_with(data_dir, base, extra, whole_pc, &mut |_| {})
+}
+
+/// [`scan`], each save given to `found` as soon as it is found (the library and the old
+/// backups first, then the picked folder, then the PC), so the launcher lists them while
+/// the drives are still being looked through.
+pub fn scan_with(
+    data_dir: &Path,
+    base: &Path,
+    extra: Option<&Path>,
+    whole_pc: bool,
+    found: &mut dyn FnMut(&Source),
+) -> Overview {
     let current_dir = current_saves(data_dir);
     let library = base.join(LIBRARY);
     let mut sources: Vec<Source> = Vec::new();
@@ -375,6 +389,7 @@ pub fn scan(data_dir: &Path, base: &Path, extra: Option<&Path>, whole_pc: bool) 
         }
         seen.push(saves.clone());
         if let Some(source) = summary(&saves, label, kind) {
+            found(&source);
             sources.push(source);
         }
     };
@@ -390,31 +405,28 @@ pub fn scan(data_dir: &Path, base: &Path, extra: Option<&Path>, whole_pc: bool) 
         }
     }
 
-    let mut found = Vec::new();
     let skip = [library.clone(), data_dir.to_owned()];
+    let mut on_pc = |saves: PathBuf| {
+        let label = label_of(&saves);
+        add(saves, label, "pc", &mut sources);
+    };
     if let Some(extra) = extra {
         let mut budget = BUDGET;
-        if extra.file_name().is_some_and(|n| n.eq_ignore_ascii_case("saves")) {
-            found.push(extra.to_owned());
-        } else if extra.join(USER).is_dir() {
-            found.push(extra.to_owned());
+        if extra.file_name().is_some_and(|n| n.eq_ignore_ascii_case("saves")) || extra.join(USER).is_dir() {
+            on_pc(extra.to_owned());
         }
-        walk(extra, 8, &mut budget, &skip, &mut found);
+        walk(extra, 8, &mut budget, &skip, &mut on_pc);
     }
     if whole_pc {
         let mut budget = BUDGET;
         for (root, depth) in [("LOCALAPPDATA", 5), ("APPDATA", 4)] {
             if let Some(dir) = std::env::var_os(root) {
-                walk(Path::new(&dir), depth, &mut budget, &skip, &mut found);
+                walk(Path::new(&dir), depth, &mut budget, &skip, &mut on_pc);
             }
         }
         for drive in drives() {
-            walk(&drive, 7, &mut budget, &skip, &mut found);
+            walk(&drive, 7, &mut budget, &skip, &mut on_pc);
         }
-    }
-    for saves in found {
-        let label = label_of(&saves);
-        add(saves, label, "pc", &mut sources);
     }
 
     sources.sort_by(|a, b| b.newest.cmp(&a.newest));

@@ -987,6 +987,50 @@ pub(crate) fn created(p: Pending) -> Arc<Pending> {
 fn listed() {
     HOLD.store(true, Ordering::Relaxed);
     let spawned = std::thread::Builder::new().name("larp-pipelines-listed".into()).spawn(|| {
+        queue_list();
+        LISTED_QUEUED.store(true, Ordering::Relaxed);
+    });
+    if let Err(e) = spawned {
+        tracing::warn!(error = %e, "pipelines: no thread to queue the listed ones");
+        LISTED_QUEUED.store(true, Ordering::Relaxed);
+    }
+    progress();
+}
+
+/// Sherex AMD: before the game, on the preparation's thread: every pipeline the list of earlier
+/// runs names is made by the workers, as the title's menu would make them, so its blobs are on
+/// disk when the game starts (after an update or a new driver the menu compiled them all again:
+/// "Compiling pipelines 36576 / 96230"). `report(made, of)` is called twice a second. Returns
+/// `(made, of)`; `(0, 0)` with no list (a first run: the title creates its pipelines only as it
+/// runs, and lists them for the next start).
+pub(crate) fn prepare_listed(report: &mut dyn FnMut(u64, u64)) -> (u64, u64) {
+    // Every worker runs, at the bulk build's priority, as while the title is held at its menu.
+    HOLD.store(true, Ordering::Relaxed);
+    let from = FINISHED.load(Ordering::Relaxed);
+    let queued = queue_list();
+    let mut last = (0, 0);
+    if queued > 0 {
+        AVAILABLE.notify_all();
+        loop {
+            std::thread::sleep(Duration::from_millis(500));
+            let waiting = WAITING.load(Ordering::Relaxed);
+            let made = FINISHED.load(Ordering::Relaxed).saturating_sub(from);
+            last = (made, made + waiting);
+            report(last.0, last.1);
+            if waiting == 0 {
+                break;
+            }
+        }
+    }
+    HOLD.store(false, Ordering::Relaxed);
+    AVAILABLE.notify_all();
+    sync_driver_compiler_priority(false);
+    last
+}
+
+/// Queues every pipeline the list of earlier runs names, with the quad mask variants
+/// ([`listed`]); returns how many were queued.
+fn queue_list() -> u64 {
         let began = Instant::now();
         let list = super::created::list();
         let containers = super::created::containers();
@@ -1026,13 +1070,7 @@ fn listed() {
             ms = began.elapsed().as_millis() as u64,
             "pipelines: those of the title's creations in earlier runs are queued"
         );
-        LISTED_QUEUED.store(true, Ordering::Relaxed);
-    });
-    if let Err(e) = spawned {
-        tracing::warn!(error = %e, "pipelines: no thread to queue the listed ones");
-        LISTED_QUEUED.store(true, Ordering::Relaxed);
-    }
-    progress();
+        queued + variants
 }
 
 /// Whether [`listed`] has queued all it had.

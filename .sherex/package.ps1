@@ -13,7 +13,10 @@ param(
     [Parameter(Mandatory = $true)][string]$Version,
     [Parameter(Mandatory = $true)][string]$VodkaBase,
     [Parameter(Mandatory = $true)][string]$Runtimes,
-    [Parameter(Mandatory = $true)][string]$Out
+    [Parameter(Mandatory = $true)][string]$Out,
+    # Sherex AMD: 'rdna' packages Sherex RDNA (Sherex-RDNA-<v>, the launcher built with
+    # SHEREX_EDITION=rdna), for older AMD cards; same folders and files as Sherex AMD.
+    [ValidateSet('amd', 'rdna')][string]$Edition = 'amd'
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -21,7 +24,8 @@ if ($Version -notmatch '^\d+\.\d+\.28$') { throw "A versao do Sherex tem que ter
 $VodkaBase = $VodkaBase.TrimStart('v')
 $utf8 = [Text.UTF8Encoding]::new($false)
 
-$name = "Sherex-AMD-$Version"
+$product = if ($Edition -eq 'rdna') { 'Sherex RDNA' } else { 'Sherex AMD' }
+$name = if ($Edition -eq 'rdna') { "Sherex-RDNA-$Version" } else { "Sherex-AMD-$Version" }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $pkg = Join-Path $Out $name
 if (Test-Path $pkg) { throw "$pkg ja existe: use uma pasta de saida vazia." }
@@ -62,13 +66,13 @@ Copy-Item (Join-Path $root 'LICENSE') (Join-Path $pkg "licencas\VODKA-$VodkaBase
 
 # The texts, from the templates.
 foreach ($file in 'LEIA-ME.txt', 'JOGAR-sem-launcher.cmd') {
-    $text = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "package\$file")).Replace('{VERSION}', $Version).Replace('{VODKA}', $VodkaBase)
+    $text = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "package\$file")).Replace('{VERSION}', $Version).Replace('{VODKA}', $VodkaBase).Replace('Sherex AMD', $product)
     [IO.File]::WriteAllText((Join-Path $pkg $file), $text, $utf8)
 }
 
 # The list of the package's own files (the launcher removes an older version's leftovers by it).
 $files = Get-ChildItem $pkg -Recurse -File | ForEach-Object { $_.FullName.Substring($pkg.Length + 1).Replace('\', '/') } | Sort-Object
-$manifest = @("# Sherex AMD ${Version}: os arquivos deste pacote (o launcher apaga das pastas do pacote o que nao estiver aqui).", 'sherex-files.txt') + $files
+$manifest = @("# $product ${Version}: os arquivos deste pacote (o launcher apaga das pastas do pacote o que nao estiver aqui).", 'sherex-files.txt') + $files
 [IO.File]::WriteAllText((Join-Path $pkg 'sherex-files.txt'), ($manifest -join "`r`n") + "`r`n", $utf8)
 
 # No folder may sit inside one of the same name (a copy over an existing one).

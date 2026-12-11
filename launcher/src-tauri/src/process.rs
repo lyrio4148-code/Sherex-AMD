@@ -46,6 +46,9 @@ struct Status {
     /// Sherex AMD: bytes of game files read while the shaders are looked for (`SCAN`).
     scanned: Option<u64>,
     scan_total: Option<u64>,
+    /// Sherex AMD: the game's pipelines made after the shaders (`PIPELINES`).
+    pipelines: Option<u64>,
+    pipelines_total: Option<u64>,
     failed: bool,
 }
 
@@ -623,11 +626,23 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions) {
         .env("LARP_ANTILAG", if launch.anti_lag { "1" } else { "0" });
     // Ray tracing held back on the first frames of each entry into the world (AMD cards hung there).
     child.env("LARP_RT_HOLD_FRAMES", launch.rt_hold_frames.unwrap_or(300).to_string());
+    // Exclusive fullscreen, which the driver's Radeon Super Resolution needs (off: the F10
+    // menu's borderless or windowed).
+    if launch.exclusive_fullscreen {
+        child.env("LARP_DISPLAY_MODE", "exclusive");
+    }
 }
 
 /// Sherex AMD: `SCAN <done>/<total>`, the bytes of game files read before the count.
 fn scan(text: &str) -> Option<(u64, u64)> {
     let (done, total) = text.trim().strip_prefix("SCAN ")?.split_whitespace().next()?.split_once('/')?;
+    let (done, total): (u64, u64) = (done.parse().ok()?, total.parse().ok()?);
+    (total > 0).then_some((done.min(total), total))
+}
+
+/// Sherex AMD: `PIPELINES <made>/<of>`, the game's pipelines made after its shaders.
+fn pipelines(text: &str) -> Option<(u64, u64)> {
+    let (done, total) = text.trim().strip_prefix("PIPELINES ")?.split_whitespace().next()?.split_once('/')?;
     let (done, total): (u64, u64) = (done.parse().ok()?, total.parse().ok()?);
     (total > 0).then_some((done.min(total), total))
 }
@@ -778,6 +793,8 @@ impl Runner {
                 total: None,
                 scanned: None,
                 scan_total: None,
+                pipelines: None,
+                pipelines_total: None,
                 failed: false,
             },
         };
@@ -899,6 +916,8 @@ impl Runner {
             output.status.total = None;
             output.status.scanned = None;
             output.status.scan_total = None;
+            output.status.pipelines = None;
+            output.status.pipelines_total = None;
             output.message("Translating shaders in compatibility mode");
             output.note("This LARP build uses translate --pipelines. Compatibility mode reports shader and pipeline results, and may leave the gameplay cache unchanged.");
             let mut fallback = prepare_command(config, root, kind)?;
@@ -978,6 +997,10 @@ impl Runner {
                     if let Some((done, total)) = scan(&line.text) {
                         output.status.scanned = Some(done);
                         output.status.scan_total = Some(total);
+                        update = Some(line.text.clone());
+                    } else if let Some((done, total)) = pipelines(&line.text) {
+                        output.status.pipelines = Some(done);
+                        output.status.pipelines_total = Some(total);
                         update = Some(line.text.clone());
                     } else if let Some((done, total)) = progress(&line.text) {
                         output.status.done = Some(done);
@@ -1091,6 +1114,11 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str) -> String
     {
         return "Windows ran out of virtual memory / pagefile (os error 1455): Your Windows commit limit was exhausted. Set Windows pagefile to System Managed in PC Setup (with 20+ GB free on your Windows drive), close heavy background apps, and restart Windows.".into();
     }
+    // Sherex AMD: a card or driver without what the engine's barriers need (D3D12 enhanced
+    // barriers): older AMD cards on the legacy driver (RX 400/500, Vega).
+    if lower.contains("enhanced barriers") {
+        return "Your card or its driver has no DirectX 12 enhanced barriers, which Sherex needs: update the AMD Adrenalin driver. Older cards (RX 400/500, Vega) may not have them on their driver yet; Sherex RDNA (Versions) is the version for them, in test.".into();
+    }
     match hex {
         0xC000_0005 if kind == Kind::Shaders => {
             "Shader preparation crashed (0xC0000005). Click Prepare Shaders again: finished shaders are kept, so it continues where it stopped. If it keeps crashing, update your GPU driver, set your Windows pagefile to System Managed, and close other heavy apps.".into()
@@ -1124,7 +1152,7 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str) -> String
             } else if lower.contains("+0x1ce6e13") || lower.contains("+0x29defb1") {
                 "Game Assertion (0x80000003): Corrupted or truncated .rpf archive in your game folder. Re-copy your game files.".into()
             } else if lower.contains("+0x19f4f58") {
-                "Game Assertion (0x80000003): Windows refused to create the game window. Close every vodka.exe left in Task Manager, close overlays and heavy apps, then click Play again; if it keeps happening, restart Windows. Your game files are fine.".into()
+                "Game Assertion (0x80000003): Windows ran out of memory while the game was starting (its pagefile was full). Set the Windows pagefile to System Managed in PC Setup (with 20+ GB free on that drive), close browsers and heavy apps, then click Play again. Your game files are fine.".into()
             } else if lower.contains("+0x2215c35") || lower.contains("+0x23cf683") {
                 "30-Second Hang Watchdog (0x80000003): First-time shader/pipeline compile took over 30s. Simply click Play again — compiled shaders are already saved!".into()
             } else {
@@ -1256,6 +1284,9 @@ mod tests {
         assert_eq!(scan("SCAN 512/2048"), Some((512, 2048)));
         assert_eq!(scan("SCAN 0/0"), None);
         assert_eq!(progress("SCAN 512/2048"), None);
+        assert_eq!(pipelines("PIPELINES 36576/96230"), Some((36576, 96230)));
+        assert_eq!(progress("PIPELINES 36576/96230"), None);
+        assert_eq!(pipelines("PIPELINES 0/0"), None);
         assert_eq!(progress("containers   10 (1 duplicates skipped)"), None);
     }
 

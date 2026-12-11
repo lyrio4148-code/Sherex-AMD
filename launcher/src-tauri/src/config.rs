@@ -87,6 +87,12 @@ pub struct LaunchOptions {
     /// older one: 0). 1: the stream budget is the engine's automatic one, no longer 2500 MB.
     #[serde(default)]
     pub sherex_defaults: u32,
+    /// Sherex AMD: "stable" (the main releases) or "test" (test releases too: GitHub pre-releases).
+    pub update_channel: String,
+    /// Sherex AMD: exclusive fullscreen (`LARP_DISPLAY_MODE=exclusive`): the screen is set to the
+    /// game's resolution, which the driver's Radeon Super Resolution needs to scale it. Off: the
+    /// borderless window, which RSR does not see.
+    pub exclusive_fullscreen: bool,
 }
 
 /// Sherex AMD: see [`LaunchOptions::sherex_defaults`].
@@ -130,6 +136,8 @@ impl Default for LaunchOptions {
             share_logs: true,
             anti_lag: true,
             sherex_defaults: SHEREX_DEFAULTS,
+            update_channel: "stable".into(),
+            exclusive_fullscreen: false,
         }
     }
 }
