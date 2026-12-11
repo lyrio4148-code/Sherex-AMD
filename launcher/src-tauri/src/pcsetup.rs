@@ -1,8 +1,8 @@
 //! PC Setup: checks of the PC that the usual crashes and slowdowns come from
 //! (pagefile, NVIDIA shader heap profile, GPU choice, hardware scheduling,
 //! driver, game files, remappers and overlays, RAM and disk), each with its
-//! fix where one can be applied from here, and the import of saves from a
-//! LarpCity install.
+//! fix where one can be applied from here. Saves have their own tab
+//! (`saves.rs`).
 //!
 //! The graphics preset by VRAM is decided here ([`recommended_preset`]) but
 //! applied by the frontend, which owns the launcher config and settings.ini.
@@ -10,7 +10,6 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::SystemTime,
 };
 
 use anyhow::{Context, Result, bail};
@@ -248,17 +247,71 @@ fn parse_pagefile(data: &str) -> Pagefile {
     Pagefile::Custom(largest)
 }
 
+fn extract_drive(entry: &str) -> Option<String> {
+    let trimmed = entry.trim().trim_start_matches(r"\??\");
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        Some(format!("{}:", (bytes[0] as char).to_ascii_uppercase()))
+    } else {
+        None
+    }
+}
+
+/// Drives that have a system-managed pagefile according to `PagingFiles` (and
+/// `ExistingPageFiles` when `PagingFiles` uses `?:\pagefile.sys`), falling back
+/// to `sys_drive` when no explicit drive letter is present (#236).
+fn managed_pagefile_drives(paging_files: &str, existing: Option<&str>, sys_drive: &str) -> Vec<String> {
+    let mut drives = Vec::new();
+    let mut saw_auto = false;
+    for entry in paging_files.split("\\0").map(str::trim).filter(|e| !e.is_empty()) {
+        let parts: Vec<&str> = entry.split_whitespace().collect();
+        let sizes: Vec<u64> = parts.iter().skip(1).filter_map(|p| p.parse().ok()).collect();
+        let is_managed = entry.starts_with('?') || sizes.is_empty() || sizes.iter().all(|&s| s == 0);
+        if !is_managed {
+            continue;
+        }
+        if entry.starts_with('?') {
+            saw_auto = true;
+        } else if let Some(d) = extract_drive(entry)
+            && !drives.contains(&d)
+        {
+            drives.push(d);
+        }
+    }
+    if saw_auto
+        && let Some(existing) = existing
+    {
+        for entry in existing.split("\\0").map(str::trim).filter(|e| !e.is_empty()) {
+            if let Some(d) = extract_drive(entry)
+                && !drives.contains(&d)
+            {
+                drives.push(d);
+            }
+        }
+    }
+    if drives.is_empty() {
+        drives.push(extract_drive(sys_drive).unwrap_or_else(|| "C:".to_owned()));
+    }
+    drives
+}
+
 fn check_pagefile(facts: &Facts) -> Check {
     let title = "Windows pagefile";
-    let state = reg_value(MEMORY_KEY, "PagingFiles").map(|d| parse_pagefile(&d));
+    let raw = reg_value(MEMORY_KEY, "PagingFiles");
+    let state = raw.as_deref().map(parse_pagefile);
     let ram_mb = (facts.ram_gb.max(0.0) * 1024.0) as u64;
     let min_commit_mb: u64 = 36 * 1024;
     let wanted_mb = min_commit_mb.saturating_sub(ram_mb).max(16 * 1024);
     let sys_drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
-    let sys_free_gb = free_gb(Path::new(&format!("{sys_drive}\\")));
     match state {
         Some(Pagefile::Managed) => {
-            if let Some(free) = sys_free_gb
+            let existing = reg_value(MEMORY_KEY, "ExistingPageFiles");
+            let drives = managed_pagefile_drives(raw.as_deref().unwrap_or(""), existing.as_deref(), &sys_drive);
+            let best = drives
+                .iter()
+                .filter_map(|d| free_gb(Path::new(&format!("{d}\\"))).map(|free| (d.as_str(), free)))
+                .max_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((drive, free)) = best
                 && free < 20.0
             {
                 Check::new(
@@ -266,7 +319,7 @@ fn check_pagefile(facts: &Facts) -> Check {
                     title,
                     Status::Warn,
                     format!(
-                        "System managed, but only {free:.1} GB free on {sys_drive} — Windows needs ~20 GB free to grow the pagefile or the game can crash with os error 1455."
+                        "System managed, but only {free:.1} GB free on {drive} — Windows needs ~20 GB free to grow the pagefile or the game can crash with os error 1455."
                     ),
                 )
             } else {
@@ -688,131 +741,6 @@ pub fn apply(id: &str, config: &Config, root: &Path) -> Result<String> {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Saves from LarpCity
-// ---------------------------------------------------------------------------
-
-const TITLE: &str = "7952987A";
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SaveSource {
-    /// The `data` folder holding `7952987A\saves`.
-    pub data_dir: PathBuf,
-    pub label: String,
-    /// Story save slots (`SARC*`).
-    pub slots: usize,
-    /// Newest save, seconds since 1970.
-    pub newest: u64,
-}
-
-fn story_slots(saves: &Path) -> (usize, u64) {
-    let mut slots = 0;
-    let mut newest = 0;
-    let Ok(profiles) = fs::read_dir(saves) else { return (0, 0) };
-    for profile in profiles.flatten() {
-        let Ok(titles) = fs::read_dir(profile.path()) else { continue };
-        for title in titles.flatten() {
-            let Ok(items) = fs::read_dir(title.path()) else { continue };
-            for item in items.flatten() {
-                if item.file_name().to_string_lossy().starts_with("SARC") {
-                    slots += 1;
-                    let time = item
-                        .metadata()
-                        .and_then(|m| m.modified())
-                        .ok()
-                        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
-                        .map_or(0, |d| d.as_secs());
-                    newest = newest.max(time);
-                }
-            }
-        }
-    }
-    (slots, newest)
-}
-
-/// LarpCity's data folders: `%LOCALAPPDATA%\larp\data`, the folders its
-/// launchers keep beside `larp.exe` under `%LOCALAPPDATA%` (two levels), and
-/// `extra` (a folder the user picked). VODKA's own `current` is left out.
-pub fn find_saves(current: &Path, extra: Option<&Path>) -> Vec<SaveSource> {
-    let mut candidates: Vec<(PathBuf, String)> = Vec::new();
-    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        candidates.push((local.join("larp").join("data"), "LarpCity (AppData)".into()));
-        for entry in fs::read_dir(&local).into_iter().flatten().flatten() {
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if !(name.contains("larp") || name.contains("americas") || name.contains("gta")) {
-                continue;
-            }
-            for sub in fs::read_dir(entry.path()).into_iter().flatten().flatten() {
-                candidates.push((sub.path().join("data"), entry.file_name().to_string_lossy().into_owned()));
-                for deeper in fs::read_dir(sub.path()).into_iter().flatten().flatten() {
-                    candidates.push((deeper.path().join("data"), entry.file_name().to_string_lossy().into_owned()));
-                }
-            }
-        }
-    }
-    if let Some(extra) = extra {
-        let label = "Chosen folder".to_owned();
-        candidates.push((extra.to_owned(), label.clone()));
-        candidates.push((extra.join("data"), label));
-    }
-    let current = fs::canonicalize(current).unwrap_or_else(|_| current.to_owned());
-    let mut found: Vec<SaveSource> = Vec::new();
-    for (dir, label) in candidates {
-        let saves = dir.join(TITLE).join("saves");
-        if !saves.is_dir() {
-            continue;
-        }
-        let canonical = fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
-        if canonical == current || found.iter().any(|f| fs::canonicalize(&f.data_dir).ok().as_ref() == Some(&canonical)) {
-            continue;
-        }
-        let (slots, newest) = story_slots(&saves);
-        if slots > 0 {
-            found.push(SaveSource { data_dir: dir, label, slots, newest });
-        }
-    }
-    found.sort_by(|a, b| b.newest.cmp(&a.newest));
-    found
-}
-
-fn copy_tree(from: &Path, to: &Path) -> Result<u64> {
-    fs::create_dir_all(to)?;
-    let mut copied = 0;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let target = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copied += copy_tree(&entry.path(), &target)?;
-        } else {
-            fs::copy(entry.path(), &target)?;
-            copied += 1;
-        }
-    }
-    Ok(copied)
-}
-
-/// Copies the saves of `source` (a `data` folder) into VODKA's `data_dir`,
-/// after moving VODKA's own saves to `saves-backup-<time>` beside them.
-pub fn import_saves(source: &Path, data_dir: &Path) -> Result<String> {
-    let from = source.join(TITLE).join("saves");
-    if !from.is_dir() {
-        bail!("No saves in {}", source.display());
-    }
-    let title = data_dir.join(TITLE);
-    fs::create_dir_all(&title)?;
-    let to = title.join("saves");
-    let mut note = String::new();
-    if to.exists() {
-        let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let backup = title.join(format!("saves-backup-{stamp}"));
-        fs::rename(&to, &backup).with_context(|| format!("Backing up {}", to.display()))?;
-        note = format!(" Your previous VODKA saves were kept in {}.", backup.display());
-    }
-    let copied = copy_tree(&from, &to).context("Copying the saves")?;
-    Ok(format!("Imported {copied} save files.{note}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -833,6 +761,17 @@ mod tests {
         assert_eq!(parse_pagefile(r"C:\pagefile.sys 16 4096"), Pagefile::Custom(4096));
         assert_eq!(parse_pagefile(r"C:\pagefile.sys 1024 2048\0D:\pagefile.sys 8192 32768"), Pagefile::Custom(32768));
         assert_eq!(parse_pagefile(""), Pagefile::None);
+        // Issue #236: configured non-C: managed pagefile drive is respected instead of assuming C:.
+        assert_eq!(managed_pagefile_drives(r"g:\pagefile.sys 0 0", None, "C:"), vec!["G:"]);
+        assert_eq!(
+            managed_pagefile_drives(r"C:\pagefile.sys 1024 2048\0G:\pagefile.sys 0 0", None, "C:"),
+            vec!["G:"]
+        );
+        assert_eq!(
+            managed_pagefile_drives(r"?:\pagefile.sys", Some(r"\??\G:\pagefile.sys"), "C:"),
+            vec!["G:"]
+        );
+        assert_eq!(managed_pagefile_drives(r"?:\pagefile.sys", None, "C:"), vec!["C:"]);
     }
 
     #[test]
@@ -851,28 +790,6 @@ mod tests {
         assert_eq!(nvidia_version(umd), (572, 16));
         // 32.0.16.2147 → 621.47
         assert_eq!(nvidia_version((32u64 << 48) | (16 << 16) | 2147), (621, 47));
-    }
-
-    #[test]
-    fn saves_import_keeps_a_backup() {
-        let temp = tempfile::tempdir().unwrap();
-        let larp = temp.path().join("larp").join("data");
-        let slot = larp.join(TITLE).join("saves").join("0009000000000001").join("t").join("SARC0001~x").join("v1");
-        fs::create_dir_all(&slot).unwrap();
-        fs::write(slot.join("0"), b"save").unwrap();
-        let vodka = temp.path().join("vodka");
-        let own = vodka.join(TITLE).join("saves").join("old");
-        fs::create_dir_all(&own).unwrap();
-
-        let found = find_saves(&vodka, Some(&larp));
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].slots, 1);
-
-        let message = import_saves(&larp, &vodka).unwrap();
-        assert!(message.contains("Imported 1"), "{message}");
-        assert!(vodka.join(TITLE).join("saves").join("0009000000000001").is_dir());
-        let backups = fs::read_dir(vodka.join(TITLE)).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("saves-backup-")).count();
-        assert_eq!(backups, 1);
     }
 
     #[test]

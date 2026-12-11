@@ -1,15 +1,35 @@
 # Sherex AMD
 
-**O motor da VODKA 0.5.2 rodando em placa AMD.** A VODKA ([skuza-oss/vodka](https://github.com/skuza-oss/vodka)) é um fork do
+**O motor da VODKA 0.5.4 rodando em placa AMD.** A VODKA ([skuza-oss/vodka](https://github.com/skuza-oss/vodka)) é um fork do
 larp feito só para NVIDIA; em placa AMD ela cai. O Sherex AMD junta o **motor da VODKA** (a parte de processador, de onde vêm os
 ganhos dela) com o **tradutor de shaders do canal AMD do larp** e corrige a trava que a VODKA tem em placa AMD.
 
-**Versão atual: Sherex AMD 1.4.28, base VODKA 0.5.2** (antes: 1.3.28 também sobre a 0.5.2, 1.2.28 sobre a VODKA 0.5.1, 0.1.28 sobre a 0.5.0, 0.28 sobre a 0.4.14).
+**Versão atual: Sherex AMD 1.5.28, base VODKA 0.5.4** (antes: 1.4.28 e 1.3.28 também sobre a 0.5.2, 1.2.28 sobre a VODKA 0.5.1, 0.1.28 sobre a 0.5.0, 0.28 sobre a 0.4.14).
 O "28" do fim é o nome do Sherex e nunca muda: as versões seguem 1.3.28, 1.4.28, 1.5.28...
 
 Feito e jogado numa **RX 6600 8 GB** (Ryzen 5 5600G, 16 GB de RAM, Windows 11, sem SAM/ReBAR), console Series S, 1080p com FSR 4.
 
 **Este repositório não tem nenhum arquivo do jogo** (nem código, nem dados, nem saves, nem caches). Use a sua própria cópia.
+
+## Novo na 1.5.28
+
+- **VODKA 0.5.4** (passando pela 0.5.3): mouse mais suave, a maquiagem do espelho sem o rosto escuro, correções de crash da GPU,
+  DLSS-G corrigido em placas de 8 GB, compilação ao abrir mais rápida e uma trava de RAM na compilação (PCs de 32 GB compilam no
+  máximo 8 ao mesmo tempo e desaceleram quando a RAM livre cai abaixo de 2 GB). O que é do Sherex continua: async compute desligado
+  na AMD, no máximo 8 compilações de uma vez em placa AMD, o vidro que travava o compilador da AMD.
+- **Preparar shaders muito mais rápido**: a busca lia duas vezes todo arquivo do jogo de até 2 GB (46 GB na RX 6600) numa thread só, e
+  traduzia o cache de outro port instalado dentro da pasta do jogo (19 mil shaders que não são do jogo). Agora cada arquivo é lido uma
+  vez, até 4 de uma vez; os pacotes de textura e mapa (`.ttpf`, 37 GB, nenhum shader) e as pastas de cache e de outros ports ficam de
+  fora; e o `prepare-index.tsv` (ao lado do cache) lembra os arquivos sem shader. A busca caiu de minutos para ~4 s, achando os mesmos
+  25.985 shaders (`LARP_PREPARE_ALL=1` lê tudo). A preparação roda com prioridade normal em todos os núcleos menos um.
+- **Aba Save**: acha os saves do jogo em todos os discos (as versões antigas guardavam o save na pasta do próprio port, onde o
+  launcher não procurava), mostra o save em uso e a pasta do último save encontrado, junta todos numa **biblioteca de saves** local
+  (`saves-biblioteca`, sem repetir) e troca o save atual com dois cliques, guardando antes o atual na biblioteca. O save é regravado
+  no formato que o port lê, então saves de versões antigas (outra pasta de usuário/configuração, nome de pasta diferente, formato antigo)
+  também entram.
+- **Atualizações**: o launcher procura versão nova a cada 10 minutos (antes, a cada 3 horas).
+
+Como o tradutor de shaders da VODKA mudou, a primeira preparação depois de atualizar traduz tudo de novo.
 
 ## Novo na 1.4.28
 
@@ -235,11 +255,11 @@ cada MB conta.
 
 ## English
 
-Sherex AMD 1.4.28 is the VODKA 0.5.2 engine (an NVIDIA-only fork of larp) running on AMD cards: VODKA's engine with the larp AMD
+Sherex AMD 1.5.28 is the VODKA 0.5.4 engine (an NVIDIA-only fork of larp) running on AMD cards: VODKA's engine with the larp AMD
 channel's shader translator (VODKA's own translator emits compute shaders that crash `amdxc64.dll`), the larp AMD replacement shaders
 built for AMD's 2,097,152-descriptor view heap (VODKA loads builds made for 1,000,000, which read the wrong descriptors and hung the GPU
 on entering the world), and the larp AMD channel's AMD safeguards in the engine; VODKA's async compute queue is off on AMD unless
-`LARP_ASYNC_COMPUTE=1`. New in 1.4.28: shader preparation is a launcher tab instead of a blocking window (its bar also fills while the game files are read; vodka.exe runs below normal priority), the launcher in Portuguese or English (the Windows language, or picked in the rail), the best release for each PC read from `sherex-compat.json` in this repository, per-session logs in `logs\sessoes\` ready to be sent to the developer with no user or PC name once `sherex-compat.json` names a webhook (empty for now: nothing is sent; a rail switch turns it off), the DirectStorage cache kept in RAM too (1.5 GB on 16 GB, 6 GB on 32 GB, always 6 GB left free), and a retry when Windows refuses the game window at start. New in 1.3.28: VODKA 0.5.2; pipeline compilers and kept arena pages sized by system RAM (16 GB: 4 and 64 MB; 24 GB: 6 and 256 MB; 32 GB: 8, the AMD cap, and 256 MB); a smaller mip cache on cards under 7 GB; and a GitHub Actions workflow that follows each VODKA release (three-way merge keeping every AMD change, version bumped keeping the ".28", tests, build, release), opening an issue instead of publishing when a release conflicts. New in 1.2.28: VODKA 0.5.1 (no audio crackle, smooth frame pacing), adaptive streamed-texture detail on cards
+`LARP_ASYNC_COMPUTE=1`. New in 1.5.28: VODKA 0.5.4 (smoother mouse, mirror makeup fix, GPU crash fixes, 8 GB DLSS-G hotfix, 32 GB compile RAM guard); Prepare Shaders reads each game file once on up to four threads, skipping the texture packs (.ttpf, no shaders), caches and other ports' folders, and remembers files without shaders (the scan went from minutes to ~4 s), at normal priority leaving one logical processor free; a Save tab that finds the game's saves on every drive, keeps them in a local library and swaps the current save in two clicks (rewritten in the layout the port reads, so old versions' saves load); and an update check every 10 minutes. New in 1.4.28: shader preparation is a launcher tab instead of a blocking window (its bar also fills while the game files are read; vodka.exe runs below normal priority), the launcher in Portuguese or English (the Windows language, or picked in the rail), the best release for each PC read from `sherex-compat.json` in this repository, per-session logs in `logs\sessoes\` ready to be sent to the developer with no user or PC name once `sherex-compat.json` names a webhook (empty for now: nothing is sent; a rail switch turns it off), the DirectStorage cache kept in RAM too (1.5 GB on 16 GB, 6 GB on 32 GB, always 6 GB left free), and a retry when Windows refuses the game window at start. New in 1.3.28: VODKA 0.5.2; pipeline compilers and kept arena pages sized by system RAM (16 GB: 4 and 64 MB; 24 GB: 6 and 256 MB; 32 GB: 8, the AMD cap, and 256 MB); a smaller mip cache on cards under 7 GB; and a GitHub Actions workflow that follows each VODKA release (three-way merge keeping every AMD change, version bumped keeping the ".28", tests, build, release), opening an issue instead of publishing when a release conflicts. New in 1.2.28: VODKA 0.5.1 (no audio crackle, smooth frame pacing), adaptive streamed-texture detail on cards
 under 10 GB (one or two levels coarser only while VRAM stays over target; `LARP_AUTO_TEXTURES=0` turns it off), a "Preparing shaders"
 window before Play, and self-update from this repository's releases (button and an on-by-default auto-update switch in the rail;
 SHA-256 checked, only program files replaced, files an older version shipped removed, settings/saves/cache kept). Tested on an RX 6600
@@ -251,8 +271,8 @@ and `pnpm tauri build` in `launcher/`.
 
 **GPL-3.0-or-later** (`LICENSE`), como tudo de onde ele vem. Modificado em dezembro de 2026 a partir de:
 
-- **VODKA** 0.5.2 (1.3.28), 0.5.1 (1.2.28), 0.5.0 (0.1.28) e 0.4.14 (0.28), por **skuza** e quem ela credita (`README-VODKA.md`, `CHANGELOG.md`):
-  [skuza-oss/vodka](https://github.com/skuza-oss/vodka). O launcher (`launcher/`) é o da VODKA 0.5.2, modificado.
+- **VODKA** 0.5.4 (1.5.28), 0.5.2 (1.3.28 e 1.4.28), 0.5.1 (1.2.28), 0.5.0 (0.1.28) e 0.4.14 (0.28), por **skuza** e quem ela credita (`README-VODKA.md`, `CHANGELOG.md`):
+  [skuza-oss/vodka](https://github.com/skuza-oss/vodka). O launcher (`launcher/`) é o da VODKA 0.5.4, modificado.
 - **larp** e o canal AMD do **LarpCity** ([larpcity/larp](https://github.com/larpcity/larp)), via [gamingwithhomie/larp](https://github.com/gamingwithhomie/larp)
   (`dfb8574`, larp 1.2.3-amd.2): o tradutor de shaders e os shaders de substituição AMD.
 - **port-gellhorn**, por **luannzin** ([luannzin/port-gellhorn](https://github.com/luannzin/port-gellhorn)) v0.10.0: o patch sobre o larp.

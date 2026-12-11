@@ -48,14 +48,14 @@ fn prune(dir: &Path) {
 }
 
 #[cfg(windows)]
-fn local_stamp() -> String {
+pub(crate) fn local_stamp() -> String {
     // SAFETY: GetLocalTime fills the structure it returns.
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
     format!("{:04}{:02}{:02}-{:02}{:02}{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
 }
 
 #[cfg(not(windows))]
-fn local_stamp() -> String {
+pub(crate) fn local_stamp() -> String {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()).to_string()
 }
 

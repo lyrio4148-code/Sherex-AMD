@@ -8,6 +8,7 @@ mod logshare;
 mod pcsetup;
 mod process;
 mod runtimes;
+mod saves;
 mod settings;
 mod updater;
 
@@ -284,14 +285,49 @@ async fn pc_fix(state: State<'_, Launcher>, config: Config, id: String) -> Reply
 }
 
 #[tauri::command]
-fn find_saves(data_dir: PathBuf, extra: Option<PathBuf>) -> Vec<pcsetup::SaveSource> {
-    pcsetup::find_saves(&data_dir, extra.as_deref())
+async fn saves_scan(state: State<'_, Launcher>, data_dir: PathBuf, extra: Option<PathBuf>, whole_pc: bool) -> Reply<saves::Overview> {
+    let base = state.base.clone();
+    async_runtime::spawn_blocking(move || saves::scan(&data_dir, &base, extra.as_deref(), whole_pc))
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn import_saves(state: State<'_, Launcher>, source: PathBuf, data_dir: PathBuf) -> Reply<String> {
-    let _settings = state.settings_io.lock().unwrap();
-    reply(pcsetup::import_saves(&source, &data_dir))
+async fn saves_collect(state: State<'_, Launcher>, data_dir: PathBuf, extra: Option<PathBuf>) -> Reply<saves::Collected> {
+    let base = state.base.clone();
+    let result = async_runtime::spawn_blocking(move || saves::collect(&data_dir, &base, extra.as_deref(), true))
+        .await
+        .map_err(|error| error.to_string())?;
+    reply(result)
+}
+
+#[tauri::command]
+async fn saves_use(state: State<'_, Launcher>, source: PathBuf, data_dir: PathBuf) -> Reply<saves::Used> {
+    if state.runner.busy() {
+        return Err("game-running".into());
+    }
+    let base = state.base.clone();
+    let result = async_runtime::spawn_blocking(move || saves::use_save(&source, &data_dir, &base))
+        .await
+        .map_err(|error| error.to_string())?;
+    reply(result)
+}
+
+/// Opens a folder of saves (or the library, made if missing) in Explorer.
+#[tauri::command]
+fn open_folder(state: State<'_, Launcher>, path: PathBuf) -> Reply<()> {
+    reply((|| {
+        if path == state.base.join(saves::LIBRARY) {
+            fs::create_dir_all(&path).context("Creating the save library")?;
+        }
+        ensure!(path.is_dir(), "{} does not exist", path.display());
+        let explorer = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .context("The Windows folder could not be located")?
+            .join("explorer.exe");
+        process::command(explorer).arg(path).spawn().context("Opening the folder")?;
+        Ok(())
+    })())
 }
 
 #[tauri::command]
@@ -397,8 +433,10 @@ fn main() {
             open_link,
             pc_checks,
             pc_fix,
-            find_saves,
-            import_saves,
+            saves_scan,
+            saves_collect,
+            saves_use,
+            open_folder,
         ])
         .run(tauri::generate_context!())
         .expect("LARP Launcher failed to start");

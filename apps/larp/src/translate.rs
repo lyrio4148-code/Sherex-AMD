@@ -1,7 +1,7 @@
 //! The offline batch: every shader found goes through the translator, and
 //! what it cannot handle yet is tallied (decision 0003).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -840,12 +840,12 @@ fn pool<H: Sync>(threads: usize, host: Option<&H>, work: impl Fn(Option<&H>) + S
 }
 
 /// How many threads translate (`jobs`, else every one of `logical`
-/// processors). With `pipelines` each also has the host driver compile,
-/// which commits memory of its own: at most as many as a run's workers
-/// (three quarters of the processors, 2 to 24, `larp_gpu::pipeline`; an
-/// explicit `jobs` 1 to 24, as `LARP_PIPELINE_WORKERS` is), and of those
-/// what the commit headroom allows (`slots`,
-/// `larp_gpu::pipeline::compile_slots`). At least one.
+/// processors but one: Sherex AMD runs the preparation at normal priority,
+/// and the one left is the room to use the PC meanwhile). With `pipelines`
+/// each also has the host driver compile, which commits memory of its own:
+/// at most 24 (an explicit `jobs` 1 to 24, as `LARP_PIPELINE_WORKERS`
+/// is), and of those what the host and the commit headroom allow (`slots`,
+/// `larp_gpu::pipeline::compile_slots`: 8 on an AMD host). At least one.
 fn worker_threads(
     jobs: Option<usize>,
     logical: usize,
@@ -853,9 +853,9 @@ fn worker_threads(
     slots: impl Fn(usize) -> usize,
 ) -> usize {
     if !pipelines {
-        return jobs.unwrap_or(logical).max(1);
+        return jobs.unwrap_or(logical.saturating_sub(1)).max(1);
     }
-    let wanted = jobs.map_or_else(|| (logical * 3 / 4).clamp(2, 24), |j| j.clamp(1, 24));
+    let wanted = jobs.map_or_else(|| logical.saturating_sub(1).clamp(1, 24), |j| j.clamp(1, 24));
     slots(wanted).clamp(1, wanted)
 }
 
@@ -890,21 +890,6 @@ impl Batcher {
 /// The bytes of shader containers [`prepare_shaders`] holds at once, about.
 const PREPARE_BATCH: usize = 256 << 20;
 
-/// The bytes of the files [`each_container`] reads under `paths` (their
-/// sizes alone, nothing read): the total of `SCAN` lines.
-fn scanned_bytes(paths: &[PathBuf]) -> u64 {
-    let mut total = 0u64;
-    for root in paths {
-        for entry in walkdir::WalkDir::new(root).into_iter().filter_map(Result::ok) {
-            let len = entry.metadata().map_or(0, |m| m.len());
-            if entry.file_type().is_file() && len <= MAX_FILE {
-                total += len;
-            }
-        }
-    }
-    total
-}
-
 /// Sherex AMD: `SCAN <done>/<total>` lines, the bytes of game files read
 /// while the shaders are being looked for, at most one in each 1/500 of
 /// `total`, so the launcher's bar moves before the count is known.
@@ -938,33 +923,174 @@ impl ScanReport {
     }
 }
 
-/// Every shader container in the files under `paths`, by its bytes;
-/// `on_file` is told each file's size once it is read.
-fn each_container(
-    paths: &[PathBuf],
-    mut on_file: impl FnMut(u64),
-    mut f: impl FnMut(std::borrow::Cow<'_, [u8]>),
-) {
+/// Sherex AMD: what the last preparation learned of each game file, in
+/// `prepare-index.tsv` beside the shader cache: its size, its time and how
+/// many shader containers it held. A file unchanged since that held none is
+/// not read again (most of the game's 48 GB are textures and sound).
+type FileIndex = HashMap<PathBuf, (u64, u64, usize)>;
+
+fn load_index(path: &Path) -> FileIndex {
+    let Ok(text) = std::fs::read_to_string(path) else { return FileIndex::new() };
+    text.lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(4, '\t');
+            let len = parts.next()?.parse().ok()?;
+            let time = parts.next()?.parse().ok()?;
+            let count = parts.next()?.parse().ok()?;
+            Some((PathBuf::from(parts.next()?), (len, time, count)))
+        })
+        .collect()
+}
+
+fn save_index(path: &Path, index: &FileIndex) -> std::io::Result<()> {
+    use std::fmt::Write as _;
+    let mut text = String::new();
+    for (file, (len, time, count)) in index {
+        let _ = writeln!(text, "{len}\t{time}\t{count}\t{}", file.display());
+    }
+    let staged = path.with_extension("tsv.new");
+    std::fs::write(&staged, text)?;
+    std::fs::rename(staged, path)
+}
+
+fn modified_secs(meta: &std::fs::Metadata) -> u64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Sherex AMD: folders under the game's that are not the game's: caches and logs, and a port
+/// installed inside it (with its own `data\\7952987A`). One such port's cache held 19,000
+/// shader containers of its own, translated for nothing.
+fn foreign_dir(entry: &walkdir::DirEntry) -> bool {
+    const NAMES: &[&str] = &["cache", "shader-replace", "logs", "webview", "saves-biblioteca", "saves-json", "nvidia"];
+    entry.file_type().is_dir()
+        && (NAMES.iter().any(|n| entry.file_name().eq_ignore_ascii_case(n))
+            || entry.path().join("data").join("7952987A").is_dir()
+            || entry.path().join("7952987A").is_dir())
+}
+
+/// Sherex AMD: the texture and map packs (`.ttpf`, 37 of the game's 46 GB read), which hold no
+/// shader: on an RX 6600 PC a read of every file found the 25,985 containers in `shaders.rpf`,
+/// the executable and two DLLs, none in a pack. `LARP_PREPARE_ALL=1` reads them anyway.
+fn texture_pack(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ttpf"))
+}
+
+/// The game files read whole at once, at most, in bytes: a few readers keep
+/// the disk busy without holding many 2 GB files in memory.
+const READ_BUDGET: u64 = 3 << 30;
+/// Files read side by side, at most.
+const READERS: usize = 4;
+
+/// Sherex AMD: every shader container under `paths`, each once, written to
+/// `spool` as found (`u32` LE length, then the bytes), so the game files are
+/// read once (they were read twice: once to count, once to translate). The
+/// files are read by a few threads at once and `index` (see [`FileIndex`])
+/// spares those known to hold none. The number of containers spooled.
+fn spool_containers(paths: &[PathBuf], index_path: &Path, spool: &Path) -> Result<usize> {
+    use std::io::Write as _;
+    let known = load_index(index_path);
+    let every = std::env::var_os("LARP_PREPARE_ALL").is_some_and(|v| v == "1");
+    let mut files: Vec<(PathBuf, u64, u64)> = Vec::new();
     for root in paths {
-        for entry in walkdir::WalkDir::new(root)
-            .into_iter()
-            .filter_map(Result::ok)
-        {
-            let len = entry.metadata().map_or(0, |m| m.len());
-            if !entry.file_type().is_file() || len > MAX_FILE {
-                continue;
-            }
-            let Ok(data) = std::fs::read(entry.path()) else {
-                on_file(len);
-                continue;
-            };
-            on_file(len);
-            for src in sources(&data) {
-                if let Some(bytes) = src.bytes() {
-                    f(bytes);
-                }
+        let walk = walkdir::WalkDir::new(root).into_iter().filter_entry(|e| e.depth() == 0 || !foreign_dir(e));
+        for entry in walk.filter_map(Result::ok) {
+            let Ok(meta) = entry.metadata() else { continue };
+            if entry.file_type().is_file() && meta.len() <= MAX_FILE && (every || !texture_pack(entry.path())) {
+                files.push((entry.into_path(), meta.len(), modified_secs(&meta)));
             }
         }
+    }
+    let report = Mutex::new(ScanReport::new(files.iter().map(|f| f.1).sum()));
+    let mut learned = FileIndex::new();
+    let (spared, todo): (Vec<_>, Vec<_>) =
+        files.into_iter().partition(|(path, len, time)| known.get(path) == Some(&(*len, *time, 0)));
+    for (path, len, time) in spared {
+        lock(&report).file(len);
+        learned.insert(path, (len, time, 0));
+    }
+    // Largest first, so the last files read are small ones and no reader waits alone.
+    let mut todo = todo;
+    todo.sort_by(|a, b| b.1.cmp(&a.1));
+
+    let out = Mutex::new(std::io::BufWriter::with_capacity(8 << 20, std::fs::File::create(spool)?));
+    let seen: Mutex<HashSet<blake3::Hash>> = Mutex::new(HashSet::new());
+    let learned = Mutex::new(learned);
+    let failed: Mutex<Option<std::io::Error>> = Mutex::new(None);
+    let budget = (Mutex::new(0u64), std::sync::Condvar::new());
+    let next = AtomicUsize::new(0);
+    let readers = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, READERS);
+    std::thread::scope(|s| {
+        for _ in 0..readers {
+            s.spawn(|| {
+                while let Some((path, len, time)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if lock(&failed).is_some() {
+                        return;
+                    }
+                    {
+                        let (held, freed) = &budget;
+                        let mut held = lock(held);
+                        while *held > 0 && *held + len > READ_BUDGET {
+                            held = freed.wait(held).unwrap_or_else(|e| e.into_inner());
+                        }
+                        *held += len;
+                    }
+                    let data = std::fs::read(path);
+                    if let Ok(data) = &data {
+                        let mut count = 0;
+                        for src in sources(data) {
+                            let Some(bytes) = src.bytes() else { continue };
+                            count += 1;
+                            if lock(&seen).insert(blake3::hash(&bytes)) {
+                                let mut out = lock(&out);
+                                let written = out
+                                    .write_all(&(bytes.len() as u32).to_le_bytes())
+                                    .and_then(|()| out.write_all(&bytes));
+                                if let Err(e) = written {
+                                    lock(&failed).get_or_insert(e);
+                                }
+                            }
+                        }
+                        lock(&learned).insert(path.clone(), (*len, *time, count));
+                    }
+                    drop(data);
+                    {
+                        let (held, freed) = &budget;
+                        *lock(held) -= len;
+                        freed.notify_all();
+                    }
+                    lock(&report).file(*len);
+                }
+            });
+        }
+    });
+    if let Some(e) = failed.into_inner().unwrap_or_else(|e| e.into_inner()) {
+        return Err(anyhow::Error::new(e).context("writing the shader spool"));
+    }
+    out.into_inner().unwrap_or_else(|e| e.into_inner()).flush()?;
+    let learned = learned.into_inner().unwrap_or_else(|e| e.into_inner());
+    if let Err(e) = save_index(index_path, &learned) {
+        tracing::warn!(error = %e, "prepare: the file index was not saved");
+    }
+    Ok(seen.into_inner().unwrap_or_else(|e| e.into_inner()).len())
+}
+
+/// The containers [`spool_containers`] wrote, in order.
+fn spooled(spool: &Path, mut f: impl FnMut(Vec<u8>)) -> Result<()> {
+    use std::io::Read as _;
+    let mut input = std::io::BufReader::with_capacity(8 << 20, std::fs::File::open(spool)?);
+    let mut len = [0u8; 4];
+    loop {
+        match input.read_exact(&mut len) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(()),
+            Err(e) => return Err(e.into()),
+        }
+        let mut bytes = vec![0; u32::from_le_bytes(len) as usize];
+        input.read_exact(&mut bytes)?;
+        f(bytes);
     }
 }
 
@@ -995,19 +1121,17 @@ pub fn prepare_shaders(
     );
     let _ = std::io::stdout().flush();
 
-    // First pass: count the unique shader containers across all input paths
-    // so we report accurate PROGRESS done/total counts, keeping only their
-    // hashes.
-    let mut seen: HashSet<blake3::Hash> = HashSet::new();
-    let mut scan = ScanReport::new(scanned_bytes(&paths));
-    each_container(&paths, |len| scan.file(len), |bytes| {
-        seen.insert(blake3::hash(&bytes));
-    });
-
-    let total = seen.len();
+    // Sherex AMD: one read of the game files: the unique shader containers go to a
+    // spool beside the cache, counted for accurate PROGRESS done/total lines, and are
+    // translated from there.
+    let spool = cache_dir.with_file_name("prepare-spool.bin");
+    let started = std::time::Instant::now();
+    let total = spool_containers(&paths, &cache_dir.with_file_name("prepare-index.tsv"), &spool)?;
+    println!("scanned      {total} shader containers in {:.0?}", started.elapsed());
     println!("PROGRESS 0/{total}");
     let _ = std::io::stdout().flush();
     if total == 0 {
+        let _ = std::fs::remove_file(&spool);
         println!("prepared     0/0 shaders (no shader containers found)");
         return Ok(());
     }
@@ -1093,17 +1217,16 @@ pub fn prepare_shaders(
         });
     };
 
-    // Second pass: the containers counted, each once, a batch at a time.
+    // The containers counted, each once, a batch at a time.
     let mut batcher = Batcher::new(PREPARE_BATCH);
-    each_container(&paths, |_| {}, |bytes| {
-        if seen.remove(&blake3::hash(&bytes))
-            && let Some(batch) = batcher.push(bytes.into_owned())
-        {
+    let read = spooled(&spool, |bytes| {
+        if let Some(batch) = batcher.push(bytes) {
             prepare(&batch);
         }
     });
     prepare(&batcher.rest());
-    // A file that changed or went between the passes leaves fewer done.
+    let _ = std::fs::remove_file(&spool);
+    read?;
     let d = done.load(Ordering::Relaxed);
     if d != total && !d.is_multiple_of(64) {
         println!("PROGRESS {d}/{total}");
@@ -1162,13 +1285,15 @@ mod tests {
 
     #[test]
     fn workers_making_pipelines_are_bounded_by_commit_headroom() {
-        // Translation alone: every logical processor, or as asked.
-        assert_eq!(worker_threads(None, 32, false, |_| 1), 32);
+        // Translation alone: every logical processor but one, or as asked.
+        assert_eq!(worker_threads(None, 32, false, |_| 1), 31);
+        assert_eq!(worker_threads(None, 12, false, |_| 1), 11);
         assert_eq!(worker_threads(Some(5), 32, false, |_| 1), 5);
-        // With pipelines: the runtime's worker count at most, then the
-        // commit headroom's slots.
+        // With pipelines: all but one, 24 at most, then the host's and the
+        // commit headroom's slots (an AMD host's 8).
         assert_eq!(worker_threads(None, 32, true, |n| n), 24);
-        assert_eq!(worker_threads(None, 8, true, |n| n), 6);
+        assert_eq!(worker_threads(None, 8, true, |n| n), 7);
+        assert_eq!(worker_threads(None, 12, true, |n| n.min(8)), 8);
         assert_eq!(worker_threads(None, 32, true, |n| n.min(3)), 3);
         assert_eq!(worker_threads(Some(64), 32, true, |n| n.min(4)), 4);
         // An explicit --jobs is held to the runtime's 24 workers at most too.
@@ -1176,6 +1301,53 @@ mod tests {
         assert_eq!(worker_threads(Some(3), 32, true, |n| n), 3);
         assert_eq!(worker_threads(Some(0), 32, true, |_| 0), 1);
         assert_eq!(worker_threads(None, 1, false, |n| n), 1);
+    }
+
+    #[test]
+    fn files_without_shaders_are_read_once_and_then_spared() {
+        let dir = std::env::temp_dir().join(format!("larp-spool-test-{}", std::process::id()));
+        let game = dir.join("game");
+        std::fs::create_dir_all(game.join("sub")).unwrap();
+        std::fs::write(game.join("a.bin"), b"no shaders here").unwrap();
+        std::fs::write(game.join("sub").join("b.ttpf"), vec![7u8; 4096]).unwrap();
+        // Another port inside the game's folder, and a cache: never read.
+        std::fs::create_dir_all(game.join("Leila").join("data").join("7952987A")).unwrap();
+        std::fs::write(game.join("Leila").join("known-shaders.bin"), b"DXBC").unwrap();
+        std::fs::create_dir_all(game.join("cache")).unwrap();
+        std::fs::write(game.join("cache").join("x"), b"DXBC").unwrap();
+        let index = dir.join("prepare-index.tsv");
+        let spool = dir.join("prepare-spool.bin");
+
+        assert_eq!(spool_containers(&[game.clone()], &index, &spool).unwrap(), 0);
+        let learned = load_index(&index);
+        assert_eq!(learned.len(), 1, "the texture pack is not read");
+        assert!(learned.values().all(|&(_, _, count)| count == 0));
+        let mut read = 0;
+        spooled(&spool, |_| read += 1).unwrap();
+        assert_eq!(read, 0);
+
+        // A file that changed is read again; the index keeps every file.
+        std::fs::write(game.join("a.bin"), b"no shaders here either").unwrap();
+        assert_eq!(spool_containers(&[game.clone()], &index, &spool).unwrap(), 0);
+        let again = load_index(&index);
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[&game.join("a.bin")].0, 22);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_spool_gives_back_what_was_written() {
+        let path = std::env::temp_dir().join(format!("larp-spool-read-{}.bin", std::process::id()));
+        let mut bytes = Vec::new();
+        for item in [&b"DXBC-one"[..], b"", b"two"] {
+            bytes.extend_from_slice(&(item.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(item);
+        }
+        std::fs::write(&path, bytes).unwrap();
+        let mut got = Vec::new();
+        spooled(&path, |b| got.push(b)).unwrap();
+        assert_eq!(got, [b"DXBC-one".to_vec(), Vec::new(), b"two".to_vec()]);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

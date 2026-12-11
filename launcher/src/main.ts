@@ -65,6 +65,7 @@ import type {
   ProcessStatus,
   PromptStyle,
   RuntimeProgress,
+  SaveOverview,
   SaveSource,
   SetupCheck,
   SettingsTab,
@@ -86,6 +87,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   // Sherex AMD: shown only while shaders are being prepared (`updatePrepNav`).
   { id: 'Shaders', label: 'Shaders', icon: icons.shaders },
   { id: 'Setup', label: 'PC Setup', icon: icons.setup },
+  { id: 'Saves', label: 'Save', icon: icons.save },
   { id: 'Settings', label: 'Settings', icon: icons.settings },
   { id: 'Runtimes', label: 'Runtimes', icon: icons.runtimes },
   { id: 'Console', label: 'Console', icon: icons.console },
@@ -122,7 +124,7 @@ const TITLE_CASE: Values = {
 
 const MAX_LOG_LINES = 8000
 /** Sherex AMD: the VODKA release this Sherex build's engine is based on. */
-const VODKA_BASE = '0.5.2'
+const VODKA_BASE = '0.5.4'
 const app = document.querySelector<HTMLDivElement>('#app')!
 
 /* Application State */
@@ -657,6 +659,7 @@ function ingestLogMetrics(line: LogLine): void {
 function getPageTitleHtml(): string {
   if (tab === 'Setup') return t('PC <b>Setup</b>', 'Ajuste do <b>PC</b>')
   if (tab === 'Shaders') return t('Preparing <b>shaders</b>', 'Preparando <b>shaders</b>')
+  if (tab === 'Saves') return t('Your <b>saves</b>', 'Seus <b>saves</b>')
   if (tab === 'Settings') return t('Settings', 'Configurações')
   if (tab !== 'Play') return esc(tab)
   if (process?.active && process.kind === 'play') return t('Playing <b>GTA VI</b>', 'Jogando <b>GTA VI</b>')
@@ -683,6 +686,11 @@ function getTopbarSubtitle(): string {
     }
     case 'Console':
       return `${logLines.length.toLocaleString()} lines captured`
+    case 'Saves':
+      return t(
+        'Every save on the PC, from any version, in one place. Pick one and it replaces the current save; the current one is kept in the library.',
+        'Todos os saves do PC, de qualquer versão, num lugar só. Escolha um e ele substitui o save atual; o atual fica guardado na biblioteca.',
+      )
     case 'Shaders':
       return t(
         'Translating the shaders before playing saves the stutter of making them in game. Other tabs stay usable meanwhile.',
@@ -2820,6 +2828,9 @@ function renderPane(): void {
     case 'Setup':
       pane.innerHTML = renderSetup()
       break
+    case 'Saves':
+      pane.innerHTML = renderSaves()
+      break
     case 'Settings':
       pane.innerHTML = renderSettings()
       drawSettingsTabContent()
@@ -2985,7 +2996,7 @@ async function pickPath(key: keyof Paths | 'mfgUnlocker'): Promise<void> {
  * they were not prepared to the end for this install, game and driver (`shaders_prepared`),
  * then starts the game; "Cancel and play" starts it at once (the game makes what is missing).
  * It is a tab of the rail while the preparation runs, not a window over the launcher: the
- * other tabs stay usable (vodka.exe runs below normal priority), and its rail item shows the
+ * other tabs stay usable (vodka.exe leaves a processor free), and its rail item shows the
  * percentage. Its bar fills while the game files are read (`SCAN`, bytes) and then while
  * the shaders are translated (`PROGRESS`, shaders), each with the time left.
  * ============================================================================ */
@@ -3109,7 +3120,7 @@ function renderPrepInner(): string {
       : t('Cancel', 'Cancelar')
   return `
     <p class="prep-sub">${esc(
-      t('With the game closed, on every core, below normal priority: the launcher and the PC stay usable.', 'Com o jogo fechado, em todos os núcleos, com prioridade abaixo do normal: o launcher e o PC continuam livres.'),
+      t('With the game closed, at full speed, leaving a processor free: the launcher and the PC stay usable.', 'Com o jogo fechado, na velocidade máxima, deixando um núcleo livre: o launcher e o PC continuam usáveis.'),
     )}${prep.thenPlay ? ' ' + esc(t('The game starts when this is done.', 'O jogo abre quando terminar.')) : ''}</p>
     <div class="prep-stage">${esc(stage)}</div>
     <div class="prep-bar${pct === null ? ' is-waiting' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct ?? 0)}">
@@ -3517,7 +3528,13 @@ let setupChecks: SetupCheck[] = []
 let setupLoading = false
 let setupBusy: string | null = null
 let setupResults: Record<string, string> = {}
-let saveSources: SaveSource[] | null = null
+let savesOverview: SaveOverview | null = null
+let savesScanning = false
+/** The folder being put in place, or `collect`. */
+let savesBusy: string | null = null
+/** The folder whose "Use" button waits for the confirming click. */
+let savesArmed: string | null = null
+let savesArmTimer = 0
 let savesExtra: string | null = null
 
 /** Mirrors `pcsetup::recommended_preset` (Rust): console and texture detail by VRAM. */
@@ -3534,18 +3551,11 @@ async function refreshSetup(): Promise<void> {
   setupLoading = true
   if (tab === 'Setup') renderPane()
   try {
-    const [checks, saves] = await Promise.all([
-      invoke<SetupCheck[]>('pc_checks', {
-        config,
-        console: config.launch.console,
-        texture: settingValue('texture_detail'),
-      }),
-      config.paths.dataDir
-        ? invoke<SaveSource[]>('find_saves', { dataDir: config.paths.dataDir, extra: savesExtra })
-        : Promise.resolve([] as SaveSource[]),
-    ])
-    setupChecks = checks
-    saveSources = saves
+    setupChecks = await invoke<SetupCheck[]>('pc_checks', {
+      config,
+      console: config.launch.console,
+      texture: settingValue('texture_detail'),
+    })
   } catch (error) {
     setNotice(error, true)
   } finally {
@@ -3636,46 +3646,165 @@ function renderSetupRow(check: SetupCheck): string {
     </article>`
 }
 
+const kindLabel = (kind: SaveSource['kind']): string =>
+  ({
+    current: t('In use', 'Em uso'),
+    library: t('Library', 'Biblioteca'),
+    backup: t('Old backup', 'Backup antigo'),
+    pc: t('On this PC', 'No PC'),
+  })[kind]
+
+function saveWhen(source: SaveSource | null | undefined): string {
+  if (!source?.newest) return t('unknown date', 'data desconhecida')
+  return new Date(source.newest * 1000).toLocaleString(lang === 'pt' ? 'pt-BR' : 'en-US', { dateStyle: 'short', timeStyle: 'short' })
+}
+
+function saveCount(source: SaveSource): string {
+  return source.slots === 1
+    ? t('1 story save', '1 save de história')
+    : t(`${source.slots} story saves`, `${source.slots} saves de história`)
+}
+
+function saveUseButton(path: string, primary: boolean): string {
+  const armed = savesArmed === path
+  const disabled = !!savesBusy || !!process?.active
+  const tip = process?.active ? t('Close the game first', 'Feche o jogo antes') : t('Your current save is kept in the library first', 'O save em uso é guardado na biblioteca antes')
+  return `<button type="button" class="btn sm${primary || armed ? ' primary' : ''}" data-action="saves-use" data-path="${esc(path)}" title="${esc(tip)}"${disabled ? ' disabled' : ''}>
+      ${icons.save}<span>${savesBusy === path ? t('Changing…', 'Trocando…') : armed ? t('Click again to confirm', 'Clique de novo para confirmar') : t('Use this save', 'Usar este save')}</span>
+    </button>`
+}
+
+function openFolderButton(path: string, label = t('Open folder', 'Abrir pasta')): string {
+  return `<button type="button" class="btn sm" data-action="saves-open" data-path="${esc(path)}">${icons.folder}<span>${esc(label)}</span></button>`
+}
+
 function renderSaves(): string {
-  if (!config.paths.dataDir) return ''
-  const list = saveSources ?? []
-  const rows = list.length
-    ? list
-        .map(src => {
-          const when = src.newest ? new Date(src.newest * 1000).toLocaleString() : 'unknown date'
-          return `
+  if (!config.paths.dataDir) {
+    return `<div class="empty-state">${esc(t('Set up the game on the Play page first.', 'Configure o jogo na aba Jogar primeiro.'))}</div>`
+  }
+  const view = savesOverview
+  const current = view?.current
+  const sources = view?.sources ?? []
+  const last = view?.lastFound ? sources.find(s => s.saves === view.lastFound) : undefined
+  const scanning = savesScanning
+    ? `<span class="readiness-pill"><span class="dot hollow"></span><span>${esc(t('Searching the whole PC…', 'Procurando no PC inteiro…'))}</span></span>`
+    : ''
+  const rows = sources.length
+    ? sources
+        .map(
+          src => `
             <article class="runtime-row">
               <div class="runtime-info">
                 <div class="runtime-title-line">
-                  <span class="dot ok"></span>
+                  <span class="dot ${src.slots ? 'ok' : 'hollow'}"></span>
                   <h2 class="runtime-title">${esc(src.label)}</h2>
-                  <span class="runtime-tag">${src.slots} save${src.slots === 1 ? '' : 's'}</span>
+                  <span class="runtime-tag">${esc(kindLabel(src.kind))}</span>
+                  <span class="runtime-tag">${esc(saveCount(src))}</span>
                 </div>
-                <p class="runtime-detail">${esc(src.dataDir)} · newest ${esc(when)}</p>
-                ${setupResults['saves:' + src.dataDir] ? `<p class="runtime-files-note">${esc(setupResults['saves:' + src.dataDir])}</p>` : ''}
+                <p class="runtime-detail saves-path">${esc(src.saves)}</p>
+                <p class="runtime-detail">${esc(saveWhen(src))} · ${esc(num(Math.max(1, Math.round(src.bytes / 1024))))} KB</p>
               </div>
               <div class="runtime-actions">
-                <button type="button" class="btn sm primary" data-action="saves-import" data-source="${esc(src.dataDir)}"${setupBusy ? ' disabled' : ''}>
-                  ${icons.download}<span>Import saves</span>
-                </button>
+                ${openFolderButton(src.saves)}
+                ${saveUseButton(src.saves, false)}
               </div>
-            </article>`
-        })
+            </article>`,
+        )
         .join('')
-    : `<div class="empty-state">${saveSources === null ? 'Looking for LarpCity saves…' : 'No LarpCity saves found automatically. Pick the LarpCity folder (the one with larp.exe or its data folder).'}</div>`
+    : `<div class="empty-state">${esc(
+        savesScanning || !view
+          ? t('Looking for saves on every drive…', 'Procurando saves em todos os discos…')
+          : t('No other saves found. Use "Pick folder" if your old version is somewhere unusual.', 'Nenhum outro save encontrado. Use "Escolher pasta" se a sua versão antiga estiver num lugar diferente.'),
+      )}</div>`
   return `
-    <section class="runtimes-header-bar">
-      <div class="runtimes-summary">
-        <div class="runtimes-summary-top">
-          <span class="card-title">Coming from LarpCity?</span>
+    <div class="runtimes-stack" data-no-i18n>
+      <section class="runtimes-header-bar">
+        <div class="runtimes-summary">
+          <div class="runtimes-summary-top">
+            <span class="card-title">${esc(t('Save in use', 'Save em uso'))}</span>
+            <span class="readiness-pill">
+              <span class="dot ${current ? 'ok' : 'hollow'}"></span>
+              <span>${esc(current ? `${saveCount(current)} · ${saveWhen(current)}` : t('No save yet', 'Nenhum save ainda'))}</span>
+            </span>
+          </div>
+          <div class="runtimes-dir"><span class="runtimes-dir-text saves-path">${esc(view?.currentDir ?? '')}</span></div>
         </div>
-        <div class="runtimes-dir"><span class="runtimes-dir-text">Bring your story saves over. Your current VODKA saves are backed up first, never deleted.</span></div>
-      </div>
-      <div class="runtimes-top-actions">
-        <button type="button" class="btn sm" data-action="saves-browse">${icons.folder}<span>Pick folder</span></button>
-      </div>
-    </section>
-    <section class="card" aria-label="LarpCity saves">${rows}</section>`
+        <div class="runtimes-top-actions">${current && view ? openFolderButton(view.currentDir) : ''}</div>
+      </section>
+
+      <section class="runtimes-header-bar">
+        <div class="runtimes-summary">
+          <div class="runtimes-summary-top">
+            <span class="card-title">${esc(t('Last save found', 'Último save encontrado'))}</span>
+            ${last ? `<span class="readiness-pill"><span class="dot ok"></span><span>${esc(`${last.label} · ${saveCount(last)} · ${saveWhen(last)}`)}</span></span>` : scanning}
+          </div>
+          <div class="runtimes-dir"><span class="runtimes-dir-text saves-path">${esc(
+            last ? last.saves : savesScanning || !view ? t('Searching…', 'Procurando…') : t('No save from another version on this PC.', 'Nenhum save de outra versão neste PC.'),
+          )}</span></div>
+        </div>
+        <div class="runtimes-top-actions">${last ? openFolderButton(last.saves) + saveUseButton(last.saves, true) : ''}</div>
+      </section>
+
+      <section class="runtimes-header-bar">
+        <div class="runtimes-summary">
+          <div class="runtimes-summary-top"><span class="card-title">${esc(t('Save library', 'Biblioteca de saves'))}</span></div>
+          <div class="runtimes-dir"><span class="runtimes-dir-text">${esc(
+            t(
+              'One local folder with a copy of every save found on the PC. Before a save is replaced, the one in use is kept here too, so nothing is ever lost.',
+              'Uma pasta local com uma cópia de todos os saves achados no PC. Antes de trocar, o save em uso também é guardado aqui, então nada se perde.',
+            ),
+          )}</span></div>
+          <div class="runtimes-dir"><span class="runtimes-dir-text saves-path">${esc(view?.library ?? '')}</span></div>
+        </div>
+        <div class="runtimes-top-actions">
+          ${view ? openFolderButton(view.library, t('Open library', 'Abrir biblioteca')) : ''}
+          <button type="button" class="btn sm primary" data-action="saves-collect"${savesBusy || savesScanning ? ' disabled' : ''}>
+            ${icons.download}<span>${esc(savesBusy === 'collect' ? t('Copying…', 'Copiando…') : t('Gather all saves here', 'Juntar todos os saves aqui'))}</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="runtimes-header-bar">
+        <div class="runtimes-summary">
+          <div class="runtimes-summary-top">
+            <span class="card-title">${esc(t(`Saves found (${sources.length})`, `Saves encontrados (${sources.length})`))}</span>
+            ${scanning}
+          </div>
+          <div class="runtimes-dir"><span class="runtimes-dir-text">${esc(
+            t(
+              'Saves from any version are rewritten in the layout this port reads, so old saves load too.',
+              'Saves de qualquer versão são regravados no formato que este port lê, então saves antigos também entram.',
+            ),
+          )}</span></div>
+        </div>
+        <div class="runtimes-top-actions">
+          <button type="button" class="btn sm" data-action="saves-rescan"${savesScanning ? ' disabled' : ''}>${icons.refresh}<span>${esc(t('Search again', 'Procurar de novo'))}</span></button>
+          <button type="button" class="btn sm" data-action="saves-browse"${savesScanning ? ' disabled' : ''}>${icons.folder}<span>${esc(t('Pick folder', 'Escolher pasta'))}</span></button>
+        </div>
+      </section>
+      <section class="card" aria-label="${esc(t('Saves found', 'Saves encontrados'))}">${rows}</section>
+    </div>`
+}
+
+/** Scans for saves; `wholePc` false looks only at the current save, the library and the picked folder, keeping what the last full scan found elsewhere. */
+async function refreshSaves(wholePc = true): Promise<void> {
+  if (savesScanning || !config.paths.dataDir) return
+  savesScanning = true
+  if (tab === 'Saves') renderPane()
+  try {
+    const next = await invoke<SaveOverview>('saves_scan', { dataDir: config.paths.dataDir, extra: savesExtra, wholePc })
+    if (!wholePc && savesOverview) {
+      const kept = savesOverview.sources.filter(s => s.kind === 'pc' && !next.sources.some(n => n.saves === s.saves))
+      next.sources = [...next.sources, ...kept].sort((a, b) => b.newest - a.newest)
+      if (!next.lastFound) next.lastFound = savesOverview.lastFound
+    }
+    savesOverview = next
+  } catch (error) {
+    setNotice(error, true)
+  } finally {
+    savesScanning = false
+    if (tab === 'Saves') renderPane()
+  }
 }
 
 function renderSetup(): string {
@@ -3706,7 +3835,6 @@ function renderSetup(): string {
         </div>
       </section>
       <section class="card" aria-label="PC checks">${list}</section>
-      ${renderSaves()}
     </div>`
 }
 
@@ -3720,6 +3848,7 @@ function selectTab(next: Tab, focus = false): void {
     if (tab === 'Settings' || tab === 'Play') void refreshSettings()
     if (tab === 'Runtimes' && !runtimeBusy) void refreshRuntimes()
     if (tab === 'Setup') void refreshSetup()
+    if (tab === 'Saves' && !savesOverview) void refreshSaves(true)
   }
   if (focus) el('tab-' + next)?.focus()
 }
@@ -3894,29 +4023,76 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'setup-apply-all':
       await applyAllSetupFixes()
       break
+    case 'saves-rescan':
+      await refreshSaves(true)
+      break
     case 'saves-browse': {
-      const chosen = await open({ title: 'Select your LarpCity folder', directory: true, multiple: false })
+      const chosen = await open({ title: t('Select the folder of your old version', 'Escolha a pasta da sua versão antiga'), directory: true, multiple: false })
       if (typeof chosen === 'string') {
         savesExtra = chosen
-        await refreshSetup()
-        if (!(saveSources ?? []).length) setNotice('No saves found in that folder (looked for data\\7952987A\\saves).', true)
+        const before = savesOverview?.sources.length ?? 0
+        await refreshSaves(false)
+        if ((savesOverview?.sources.length ?? 0) <= before) {
+          setNotice(t('No new saves in that folder (looked for data\\7952987A\\saves inside it).', 'Nenhum save novo nessa pasta (procurei data\\7952987A\\saves dentro dela).'), true)
+        }
       }
       break
     }
-    case 'saves-import': {
-      const source = triggerBtn?.dataset.source ?? ''
-      if (source && config.paths.dataDir) {
-        setupBusy = 'saves'
-        renderPane()
-        try {
-          setupResults['saves:' + source] = await invoke<string>('import_saves', { source, dataDir: config.paths.dataDir })
-        } catch (error) {
-          setupResults['saves:' + source] = String(error)
-        } finally {
-          setupBusy = null
-          renderPane()
-        }
+    case 'saves-open': {
+      const path = triggerBtn?.dataset.path ?? ''
+      if (path) await invoke<void>('open_folder', { path })
+      break
+    }
+    case 'saves-collect': {
+      if (!config.paths.dataDir) break
+      savesBusy = 'collect'
+      renderPane()
+      try {
+        const got = await invoke<{ added: number; known: number }>('saves_collect', { dataDir: config.paths.dataDir, extra: savesExtra })
+        setNotice(
+          got.added
+            ? t(`${got.added} save(s) copied to the library.`, `${got.added} save(s) copiado(s) para a biblioteca.`)
+            : t('The library already had every save found.', 'A biblioteca já tinha todos os saves encontrados.'),
+        )
+      } catch (error) {
+        setNotice(error, true)
+      } finally {
+        savesBusy = null
       }
+      await refreshSaves(false)
+      break
+    }
+    case 'saves-use': {
+      const path = triggerBtn?.dataset.path ?? ''
+      if (!path || !config.paths.dataDir || savesBusy) break
+      window.clearTimeout(savesArmTimer)
+      if (savesArmed !== path) {
+        savesArmed = path
+        savesArmTimer = window.setTimeout(() => {
+          savesArmed = null
+          if (tab === 'Saves') renderPane()
+        }, 5000)
+        renderPane()
+        break
+      }
+      savesArmed = null
+      savesBusy = path
+      renderPane()
+      try {
+        const used = await invoke<{ containers: number; slots: number; backup: string | null }>('saves_use', { source: path, dataDir: config.paths.dataDir })
+        setNotice(
+          t(
+            `Save replaced (${used.slots} story save(s)). ${used.backup ? 'The previous one was kept in the library.' : 'The previous one was already in the library.'}`,
+            `Save trocado (${used.slots} save(s) de história). ${used.backup ? 'O anterior foi guardado na biblioteca.' : 'O anterior já estava na biblioteca.'}`,
+          ),
+        )
+      } catch (error) {
+        const text = String(error)
+        setNotice(text === 'game-running' ? t('Close the game before changing the save.', 'Feche o jogo antes de trocar o save.') : text, true)
+      } finally {
+        savesBusy = null
+      }
+      await refreshSaves(false)
       break
     }
     case 'check-update':
@@ -4628,7 +4804,7 @@ function mountShell(): void {
             </div>
             <div class="rail-update" id="rail-update">
               <div class="rail-update-head" title="Sherex AMD (base VODKA ${VODKA_BASE})">
-                <span class="rail-update-ver">Sherex v1.4.28</span>
+                <span class="rail-update-ver">Sherex v1.5.28</span>
                 <span class="rail-update-label">VODKA ${VODKA_BASE}</span>
               </div>
               <button type="button" class="btn sm rail-update-now" id="rail-update-btn" data-action="update-now">Procurar atualização</button>
@@ -4810,10 +4986,11 @@ async function main(): Promise<void> {
   window.setTimeout(() => {
     void checkForUpdates(false)
   }, 1200)
-  // Sherex AMD: a launcher left open finds a release posted meanwhile (every 3 hours).
+  // Sherex AMD: a launcher left open finds a release posted meanwhile (every 10 minutes: 6 of the
+  // 60 API calls an hour GitHub allows a PC, and the release page answers when those run out).
   window.setInterval(() => {
     if (!isBusyProcess()) void checkForUpdates(false)
-  }, 3 * 60 * 60 * 1000)
+  }, 10 * 60 * 1000)
 
   // First start: open PC Setup once so new users see the recommended fixes.
   let setupSeen = true

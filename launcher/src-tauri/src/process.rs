@@ -387,12 +387,13 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if kind == Kind::Profile {
         return Ok(child);
     }
-    // Sherex AMD: the preparation takes every core below normal priority, so the launcher
-    // and the rest of the PC stay usable while it runs.
+    // Sherex AMD: the preparation runs at normal priority, as fast as the PC goes; the room
+    // left to use the PC meanwhile is in its thread count (`translate::worker_threads`: one
+    // logical processor always free, and the driver's compiles capped).
     #[cfg(windows)]
     if kind == Kind::Shaders {
         use std::os::windows::process::CommandExt;
-        child.creation_flags(0x0800_0000 | 0x0000_4000); // CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
+        child.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
 
     config::validate_path("gameDir", &paths.game_dir)?;
