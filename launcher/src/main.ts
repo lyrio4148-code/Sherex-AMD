@@ -125,7 +125,7 @@ const TITLE_CASE: Values = {
 
 const MAX_LOG_LINES = 8000
 /** Sherex AMD: the VODKA release this Sherex build's engine is based on. */
-const VODKA_BASE = '0.5.4'
+const VODKA_BASE = '0.5.5'
 const app = document.querySelector<HTMLDivElement>('#app')!
 
 /* Application State */
@@ -4999,7 +4999,7 @@ function mountShell(): void {
             </div>
             <div class="rail-update" id="rail-update">
               <div class="rail-update-head" title="Sherex AMD (base VODKA ${VODKA_BASE})">
-                <span class="rail-update-ver">${boot?.appEdition === 'rdna' ? 'RDNA · ' : ''}Sherex v1.8.28</span>
+                <span class="rail-update-ver">${boot?.appEdition === 'rdna' ? 'RDNA · ' : ''}Sherex v1.9.28</span>
                 <span class="rail-update-label">VODKA ${VODKA_BASE}</span>
               </div>
               <button type="button" class="btn sm rail-update-now" id="rail-update-btn" data-action="update-now">Procurar atualização</button>
