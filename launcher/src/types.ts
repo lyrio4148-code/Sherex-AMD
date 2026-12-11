@@ -56,6 +56,7 @@ export interface LaunchOptions {
   updateChannel: string
   /** Sherex AMD: the exclusive fullscreen the driver's Radeon Super Resolution needs. */
   exclusiveFullscreen: boolean
+  rtOff: boolean
 }
 
 export interface Theme {

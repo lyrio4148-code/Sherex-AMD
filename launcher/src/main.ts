@@ -4999,7 +4999,7 @@ function mountShell(): void {
             </div>
             <div class="rail-update" id="rail-update">
               <div class="rail-update-head" title="Sherex AMD (base VODKA ${VODKA_BASE})">
-                <span class="rail-update-ver">${boot?.appEdition === 'rdna' ? 'RDNA · ' : ''}Sherex v1.9.28</span>
+                <span class="rail-update-ver">${boot?.appEdition === 'rdna' ? 'RDNA · ' : ''}Sherex v1.10.28</span>
                 <span class="rail-update-label">VODKA ${VODKA_BASE}</span>
               </div>
               <button type="button" class="btn sm rail-update-now" id="rail-update-btn" data-action="update-now">Procurar atualização</button>

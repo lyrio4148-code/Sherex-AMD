@@ -93,6 +93,10 @@ pub struct LaunchOptions {
     /// game's resolution, which the driver's Radeon Super Resolution needs to scale it. Off: the
     /// borderless window, which RSR does not see.
     pub exclusive_fullscreen: bool,
+    /// Sherex AMD: ray tracing off in the whole game (`LARP_RT=off`, rays against an empty
+    /// structure: no BVH builds, no structure memory on the card), and the F10 ray-traced
+    /// options at their lowest. Off by default.
+    pub rt_off: bool,
 }
 
 /// Sherex AMD: see [`LaunchOptions::sherex_defaults`].
@@ -138,6 +142,7 @@ impl Default for LaunchOptions {
             sherex_defaults: SHEREX_DEFAULTS,
             update_channel: "stable".into(),
             exclusive_fullscreen: false,
+            rt_off: false,
         }
     }
 }

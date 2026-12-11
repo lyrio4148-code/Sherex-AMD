@@ -176,6 +176,8 @@ pub fn run(
     jobs: Option<usize>,
 ) -> Result<()> {
     let paths = crate::default_paths(paths)?;
+    // Sherex AMD: no title in this process: the compile caps count the memory it would hold.
+    larp_gpu::pipeline::preparing();
     // As the layer does, with our replacements (`shader_replace`).
     shader_replace::open().map_err(anyhow::Error::msg)?;
     // `LARP_HOST_MAX_WAVE=32`: translate as for a host whose waves have
@@ -1105,6 +1107,8 @@ pub fn prepare_shaders(
     use std::io::Write as _;
 
     let paths = crate::default_paths(paths)?;
+    // Sherex AMD: no title in this process: the compile caps count the memory it would hold.
+    larp_gpu::pipeline::preparing();
     let cfg = larp_core::Config::load()?;
     let cache_dir = cfg.cache_subdir("shaders")?;
     larp_hle::modules::d3d12x::use_shader_cache(cache_dir.clone());

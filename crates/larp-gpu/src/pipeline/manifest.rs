@@ -52,7 +52,7 @@ const RECORD: usize = 32;
 /// Variables of these names change nothing a blob's name follows from:
 /// runtime knobs, logging, UI/presentation toggles, stall and crash
 /// diagnostics, and this switch itself.
-const RUNTIME_ONLY: [&str; 26] = [
+const RUNTIME_ONLY: [&str; 57] = [
     "LARP_PRELOAD",
     "LARP_KEEP_GRAPHICS_PIPELINES",
     "LARP_KEEP_DRAWN_PIPELINES",
@@ -79,9 +79,42 @@ const RUNTIME_ONLY: [&str; 26] = [
     "LARP_VSYNC",
     "LARP_TEARING",
     "LARP_MOUSE_RAW_THREAD",
+    // Sherex AMD: the launcher's paths, presentation, input and frame-pacing switches, so the
+    // preparation and the game (and the .cmd) share one manifest.
+    "LARP_DATA_DIR",
+    "LARP_GAME_DIR",
+    "LARP_CACHE_DIR",
+    "LARP_DLSS_PATH",
+    "LARP_FSR_PATH",
+    "LARP_XESS_PATH",
+    "LARP_STREAMLINE_DIR",
+    "LARP_FSR_VERSION",
+    "LARP_XESS_FG",
+    "LARP_MFG_UNLOCKER",
+    "LARP_NO_MODS",
+    "LARP_MEM_LOG",
+    "LARP_PERF_OVERLAY",
+    "LARP_OVERLAY_THEME",
+    "LARP_MNK",
+    "LARP_MNK_BINDINGS",
+    "LARP_ANTILAG",
+    "LARP_DISPLAY_MODE",
+    "LARP_NO_TEARING",
+    "LARP_OWNED",
+    "LARP_RT_HOLD_FRAMES",
+    "LARP_DSTORAGE_CACHE_GB",
+    "LARP_COMMIT_WHOLE",
+    "LARP_SEND_AS_PREPARED",
+    "LARP_SEND_AS_PREPARED_MIN_WEIGHT",
+    "LARP_SEND_AS_PREPARED_PARTS",
+    "LARP_SUBRENDER_WORKERS",
+    "LARP_DEFER_LISTS",
+    "LARP_ASYNC_COMPUTE",
+    "LARP_RESOLUTION",
+    "LARP_MIP_BIAS",
 ];
 /// Nor do those with these prefixes.
-const RUNTIME_ONLY_PREFIXES: [&str; 2] = ["LARP_PRELOAD_", "LARP_LOG_"];
+const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_DS_"];
 
 /// `LARP_WARM_MANIFEST`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -67,6 +67,8 @@ Copy-Item (Join-Path $root 'LICENSE') (Join-Path $pkg "licencas\VODKA-$VodkaBase
 # The texts, from the templates.
 foreach ($file in 'LEIA-ME.txt', 'JOGAR-sem-launcher.cmd') {
     $text = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "package\$file")).Replace('{VERSION}', $Version).Replace('{VODKA}', $VodkaBase).Replace('Sherex AMD', $product)
+    # CRLF: cmd.exe misreads a batch file with bare LF line ends (it closed at once for players).
+    $text = ($text -replace "`r`n", "`n") -replace "`n", "`r`n"
     [IO.File]::WriteAllText((Join-Path $pkg $file), $text, $utf8)
 }
 

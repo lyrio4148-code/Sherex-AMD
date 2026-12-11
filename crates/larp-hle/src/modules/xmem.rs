@@ -721,9 +721,16 @@ pub extern "system" fn XMemAllocatePhysicalPages(
         }
     };
     let pool = n == ALIAS_POOL_PAGES.load(std::sync::atomic::Ordering::Relaxed);
-    let mut handle = if pool { make(SEC_RESERVE) } else { make(SEC_COMMIT) };
-    let whole = !pool && !handle.is_null();
-    if !whole && !pool {
+    // Sherex AMD: a section committed whole is charged to the commit limit at once, untouched
+    // or not. On a 16 GB PC with a small (or still growing) pagefile, the 6.1 GiB the title
+    // asks for went through and left too little for its own heap a moment later: the start
+    // then failed in the title's device setup with STATUS_NO_MEMORY (the "Game Assertion
+    // 0x80000003 at +0x19f4f58" crash, with free disk space and free RAM). Whole only when the
+    // commit limit keeps room after it ([`commit_whole`]); else reserved, committed as mapped.
+    let whole_ok = !pool && commit_whole(size);
+    let mut handle = if pool || !whole_ok { make(SEC_RESERVE) } else { make(SEC_COMMIT) };
+    let whole = whole_ok && !handle.is_null();
+    if !whole && !pool && whole_ok {
         let error = std::io::Error::last_os_error();
         tracing::warn!(
             n,
@@ -758,6 +765,35 @@ pub extern "system" fn XMemAllocatePhysicalPages(
     }
     1
 }
+
+/// Sherex AMD: whether a section of `size` bytes may be committed whole: the commit limit
+/// keeps at least [`COMMIT_ROOM`] free after it (`LARP_COMMIT_WHOLE=1` always, `0` never).
+fn commit_whole(size: usize) -> bool {
+    match std::env::var("LARP_COMMIT_WHOLE").ok().as_deref().map(str::trim) {
+        Some("1") => return true,
+        Some("0") => return false,
+        _ => {}
+    }
+    let mut info = PERFORMANCE_INFORMATION { cb: size_of::<PERFORMANCE_INFORMATION>() as u32, ..Default::default() };
+    // SAFETY: the buffer and size describe a writable PERFORMANCE_INFORMATION.
+    if unsafe { K32GetPerformanceInfo(&mut info, info.cb) } == 0 {
+        return false;
+    }
+    let free = info.CommitLimit.saturating_sub(info.CommitTotal).saturating_mul(info.PageSize);
+    let whole = free >= size.saturating_add(COMMIT_ROOM);
+    tracing::info!(
+        size_mb = size / MIB,
+        commit_free_mb = free / MIB,
+        commit_limit_mb = info.CommitLimit.saturating_mul(info.PageSize) / MIB,
+        whole,
+        "physical pages: a section committed whole only with room left in the commit limit (LARP_COMMIT_WHOLE)"
+    );
+    whole
+}
+
+/// What the commit limit must still have free after a section is committed whole: the
+/// title's own heap, the driver's and the shader compilers' (the start's peak).
+const COMMIT_ROOM: usize = 10 << 30;
 
 /// Page numbers count 4 KiB frames, so a 64 KiB page's is a multiple of
 /// 16: the title keeps them as 21-bit `number >> 4` and rebuilds
@@ -1285,7 +1321,13 @@ fn commit(base: usize, len: usize, slice: &Slice) -> bool {
         return true;
     }
     // SAFETY: `[base, base + len)` is a view of a reserved section.
-    if !unsafe { VirtualAlloc(base as *const c_void, len, MEM_COMMIT, PAGE_READWRITE) }.is_null() {
+    let call = || unsafe { VirtualAlloc(base as *const c_void, len, MEM_COMMIT, PAGE_READWRITE) };
+    let mut at = call();
+    // Sherex AMD: a pagefile that is still growing refuses for a moment; try again.
+    if at.is_null() {
+        at = retry_commit("physical pages", len, call);
+    }
+    if !at.is_null() {
         for i in pages {
             committed[i / 64].fetch_or(1 << (i % 64), Release);
         }

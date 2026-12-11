@@ -1088,6 +1088,12 @@ pub fn wait_until_all_made() {
 /// with the host's commit headroom now (`make::effective_compile_slots`):
 /// for an offline warm of the cache, by the same line a run's bulk
 /// compile is throttled at.
+/// Sherex AMD: this process prepares shaders and pipelines without the title (`make::PREPARING`):
+/// its compile caps count the memory the title would hold. Call before the first compile.
+pub fn preparing() {
+    make::PREPARING.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn compile_slots(max: usize) -> usize {
     // Sherex AMD: an offline warm keeps to the host's own cap too (AMD's 8, the PC's memory).
     make::effective_compile_slots(max.min(make::host_worker_limit()), crate::host::available_commit_headroom())

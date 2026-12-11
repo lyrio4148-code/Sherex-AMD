@@ -1620,6 +1620,17 @@ pub(crate) fn ram_worker_cap(ram_gib: Option<u64>) -> usize {
     }
 }
 
+/// Sherex AMD: the shader preparation runs without the title ([`prepare_listed`]): no 6 GiB pool
+/// of the title's, no streaming, no game. Its compile caps then count 8 GiB more memory (a 16 GB
+/// PC makes 6 at once instead of 4); the commit headroom guard still pauses them when memory runs low.
+pub(crate) static PREPARING: AtomicBool = AtomicBool::new(false);
+
+/// The memory the compile caps go by ([`PREPARING`]).
+fn caps_ram_gib() -> Option<u64> {
+    let ram = total_ram_gib();
+    if PREPARING.load(Ordering::Relaxed) { ram.map(|gb| gb + 8) } else { ram }
+}
+
 /// Sherex AMD: whether the compile workers were asked for (`LARP_PIPELINE_WORKERS`, VODKA 0.5.0,
 /// or `LARP_PRELOAD_THREADS`, larp AMD): then no cap of the host's applies.
 fn asked_workers() -> Option<usize> {
@@ -1635,7 +1646,7 @@ pub(crate) fn host_worker_limit() -> usize {
         return usize::MAX;
     }
     let amd = if larp_shader::emit::host_amd() { 8 } else { usize::MAX };
-    amd.min(ram_worker_cap(total_ram_gib()))
+    amd.min(ram_worker_cap(caps_ram_gib()))
 }
 
 #[repr(C)]
@@ -1701,7 +1712,7 @@ fn hold_workers_for(logical: usize, ram_gib: Option<u64>) -> usize {
 /// `low`, `medium`, `high`, `max`, or a number) overrides both counts.
 fn worker_count() -> (usize, usize) {
     let logical = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let ram_gib = total_ram_gib();
+    let ram_gib = caps_ram_gib();
     let env_val = std::env::var("LARP_PIPELINE_WORKERS")
         .or_else(|_| std::env::var("LARP_PRELOAD_THREADS"))
         .or_else(|_| std::env::var("LARP_PRELOAD_CPU"))

@@ -263,6 +263,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'rtOff',
+    label: 'Desativar ray tracing',
+    description: 'Desliga o ray tracing no jogo inteiro: o motor não monta as estruturas de raios e libera de 600 a 960 MB da placa (mais FPS em placas de 8 GB). As opções de ray tracing do F10 vão para o mínimo. A luz e as sombras ficam mais simples. Vale na próxima vez que o jogo abrir.',
+    control: 'toggle',
+  },
+  {
     key: 'antiLag',
     label: 'AMD Anti-Lag 2',
     description: 'Menos atraso entre o controle ou o mouse e a tela: o driver da AMD segura o jogo logo antes de ler a entrada. Fica de lado com geração de quadros. Precisa do Adrenalin 24 ou mais novo.',
@@ -412,6 +418,7 @@ export const graphicsTabFields: string[] = [
   'allowTearing',
   'vsync',
   'antiLag',
+  'rtOff',
   'frame_rate',
   'texture_detail',
   'gamma',

@@ -352,6 +352,9 @@ const SHEREX_LARP_ENV_KEYS: &[&str] = &[
     "LARP_MNK",
     "LARP_ANTILAG",
     "LARP_RT_HOLD_FRAMES",
+    "LARP_SEND_AS_PREPARED_MIN_WEIGHT",
+    "LARP_ALIAS_OVERLAP_LIMIT",
+    "LARP_RESIDENCY_ALIAS_POOL",
 ];
 
 /// A `LARP_*` variable (its name in upper case) the launcher owns: cleared before each launch
@@ -422,12 +425,16 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         );
     };
     child.env("LARP_SHADER_REPLACE", dir);
-    if kind == Kind::Shaders {
-        return Ok(child);
-    }
+    // Sherex AMD: the preparation gets every variable the game gets (below), so the warm pipeline
+    // manifest it writes has the game's identity: the game then passes over what the preparation
+    // made instead of describing ~100,000 pipelines again in the menu (and the next preparation
+    // passes over what the game made).
 
     config::validate_path("bindings", &paths.bindings)?;
     let data = config::data_dir(&paths.data_dir)?;
+    if kind == Kind::Play {
+        apply_sherex_settings(&data, &config.launch);
+    }
     child.env("LARP_DATA_DIR", data);
     let dlss_dir = resolve_runtime_dir(root, &paths.game_dir, "dlss", "nvngx_dlss.dll")
         .unwrap_or_else(|| root.join("dlss"));
@@ -531,7 +538,9 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     }
 
     child
-        .env("LARP_RT", "hardware")
+        // Sherex AMD: "Desativar ray tracing" traces against an empty structure (no BVH builds, no
+        // structure memory on the card: 600-960 MB on 8 GB).
+        .env("LARP_RT", if launch.rt_off { "off" } else { "hardware" })
         .env(
             "LARP_SUBRENDER_WORKERS",
             launch.subrender_workers.to_string(),
@@ -575,6 +584,9 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         child.env("LARP_DSTORAGE_CACHE_GB", cap.to_string());
     }
     sherex_amd_env(&mut child, launch);
+    if kind == Kind::Shaders {
+        return Ok(child);
+    }
 
     child
         .arg("run")
@@ -582,7 +594,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         .arg("--execute")
         .args(["--console", &launch.console]);
     for (flag, value) in [
-        ("--stream-budget", launch.stream_budget),
+        ("--stream-budget", stream_budget(launch.stream_budget, crate::hardware::detect().vram())),
         ("--card-budget", launch.card_budget),
     ] {
         if let Some(value) = value {
@@ -594,6 +606,74 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         child.arg("-skipToIIS");
     }
     Ok(child)
+}
+
+/// Sherex AMD: a card with less than 10 GB of its own memory (unknown: taken for one).
+fn small_card(vram: usize) -> bool {
+    vram == 0 || vram < 10 << 30
+}
+
+/// Sherex AMD: the stream budget: the one chosen, else 2500 MB on a card under 10 GB (the
+/// engine's automatic one filled an 8 GB card to 8.1-8.8 GB on a 6.9 GB budget), else automatic.
+fn stream_budget(chosen: Option<u64>, vram: usize) -> Option<u64> {
+    chosen.or_else(|| small_card(vram).then_some(2500))
+}
+
+/// Sherex AMD: the F10 settings tested on an RX 6600 8 GB (fps kept up, the card inside its
+/// memory), written for those the player has not set (an unset one is the title's own, much
+/// heavier default). A value the player chose is never changed.
+const SMALL_CARD_SETTINGS: &[(&str, &str)] = &[
+    ("upscaler", "fsr"),
+    ("upscaler_mode", "quality"),
+    ("texture_detail", "1 level down"),
+    ("directional_shadow_quality", "medium"),
+    ("mirror_quality", "low"),
+    ("particle_quality", "low"),
+    ("reflection_quality", "low"),
+    ("volumetrics_quality", "medium"),
+    ("water_quality", "medium"),
+    ("alpha_transmission", "medium"),
+    ("decal_quality", "medium"),
+    ("deepsurface_quality", "medium"),
+    ("grass_lod", "0.5"),
+    ("reflex", "off"),
+];
+
+/// Sherex AMD: the ray-traced options at their lowest, with "Desativar ray tracing".
+const RT_OFF_SETTINGS: &[(&str, &str)] = &[
+    ("rt_directional_shadows", "low"),
+    ("rt_local_shadows", "low"),
+    ("rt_lod_light_shadows", "off"),
+    ("rt_dynamic_shadows", "off"),
+    ("bvh_quality", "low"),
+];
+
+/// Sherex AMD: before the game starts, [`SMALL_CARD_SETTINGS`] on a card under 10 GB and
+/// [`RT_OFF_SETTINGS`] with ray tracing off, in the title's settings.ini.
+fn apply_sherex_settings(data_dir: &Path, launch: &config::LaunchOptions) {
+    let saved = crate::settings::load(data_dir).unwrap_or_default();
+    let mut changes = crate::settings::Values::new();
+    if small_card(crate::hardware::detect().vram()) {
+        for (key, value) in SMALL_CARD_SETTINGS {
+            if !saved.contains_key(*key) {
+                changes.insert((*key).into(), (*value).into());
+            }
+        }
+    }
+    if launch.rt_off {
+        for (key, value) in RT_OFF_SETTINGS {
+            if saved.get(*key).map(String::as_str) != Some(*value) {
+                changes.insert((*key).into(), (*value).into());
+            }
+        }
+    }
+    // One at a time: a key this build's settings do not know leaves the others written.
+    for (key, value) in changes {
+        let one = crate::settings::Values::from([(key.clone(), value)]);
+        if let Err(error) = crate::settings::save(data_dir, &one) {
+            eprintln!("settings.ini: {key} not written: {error:#}");
+        }
+    }
 }
 
 /// Sherex AMD: `LARP_KEPT_MIPS_MB` for a card of `vram` bytes (unknown: as on 8 GB).
@@ -614,8 +694,11 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions) {
         // The card's memory by pool in the log every 10 s: what fills an 8 GB card, seen in
         // a player's log (one line, no cost in the frame).
         .env("LARP_MEM_LOG", "1")
+        // Sending each list part as it is prepared: +1.5 fps (A/B in one match, RX 6600), with the
+        // A/B's cut (the engine's own is 512 on CPUs of up to 12 threads).
+        .env("LARP_SEND_AS_PREPARED", "1")
+        .env("LARP_SEND_AS_PREPARED_MIN_WEIGHT", "256")
         // VODKA paths that change the card's work, off in the configuration tested on AMD.
-        .env("LARP_SEND_AS_PREPARED", "0")
         .env("LARP_RT_FAST_TRACE", "0")
         .env("LARP_ALIAS_DIRECT", "0")
         .env("LARP_PLACE_MOVE", "0")
@@ -624,6 +707,12 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions) {
         .env("LARP_MNK", if launch.keyboard_mouse { "1" } else { "0" })
         // AMD Anti-Lag 2 (larp-gpu `antilag`): the driver's wait before the game reads the input.
         .env("LARP_ANTILAG", if launch.anti_lag { "1" } else { "0" });
+    // Cards under 10 GB: the alias pool's common-byte limit takes it from 512 to 1,330 MB on the
+    // card, and its HIGH residency priority cost fps (RX 6600: the card 1.1-2.3 GB over budget,
+    // 10-13 fps); both off keep the card inside its memory.
+    if small_card(crate::hardware::detect().vram()) {
+        child.env("LARP_ALIAS_OVERLAP_LIMIT", "0").env("LARP_RESIDENCY_ALIAS_POOL", "0");
+    }
     // Ray tracing held back on the first frames of each entry into the world (AMD cards hung there).
     child.env("LARP_RT_HOLD_FRAMES", launch.rt_hold_frames.unwrap_or(300).to_string());
     // Exclusive fullscreen, which the driver's Radeon Super Resolution needs (off: the F10
