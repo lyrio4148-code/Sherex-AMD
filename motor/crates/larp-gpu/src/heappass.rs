@@ -1,3 +1,9 @@
+//! Sherex AMD (teste 113): the VODKA 0.7.7 version of these helpers (skuza-oss/vodka PR #3595, VGLALALA), in place of
+//! the vodka-rdna c5764df one ported in the teste 109. That one made the slots with `HostHeap::mirror`, the old path,
+//! not `mirror_for_heap_pass`, the one the pass's loop uses on 0.7.7, which keeps a slot the card still reads held
+//! (AMD descriptor holds): the tests 110-112 hung the card "while buffer views of the heap were made" at the world's
+//! first frame, four times.
+//!
 //! Helpers for the heap buffer views pass (`crate::draw`'s `heap_buffers`).
 //!
 //! The pass runs once a frame under one lock, and every other thread that
@@ -41,26 +47,32 @@ struct Job {
 impl Job {
     /// Takes chunks and makes their slots until none is left.
     fn work(&self) {
-        // SAFETY: `premake` keeps both alive until `done` reaches the
-        // slots' count, and a chunk is taken only below it.
-        let (heap, host) = unsafe {
-            (
-                &*(self.heap as *const crate::descriptor::Heap),
-                &*(self.host as *const crate::descriptor::host::HostHeap),
-            )
-        };
         loop {
             let start = self.next.fetch_add(CHUNK, Ordering::AcqRel);
             if start >= self.slots.len() {
                 return;
             }
+            // SAFETY: `premake` keeps both alive until `done` reaches the
+            // slots' count, and this chunk, taken below it, is not counted
+            // in `done` yet.
+            let (heap, host) = unsafe {
+                (
+                    &*(self.heap as *const crate::descriptor::Heap),
+                    &*(self.host as *const crate::descriptor::host::HostHeap),
+                )
+            };
             let end = (start + CHUNK).min(self.slots.len());
             for &index in &self.slots[start..end] {
+                // Made as the pass's loop would make it; the loop asks
+                // again and takes what is made (a held slot is held then
+                // too).
                 if let Some(handle) = heap.handle(index) {
-                    host.mirror(index, handle, true);
+                    let _ = host.mirror_for_heap_pass(index, handle);
                 }
             }
-            if self.done.fetch_add(end - start, Ordering::AcqRel) + (end - start) == self.slots.len() {
+            if self.done.fetch_add(end - start, Ordering::AcqRel) + (end - start)
+                == self.slots.len()
+            {
                 let pool = pool();
                 let _g = pool.lock.lock().unwrap_or_else(|e| e.into_inner());
                 pool.finished.notify_all();
@@ -97,8 +109,16 @@ fn pool() -> &'static Pool {
     static POOL: OnceLock<Pool> = OnceLock::new();
     POOL.get_or_init(|| {
         let threads = helpers();
-        tracing::info!(threads, "heap buffer views pass: helper threads (LARP_HEAP_PASS_HELPERS)");
-        Pool { lock: Mutex::new(None), posted: Condvar::new(), finished: Condvar::new(), threads }
+        tracing::info!(
+            threads,
+            "heap buffer views pass: helper threads (LARP_HEAP_PASS_HELPERS)"
+        );
+        Pool {
+            lock: Mutex::new(None),
+            posted: Condvar::new(),
+            finished: Condvar::new(),
+            threads,
+        }
     })
 }
 
@@ -135,7 +155,11 @@ fn start_helpers() {
 
 /// Makes the buffer views of `slots` of `host` (the host side of `heap`)
 /// on the helpers and this thread, and returns once all are made.
-pub(crate) fn premake(heap: &crate::descriptor::Heap, host: &crate::descriptor::host::HostHeap, slots: &[u32]) {
+pub(crate) fn premake(
+    heap: &crate::descriptor::Heap,
+    host: &crate::descriptor::host::HostHeap,
+    slots: &[u32],
+) {
     if slots.len() < MIN_SLOTS || helpers() == 0 {
         return;
     }
@@ -157,7 +181,11 @@ pub(crate) fn premake(heap: &crate::descriptor::Heap, host: &crate::descriptor::
     job.work();
     let mut g = pool.lock.lock().unwrap_or_else(|e| e.into_inner());
     while job.done.load(Ordering::Acquire) < job.slots.len() {
-        g = pool.finished.wait_timeout(g, std::time::Duration::from_millis(2)).unwrap_or_else(|e| e.into_inner()).0;
+        g = pool
+            .finished
+            .wait_timeout(g, std::time::Duration::from_millis(2))
+            .unwrap_or_else(|e| e.into_inner())
+            .0;
     }
     // Taken down under the lock: a helper looking for work sees none.
     *g = None;
