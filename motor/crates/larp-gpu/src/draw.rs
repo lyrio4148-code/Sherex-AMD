@@ -7490,6 +7490,13 @@ impl State {
         // it is named below.
         static GONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         let mut alive = !GONE.load(Ordering::Relaxed) && crate::descriptor::host::device_removed().is_none();
+        // vodka-rdna c5764df (gunfight weapon-draw stutter): many named slots (a burst of views the
+        // title wrote, a weapon raised) are made ahead on helper threads and this one, so the loop
+        // below finds them made instead of making each in turn under the pass's lock
+        // (`crate::heappass`; LARP_HEAP_PASS_HELPERS=0 turns it off).
+        if alive && slots.len() >= crate::heappass::MIN_SLOTS {
+            crate::heappass::premake(heap, host, &slots);
+        }
         for (n, &index) in slots.iter().enumerate() {
             // For a slot of the sweep's share: whether the title wrote it
             // since the pass began, and the counts now. Taken before the
@@ -12461,6 +12468,32 @@ impl State {
                         LOGGED.call_once(|| tracing::info!("RT lighting dispatch guard recorded (LARP_GUARD_RT_DISPATCH=1)"));
                         (Some(b), o, kind, stride)
                     })
+            } else if kind == MESH && max != 0 && crate::indirect::mesh_guard_enabled() {
+                // `LARP_GUARD_MESH_INDIRECT=1`: the mesh records clamped first
+                // (`crate::indirect::bound_mesh`). Where the clamp cannot run
+                // (layout, no budget), the records run as the title made them,
+                // as without the switch.
+                let count_arg = counter.as_ref().map(|(s, at)| (&s.buffer, s.offset(*at)));
+                ran_compute = true;
+                match crate::indirect::bound_mesh(list, (&args.buffer, offset), stride, max, count_arg) {
+                    Some((b, o)) => {
+                        static LOGGED: std::sync::Once = std::sync::Once::new();
+                        LOGGED.call_once(|| tracing::info!("indirect mesh guard recorded (LARP_GUARD_MESH_INDIRECT=1)"));
+                        Some((Some(b), o, kind, stride))
+                    }
+                    None => {
+                        static SAID: std::sync::Once = std::sync::Once::new();
+                        SAID.call_once(|| {
+                            tracing::warn!(
+                                stride,
+                                max,
+                                "indirect mesh guard: a record set could not be clamped; it runs as the title made it \
+                                 (said once)"
+                            )
+                        });
+                        Some((None, offset, kind, stride))
+                    }
+                }
             } else {
                 Some((None, offset, kind, stride))
             };
@@ -12561,6 +12594,21 @@ impl State {
         let recorded = self.record_before(list, kind == DISPATCH, || {
             format!("indirect kind {kind} max {max} stride {stride} at {arguments:#x}{}", if parts.is_some() { " in parts" } else { "" })
         });
+        // Sherex AMD (Kelvaroq): full barriers around the ray-traced gathers on RDNA (`crate::rt`).
+        let gather = p
+            .stages
+            .first()
+            .filter(|_| kind == DISPATCH)
+            .map_or((false, false), |stage| {
+                crate::rt::gather_barriers_for_indirect(
+                    stage.shader.hash.as_str(),
+                    stage.plan.structures || stage.heap_structures,
+                )
+            });
+        if gather.0 {
+            list.note_gpu_barrier_work();
+            crate::barriers::Batch::new(&[crate::barriers::FULL], &[]).record(&list.list7);
+        }
         // SAFETY: an open list with everything set; the scratch buffer and
         // host copies are kept alive by the list, and the signature is cached on `self.last_sig`.
         let signature = &self.last_sig.2.as_ref().unwrap().0;
@@ -12585,6 +12633,10 @@ impl State {
                     counter.as_ref().map_or(0, |(s, at)| s.offset(*at)),
                 )
             }
+        }
+        if gather.1 {
+            list.note_gpu_barrier_work();
+            crate::barriers::Batch::new(&[crate::barriers::FULL], &[]).record(&list.list7);
         }
         // Sherex AMD: our pass right after a title pass dispatched by its own arguments (the reflections' passes go
         // by the screen's ray tiles: `CS_RayMiss`, `CS_TemporalResolve*`), as after a direct one (`crate::ambient`).

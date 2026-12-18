@@ -226,6 +226,12 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_COALESCE_MIXED_BARRIERS",
     "LARP_STRIPED_SWEEP",
     "LARP_VIEW_STRIPES",
+    // Sherex AMD: the Neon port's runtime switches (no pipeline description follows them).
+    "LARP_PAGING_SHED",
+    "LARP_HEAP_PASS_HELPERS",
+    "LARP_GUARD_MESH_INDIRECT",
+    "LARP_RT_GATHER_BARRIER",
+    "LARP_RT_PRIMARY_ISOLATE",
     "LARP_UPLOAD_TAILS",
     "LARP_SHED_DXIL",
     "LARP_COMPACT_TEXTURES",

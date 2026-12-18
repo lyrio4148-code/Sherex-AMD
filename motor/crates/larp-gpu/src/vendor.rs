@@ -182,6 +182,11 @@ pub(crate) struct HostPolicy {
     pub order_rt_position_copies: bool,
     // Snapshot for reporting. The translator owns this switch and its override.
     pub bvh_fences: bool,
+    /// Sherex AMD (Kelvaroq `vendor_profile::rt_gathers`, via the Neon port): full barriers around
+    /// the ray-traced gathers' indirect dispatches (`crate::rt::gather_barriers_for_indirect`).
+    pub rt_gather_barriers: bool,
+    /// And the primary gather isolated on both sides.
+    pub rt_primary_isolate: bool,
 }
 
 impl HostPolicy {
@@ -212,6 +217,13 @@ impl HostPolicy {
         };
         let setting = |key: &str| read(key).ok();
         // Native AMD remains opt-in. Pool layout also checks both hardware tiers.
+        let (rt_gather_barriers, rt_primary_isolate) = rt_gathers(
+            amd,
+            family,
+            device_id,
+            setting("LARP_RT_GATHER_BARRIER").as_deref(),
+            setting("LARP_RT_PRIMARY_ISOLATE").as_deref(),
+        );
         let tiled_alias_allowed = match setting("LARP_ALIAS_TILED").as_deref().map(str::trim) {
             Some("0") => false,
             Some("1") => !wine,
@@ -256,6 +268,8 @@ impl HostPolicy {
             keep_updatable_rt_whole: nvidia_wine,
             order_rt_position_copies: nvidia_wine,
             bvh_fences: amd,
+            rt_gather_barriers,
+            rt_primary_isolate,
         }
     }
 
@@ -305,6 +319,8 @@ impl HostPolicy {
             (self.keep_updatable_rt_whole, "whole-updatable-rt"),
             (self.order_rt_position_copies, "order-position-copies"),
             (self.bvh_fences, "bvh-fences"),
+            (self.rt_gather_barriers, "rt-gather-barriers"),
+            (self.rt_primary_isolate, "rt-primary-isolate"),
             (emit::heap_first_lane_enabled(), "heap-first-lane"),
             (emit::coherent_views_enabled(), "coherent-views"),
             (emit::no_live_quads(), "no-live-quads"),
@@ -458,6 +474,35 @@ fn probe_large_heap(wine: bool, amd: bool, uncapped: Option<&str>) -> bool {
 
 fn compiler_guard(amd: bool, wine: bool, value: Option<&str>) -> bool {
     amd && !wine && !value.is_some_and(|v| ["0", "off", "false"].iter().any(|s| v.trim().eq_ignore_ascii_case(s)))
+}
+
+/// Sherex AMD: Kelvaroq's RT gather ordering (`raytracing/irradiance.rs`, `vendor_profile::rt_gathers`):
+/// on RDNA 2, 3 and 4 a full barrier before the gathers' indirect dispatches (and after the far
+/// gather), against `DXGI_ERROR_DEVICE_HUNG` and corrupted gathers; the primary gather isolated on
+/// both sides on RDNA 2 and 3 and on Navi 48 (0x7550). `LARP_RT_GATHER_BARRIER` and
+/// `LARP_RT_PRIMARY_ISOLATE` (`0`/`1`) override.
+fn rt_gathers(amd: bool, family: GpuFamily, device: u32, gather: Option<&str>, primary: Option<&str>) -> (bool, bool) {
+    let parse = |asked: Option<&str>, auto: bool| match asked.map(str::trim) {
+        Some("0" | "off" | "false") => false,
+        Some("1" | "on" | "true") => true,
+        _ => auto,
+    };
+    let rdna = amd && matches!(family, GpuFamily::Rdna2 | GpuFamily::Rdna3 | GpuFamily::Rdna4);
+    let isolated_chip = matches!(family, GpuFamily::Rdna2 | GpuFamily::Rdna3)
+        || (family == GpuFamily::Rdna4 && device == 0x7550);
+    let regular = parse(gather, rdna);
+    (regular, parse(primary, regular && isolated_chip))
+}
+
+#[cfg(test)]
+#[test]
+fn rt_gather_barriers_follow_the_rdna_family_and_the_switches() {
+    assert_eq!(rt_gathers(true, GpuFamily::Rdna2, 0x73ff, None, None), (true, true));
+    assert_eq!(rt_gathers(true, GpuFamily::Rdna4, 0x7550, None, None), (true, true));
+    assert_eq!(rt_gathers(true, GpuFamily::Rdna4, 0x7590, None, None), (true, false));
+    assert_eq!(rt_gathers(false, GpuFamily::Other, 0x2684, None, None), (false, false));
+    assert_eq!(rt_gathers(true, GpuFamily::Rdna2, 0x73ff, Some("0"), None), (false, false));
+    assert_eq!(rt_gathers(true, GpuFamily::Rdna2, 0x73ff, None, Some("0")), (true, false));
 }
 
 fn drop_unbuilt_for(amd: bool, asked: Option<&str>) -> bool {

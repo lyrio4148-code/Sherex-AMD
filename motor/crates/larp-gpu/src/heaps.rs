@@ -736,17 +736,29 @@ fn trim_card_spare(growth: Growth, empty: bool, empty_since: Option<u64>, now: u
 /// The pool lock covers the age check and removal, so a racing allocation
 /// either gets the heap and clears its age or searches for another one.
 pub(crate) fn trim_idle_card_spare() {
+    // A texture waited for the driver's paging (`crate::cardmem`
+    // `take_urgent_trim`): every empty card heap goes now, not after 1 s.
+    // (taken only with figures: without them the request waits for a sweep
+    // that has some)
     let Some(f) = crate::cardmem::figures() else { return };
-    let Some(idle_ms) = card_spare_idle_ms(f, crate::cardmem::tight_budget()) else { return };
+    let urgent = crate::cardmem::take_urgent_trim();
+    let idle_ms = if urgent { Some(0) } else { card_spare_idle_ms(f, crate::cardmem::tight_budget()) };
+    let Some(idle_ms) = idle_ms else { return };
     let now = crate::host::now_ms();
-    let released = CARD_KINDS.map(|kind| {
+    let mut released = Vec::new();
+    for kind in CARD_KINDS {
         let mut pool = pool(kind);
         let growth = pool.growth;
-        let spare = pool.heaps.iter_mut()
-            .find(|h| h.as_ref().is_some_and(|h| trim_card_spare(growth, h.empty(), h.empty_since, now, idle_ms)))
-            .and_then(Option::take);
-        (kind, spare)
-    });
+        for slot in pool.heaps.iter_mut() {
+            if slot.as_ref().is_some_and(|h| trim_card_spare(growth, h.empty(), h.empty_since, now, idle_ms)) {
+                released.push((kind, slot.take()));
+                // Normally one per kind a sweep; after a paging stall every empty one.
+                if !urgent {
+                    break;
+                }
+            }
+        }
+    }
     // This sweep only runs at or above target. Reclaim before returning,
     // even if the next memory sample would allow deferral again.
     for (kind, spare) in released {

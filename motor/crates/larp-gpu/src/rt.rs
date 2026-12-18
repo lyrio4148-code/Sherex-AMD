@@ -9395,3 +9395,33 @@ mod lighting_own_tests {
         assert!(!lighting_own_for(Some("invalid")));
     }
 }
+
+/// Sherex AMD (Kelvaroq, via the Neon port): the ray-traced gathers `Gather_WithFar` and
+/// `Primary_GatherVBuffer_WithFar`, dispatched by their own arguments.
+const GATHER_WITH_FAR: &str = "b58eb3ca6ee46427";
+const PRIMARY_WITH_FAR: &str = "3592426e3e9142d8";
+
+/// Whether a full barrier goes before and after an indirect dispatch of the program `hash` that
+/// traces (`traces`): see `crate::vendor` `rt_gathers`.
+pub(crate) fn gather_barriers_for_indirect(hash: &str, traces: bool) -> (bool, bool) {
+    if !traces || !matches!(hash, GATHER_WITH_FAR | PRIMARY_WITH_FAR) {
+        return (false, false);
+    }
+    let policy = crate::vendor::policy();
+    let barriers = if hash == PRIMARY_WITH_FAR && policy.rt_primary_isolate {
+        (true, true)
+    } else if policy.rt_gather_barriers {
+        (true, hash == GATHER_WITH_FAR)
+    } else {
+        (false, false)
+    };
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        tracing::info!(
+            gather_barrier = policy.rt_gather_barriers,
+            primary_isolate = policy.rt_primary_isolate,
+            "host ray tracing: gather barriers (LARP_RT_GATHER_BARRIER / LARP_RT_PRIMARY_ISOLATE)"
+        )
+    });
+    barriers
+}
