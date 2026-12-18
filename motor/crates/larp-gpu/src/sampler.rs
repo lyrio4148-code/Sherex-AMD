@@ -82,6 +82,28 @@ impl Fields {
     }
 }
 
+/// `LARP_SECONDARY_MIP_BIAS`: include the console's secondary sampler LOD bias
+/// (word 12) when building host samplers. Defaults on; `0` / `off` disables it
+/// for matched visual comparisons.
+fn secondary_bias_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::perf_flags::env_bool(&ON, "LARP_SECONDARY_MIP_BIAS", "secondary sampler mip bias")
+}
+
+/// Secondary bias is signed 1.4. Combine the title fields before the
+/// shared host policy runs, preserving a lone primary (including -0).
+fn level_bias(primary: f32, secondary: f32, use_secondary: bool) -> f32 {
+    let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
+    let primary = finite(primary);
+    let secondary = if use_secondary {
+        finite(secondary).clamp(-2.0, 31.0 / 16.0)
+    } else {
+        0.0
+    };
+    let sum = if secondary == 0.0 { primary } else { primary + secondary };
+    sum.clamp(D3D12_MIP_LOD_BIAS_MIN, D3D12_MIP_LOD_BIAS_MAX)
+}
+
 /// The console's sampler description (27 words): flags, magnification,
 /// minification, mip and depth filters, filter mode, three address modes,
 /// minimum and maximum LOD, LOD bias, secondary bias, anisotropy, its bias
@@ -106,7 +128,7 @@ fn console_with_af(words: &[u32; 27], enhance: bool) -> D3D12_SAMPLER_DESC {
         address: [words[6], words[7], words[8]],
         min_lod: f(9),
         max_lod: f(10),
-        bias: f(11),
+        bias: level_bias(f(11), f(12), secondary_bias_enabled()),
         anisotropy: words[13],
         compare: words[16],
         border: [f(17), f(18), f(19), f(20)],
@@ -116,7 +138,7 @@ fn console_with_af(words: &[u32; 27], enhance: bool) -> D3D12_SAMPLER_DESC {
 
 #[cfg(test)]
 mod tests {
-    use super::{console, console_with_af};
+    use super::*;
 
     #[test]
     fn af2_only_upgrades_wrapping_trilinear_colour_samplers() {
@@ -138,6 +160,36 @@ mod tests {
         w[1] = 3;
         w[13] = 8;
         assert_eq!(console_with_af(&w, true).MaxAnisotropy, 8);
+    }
+
+    #[test]
+    fn combine_bias_words_before_host_policy() {
+        let mut words = [0; 27];
+        for (primary, secondary, expected) in [
+            (0.0f32, -1.5f32, -1.5f32),
+            (-0.25, -2.0, -2.25),
+            (-0.0, -0.0, -0.0),
+            (1.0, 31.0 / 16.0, 2.9375),
+            (1.0, 3.0, 2.9375),
+            (f32::NAN, -4.0, -2.0),
+            (0.5, f32::INFINITY, 0.5),
+            (f32::NEG_INFINITY, f32::NAN, 0.0),
+            (15.0, 1.0, D3D12_MIP_LOD_BIAS_MAX),
+            (-15.0, -2.0, D3D12_MIP_LOD_BIAS_MIN),
+            (f32::MAX, 0.0, D3D12_MIP_LOD_BIAS_MAX),
+        ] {
+            words[11] = primary.to_bits();
+            words[12] = secondary.to_bits();
+            assert_eq!(console(&words).MipLODBias.to_bits(), expected.to_bits());
+        }
+    }
+
+    #[test]
+    fn disabled_secondary_bias_ignores_word_12_and_preserves_primary() {
+        assert_eq!(level_bias(0.0, -1.5, false).to_bits(), 0.0f32.to_bits());
+        assert_eq!(level_bias(-0.0, -1.5, false).to_bits(), (-0.0f32).to_bits());
+        assert_eq!(level_bias(-0.25, -2.0, false).to_bits(), (-0.25f32).to_bits());
+        assert_eq!(level_bias(f32::NAN, -2.0, false).to_bits(), 0.0f32.to_bits());
     }
 
     #[test]
