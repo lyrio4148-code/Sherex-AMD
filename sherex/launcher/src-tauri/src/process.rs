@@ -1265,10 +1265,21 @@ fn kept_mips_mb(vram: usize) -> &'static str {
     match vram {
         0 => "256",
         v if v < 7 * GIB => "128",
-        v if v < 10 * GIB => "256",
+        // Sherex teste 110: 512 on 8 GB (VODKA #3857: a 512 MB texture cache kept the roads sharp while
+        // driving; the kept textures give their room back when the card presses, LARP_SMART_TRIM).
+        v if v < 10 * GIB => "512",
         v if v < 14 * GIB => "512",
         _ => "1024",
     }
+}
+
+/// [`kept_mips_mb`], or the player's own figure in the launcher's environment (`SHEREX_KEPT_MIPS_MB`, MB).
+fn kept_mips_choice(vram: usize) -> String {
+    std::env::var("SHEREX_KEPT_MIPS_MB")
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| v.parse::<u32>().is_ok())
+        .unwrap_or_else(|| kept_mips_mb(vram).to_owned())
 }
 
 /// Sherex AMD: the configuration tested on an RX 6600 (the Sherex AMD 0.28 launcher's), plus the
@@ -1286,7 +1297,7 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions, nvidia: b
         .env("LARP_NO_MODS", if launch.kerosene && launch.lafy_music { "0" } else { "1" })
         // Sherex AMD: the kept mip textures (a cache on the card): 256 MB tested on 8 GB, 128 MB
         // under 7 GB (6 GB cards), where every MB of the card's memory counts.
-        .env("LARP_KEPT_MIPS_MB", kept_mips_mb(crate::hardware::detect().vram()))
+        .env("LARP_KEPT_MIPS_MB", kept_mips_choice(crate::hardware::detect().vram()))
         // The card's memory by pool in the log every 10 s: what fills an 8 GB card, seen in
         // a player's log (one line, no cost in the frame).
         .env("LARP_MEM_LOG", "1")
@@ -2466,7 +2477,7 @@ mod tests {
         assert_eq!(fsr_version(8 * GIB - (200 << 20)), "4");
         assert_eq!(fsr_version(0), "4");
         assert_eq!(kept_mips_mb(4 * GIB), "128");
-        assert_eq!(kept_mips_mb(8 * GIB - (200 << 20)), "256");
+        assert_eq!(kept_mips_mb(8 * GIB - (200 << 20)), "512");
         assert_eq!(kept_mips_mb(12 * GIB - (200 << 20)), "512");
         assert_eq!(kept_mips_mb(16 * GIB - (200 << 20)), "1024");
         assert_eq!(kept_mips_mb(0), "256");

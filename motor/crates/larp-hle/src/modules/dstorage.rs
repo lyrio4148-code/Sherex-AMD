@@ -823,13 +823,21 @@ fn depth_now() -> (usize, usize) {
 enum ReadBoost {
     None,
     Normal,
+    /// Past the urgent age without `LARP_THIN_STREAM_YIELD`: a primary
+    /// treats it as [`ReadBoost::Normal`], a burst worker on a shared CPU
+    /// as [`ReadBoost::Urgent`] (normal priority), so aged burst reads are
+    /// never pinned below normal by an opt-in flag (#3857).
+    Aged,
     Urgent,
 }
 
 impl ReadBoost {
     fn for_read(burst: bool, waiting: usize, class: usize, age: Duration, stream_yield: bool) -> Self {
-        if stream_yield && (age >= Duration::from_millis(30) || class >= 2 && age >= Duration::from_millis(10)) {
+        let aged = age >= Duration::from_millis(30) || class >= 2 && age >= Duration::from_millis(10);
+        if aged && stream_yield {
             Self::Urgent
+        } else if aged {
+            Self::Aged
         } else if burst || waiting >= 8 || age >= Duration::from_millis(4) {
             Self::Normal
         } else {
@@ -841,8 +849,9 @@ impl ReadBoost {
 // On shared CPUs only reader zero may match the frame threads, and only
 // for an aged read. Preserve the two leading primaries on larger hosts.
 fn active_priority(base: i32, burst: bool, adaptive: bool, boost: ReadBoost, large: bool, reader: usize) -> i32 {
-    // Shared CPUs keep ordinary burst work below normal. Urgent streaming
-    // may reach normal, but burst workers never get the primary boost.
+    // Shared CPUs keep ordinary burst work below normal. Aged or urgent
+    // streaming may reach normal, but burst workers never get the primary
+    // boost. Only Urgent gives reader zero the above-normal escape.
     if !adaptive || boost == ReadBoost::None || (burst && !large && boost == ReadBoost::Normal) {
         return base;
     }
@@ -865,6 +874,42 @@ fn set_worker_priority(priority: i32, burst: bool) -> bool {
     }
 }
 
+/// Sherex AMD (Clancy 1.9.9, ka1qux/clancy-larp 9b2a620e, GPL-3.0): the burst workers' resting priority.
+/// Below normal they wait behind the title's threads on a processor of 12 logical processors or fewer (a
+/// six-core PC: 120 to 165 ms a read, textures late while driving; the A/B there showed no frame-rate cost
+/// at normal). There they rest at normal (`LARP_DSTORAGE_BURST_NORMAL`, `0` keeps below normal); larger
+/// processors keep below normal. An explicit `LARP_DSTORAGE_PRIORITY` (not `auto`) keeps below normal too.
+fn burst_base_priority(auto: bool) -> i32 {
+    static NORMAL: OnceLock<bool> = OnceLock::new();
+    let normal = *NORMAL.get_or_init(|| {
+        let threads = crate::modules::placement::effective_frame_threads();
+        let asked = std::env::var("LARP_DSTORAGE_BURST_NORMAL").ok();
+        let normal = burst_normal_for(threads, asked.as_deref());
+        tracing::info!(threads, normal, "dstorage: burst workers rest at normal priority on 12 threads or fewer (LARP_DSTORAGE_BURST_NORMAL)");
+        normal
+    });
+    if normal && auto { THREAD_PRIORITY_NORMAL } else { THREAD_PRIORITY_BELOW_NORMAL }
+}
+
+/// [`burst_base_priority`]'s choice for `threads` and the switch's value.
+fn burst_normal_for(threads: usize, asked: Option<&str>) -> bool {
+    match asked.map(str::trim) {
+        Some("0" | "off" | "false" | "no") => false,
+        Some("1" | "on" | "true" | "yes") => true,
+        _ => threads <= 12,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn burst_workers_rest_at_normal_on_small_processors() {
+    assert!(burst_normal_for(12, None));
+    assert!(burst_normal_for(6, Some("")));
+    assert!(!burst_normal_for(16, None));
+    assert!(!burst_normal_for(12, Some("0")));
+    assert!(burst_normal_for(24, Some("1")));
+}
+
 /// Run the next read of the most deserving queue.
 fn work(scheduler: &'static Scheduler, burst: bool, reader: usize) {
     crate::modules::placement::bind_background_ecores(true);
@@ -877,7 +922,7 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize) {
         )
     });
     let base = if burst {
-        THREAD_PRIORITY_BELOW_NORMAL
+        burst_base_priority(auto)
     } else {
         primary
     };
@@ -2435,7 +2480,7 @@ mod queue_tests {
     fn only_urgent_bursts_reach_normal_on_shared_cpus() {
         let base = THREAD_PRIORITY_BELOW_NORMAL;
         for large in [false, true] {
-            for boost in [ReadBoost::None, ReadBoost::Normal, ReadBoost::Urgent] {
+            for boost in [ReadBoost::None, ReadBoost::Normal, ReadBoost::Aged, ReadBoost::Urgent] {
                 let expected = match boost {
                     ReadBoost::None => base,
                     ReadBoost::Normal if !large => base,
@@ -2451,11 +2496,35 @@ mod queue_tests {
     fn disabling_stream_yield_keeps_only_the_original_large_host_boost() {
         for (class, ms) in [(1, 30), (2, 10), (3, 40)] {
             let boost = ReadBoost::for_read(false, 1, class, Duration::from_millis(ms), false);
-            assert_eq!(boost, ReadBoost::Normal);
+            assert_eq!(boost, ReadBoost::Aged);
             for reader in 0..3 {
                 assert_eq!(active_priority(0, false, true, boost, false, reader), 0);
                 assert_eq!(active_priority(0, false, true, boost, true, reader), i32::from(reader < 2));
             }
+        }
+    }
+
+    #[test]
+    fn aged_burst_reads_reach_normal_on_shared_cpus_without_stream_yield() {
+        // #3857: LARP_THIN_STREAM_YIELD is off by default, so Urgent never
+        // occurs there. Burst workers on <=16-thread hosts must still leave
+        // below-normal once a read has waited, or a fast-drive backlog
+        // waits on CPU time the frame threads hold.
+        let base = THREAD_PRIORITY_BELOW_NORMAL;
+        for (class, ms, aged) in [(1, 4, false), (1, 29, false), (1, 30, true),
+            (2, 9, false), (2, 10, true), (3, 10, true), (0, 35, true)]
+        {
+            let boost = ReadBoost::for_read(true, 4, class, Duration::from_millis(ms), false);
+            assert_eq!(boost, if aged { ReadBoost::Aged } else { ReadBoost::Normal });
+            let expected = if aged { THREAD_PRIORITY_NORMAL } else { base };
+            assert_eq!(active_priority(base, true, true, boost, false, 2), expected);
+            // Never above normal for a burst worker, and an explicit
+            // LARP_DSTORAGE_PRIORITY (not adaptive) keeps the base.
+            assert_eq!(active_priority(base, true, true, boost, true, 2), THREAD_PRIORITY_NORMAL);
+            assert_eq!(active_priority(base, true, false, boost, false, 2), base);
+            // Primaries keep their pre-existing behavior: no reader-zero
+            // above-normal escape without stream yield.
+            assert_eq!(active_priority(0, false, true, boost, false, 0), 0);
         }
     }
 

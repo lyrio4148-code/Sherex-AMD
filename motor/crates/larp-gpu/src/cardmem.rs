@@ -537,6 +537,9 @@ pub(crate) struct Sample {
     pub(crate) pool_milli: u64,
     /// The level the card alone asks for, or zero without a usable budget.
     pub(crate) card_floor: u32,
+    /// Whether a pool at nine tenths of its budget holds the level, as before
+    /// [`full_pool_calm`] (`LARP_STREAM_FULL_POOL_CALM=0`).
+    pub(crate) full_holds: bool,
 }
 
 pub(crate) const MOST_PRESSURE: u32 = 4;
@@ -588,7 +591,10 @@ impl Pressure {
             return None;
         }
         self.hot = 0;
-        if s.pool_milli >= 900 || self.level == floor {
+        // Sherex AMD (Clancy 1.9.9, ka1qux/clancy-larp 6697b7dd, GPL-3.0): a full pool that takes what it
+        // asks is calm. The title keeps its pool full as a cache, so holding for it left the far textures
+        // thinned for the rest of the run after one peak. Held only by the old rule.
+        if (s.full_holds && s.pool_milli >= 900) || self.level == floor {
             self.calm = 0;
             return None;
         }
@@ -604,6 +610,19 @@ impl Pressure {
         }
         None
     }
+}
+
+/// Whether a full streamed pool with no refusals and the card at its floor counts as calm, so the
+/// streaming pressure comes back down after [`LOWER_FRAMES`] (`LARP_STREAM_FULL_POOL_CALM`, on unless
+/// `0`). Off, a pool at nine tenths of its budget holds the level, as before: one peak then left the far
+/// textures thinned for the rest of the run (Clancy 1.9.9). Read once.
+fn full_pool_calm() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = !std::env::var("LARP_STREAM_FULL_POOL_CALM").is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false" | "no"));
+        tracing::info!(on, "streaming pressure: a full pool that takes what it asks counts as calm (LARP_STREAM_FULL_POOL_CALM)");
+        on
+    })
 }
 
 /// [`Pressure::level`], read at every band.
@@ -724,7 +743,7 @@ pub(crate) fn pressure_tick(frame: u64) {
     };
     let pool_milli = if budget == 0 { 0 } else { (u128::from(used) * 1000 / u128::from(budget)) as u64 };
     let shortage = shortage(refused, delta.space, budget, next_budget);
-    if let Some(level) = p.step(Sample { refused: shortage, pool_milli, card_floor }) {
+    if let Some(level) = p.step(Sample { refused: shortage, pool_milli, card_floor, full_holds: !full_pool_calm() }) {
         PRESSURE_LEVEL.store(u64::from(level), Relaxed);
         tracing::info!(
             level,
@@ -1346,8 +1365,8 @@ mod tests {
     }
 
     // LarpCity PR #5691: the streaming pressure.
-    const PRESSED: Sample = Sample { refused: 1000, pool_milli: 1000, card_floor: 0 };
-    const CALM: Sample = Sample { refused: 0, pool_milli: 700, card_floor: 0 };
+    const PRESSED: Sample = Sample { refused: 1000, pool_milli: 1000, card_floor: 0, full_holds: false };
+    const CALM: Sample = Sample { refused: 0, pool_milli: 700, card_floor: 0, full_holds: false };
     const OVER_TARGET: Sample = Sample { card_floor: CARD_OVER_MOST, ..CALM };
 
     fn run(p: &mut Pressure, s: Sample, frames: u32) -> Vec<u32> {
@@ -1429,13 +1448,31 @@ mod tests {
     }
 
     #[test]
+    fn a_full_pool_that_takes_what_it_asks_is_calm_and_lowers_to_zero() {
+        // Clancy 1.9.9 (6697b7dd): the title keeps its pool full as a cache.
+        const FULL: Sample = Sample { refused: 0, pool_milli: 1000, card_floor: 0, full_holds: false };
+        let mut p = Pressure::default();
+        assert_eq!(run(&mut p, PRESSED, RAISE_FRAMES * MOST_PRESSURE), [1, 2, 3, 4]);
+        for level in (0..MOST_PRESSURE).rev() {
+            assert!(run(&mut p, FULL, LOWER_FRAMES - 1).is_empty(), "lowered early from {}", p.level);
+            assert_eq!(run(&mut p, FULL, 1), [level]);
+        }
+        assert!(run(&mut p, FULL, 10_000).is_empty());
+        assert_eq!(p.level, 0);
+        // The card past its target still holds its own floor.
+        let over = Sample { card_floor: CARD_OVER_MOST, ..FULL };
+        let mut q = Pressure::default();
+        assert_eq!(run(&mut q, over, 100_000), (1..=CARD_OVER_MOST).collect::<Vec<_>>());
+    }
+
+    #[test]
     fn refusals_raise_fast_and_calm_lowers_slowly() {
         let mut p = Pressure::default();
         assert_eq!(run(&mut p, PRESSED, RAISE_FRAMES * MOST_PRESSURE), [1, 2, 3, 4]);
         // Held at the most.
         assert!(run(&mut p, PRESSED, 1000).is_empty());
-        // A full pool that takes what it asks for holds the level.
-        assert!(run(&mut p, Sample { pool_milli: 990, ..CALM }, 10_000).is_empty());
+        // A full pool that takes what it asks for holds the level under the old rule.
+        assert!(run(&mut p, Sample { pool_milli: 990, full_holds: true, ..CALM }, 10_000).is_empty());
         assert_eq!(run(&mut p, CALM, LOWER_FRAMES - 1), Vec::<u32>::new());
         assert_eq!(run(&mut p, CALM, 1), [3]);
         // The card past its target presses as refusals do.
@@ -1458,7 +1495,7 @@ mod tests {
     #[test]
     fn a_paging_stall_raises_the_pressure_at_once() {
         // As `pressure_tick` steps it: a stall counts as over the budget.
-        const STALLED: Sample = Sample { refused: 0, pool_milli: 500, card_floor: MOST_PRESSURE };
+        const STALLED: Sample = Sample { refused: 0, pool_milli: 500, card_floor: MOST_PRESSURE, full_holds: false };
         let mut p = Pressure::default();
         p.paging_stalled();
         assert_eq!(run(&mut p, STALLED, 1), [1], "the first frame after the stall, not the eighth");
@@ -1621,5 +1658,66 @@ mod sherex_budget_tests {
         assert_eq!(budget_of(6500 * MB, 4000 * MB, 512 * MB), 4000 * MB);
         assert_eq!(budget_of(0, 6750 * MB, 512 * MB), 6750 * MB);
         assert_eq!(budget_of(6500 * MB, 6750 * MB, 0), 6500 * MB);
+    }
+}
+
+/// The player's texture size cap (the fork's texture detail choices), in
+/// texels; 0: none. A streamed texture larger than it holds its levels from
+/// the first one no wider and no higher (`crate::mips` `capped_first`).
+static TEXTURE_MAX: AtomicU64 = AtomicU64::new(0);
+/// The texture detail's automatic choice: the cap follows the card's budget
+/// (2048 texels under 7 GiB, 4096 under 11, none above).
+static TEXTURE_AUTO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The player's texture size cap: `texels` (0: none). Takes effect at each
+/// streamed texture's next change of its levels.
+pub fn ask_texture_max(texels: u32) {
+    let texels = if texels == 0 { 0 } else { texels.clamp(256, 16384).next_power_of_two() };
+    if TEXTURE_MAX.swap(u64::from(texels), Relaxed) != u64::from(texels) && texels != 0 {
+        tracing::info!("card memory: streamed textures held on the card at most {texels} texels wide and high");
+    }
+}
+
+/// The player's automatic texture detail: on or off.
+pub fn ask_texture_auto(on: bool) {
+    if TEXTURE_AUTO.swap(on, Relaxed) != on && on {
+        tracing::info!("card memory: streamed textures capped by the card's memory (texture detail auto)");
+    }
+}
+
+/// The texture size cap, in texels; 0: none.
+pub(crate) fn texture_max() -> u32 {
+    if !TEXTURE_AUTO.load(Relaxed) {
+        return TEXTURE_MAX.load(Relaxed) as u32;
+    }
+    auto_texture_max(figures().map(|f| f.budget))
+}
+
+/// The automatic texture size cap for a card budget of `budget` bytes, in
+/// texels; 0: none (also without a usable budget).
+fn auto_texture_max(budget: Option<u64>) -> u32 {
+    const GIB: u64 = 1 << 30;
+    match budget {
+        Some(b) if b != 0 && b < 7 * GIB => 2048,
+        Some(b) if b != 0 && b < 11 * GIB => 4096,
+        _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod texture_max_tests {
+    use super::auto_texture_max;
+    const GIB: u64 = 1 << 30;
+
+    #[test]
+    fn the_automatic_cap_follows_the_card_budget() {
+        // A 6 GB laptop's process budget (5.1 GiB).
+        assert_eq!(auto_texture_max(Some(5226 << 20)), 2048);
+        assert_eq!(auto_texture_max(Some(7 * GIB - 1)), 2048);
+        assert_eq!(auto_texture_max(Some(7 * GIB)), 4096);
+        assert_eq!(auto_texture_max(Some(11 * GIB - 1)), 4096);
+        assert_eq!(auto_texture_max(Some(11 * GIB)), 0);
+        assert_eq!(auto_texture_max(Some(0)), 0);
+        assert_eq!(auto_texture_max(None), 0);
     }
 }

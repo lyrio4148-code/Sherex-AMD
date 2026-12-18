@@ -7881,6 +7881,7 @@ impl State {
             // SAFETY: an open list with everything set.
             _ => unsafe { list.list.Dispatch(x, y, z) },
         }
+        after_window_cull(list, p.stages.first().map(|s| s.shader.hash.as_str()));
         // Sherex AMD: the interior light without RT right after the title's pass (`crate::ambient`).
         if let Some(bound) = crate::ambient::take()
             && let Some(shifts) = self.view_shifts(list)
@@ -12638,6 +12639,9 @@ impl State {
             list.note_gpu_barrier_work();
             crate::barriers::Batch::new(&[crate::barriers::FULL], &[]).record(&list.list7);
         }
+        if kind == DISPATCH {
+            after_window_cull(list, p.stages.first().map(|s| s.shader.hash.as_str()));
+        }
         // Sherex AMD: our pass right after a title pass dispatched by its own arguments (the reflections' passes go
         // by the screen's ray tiles: `CS_RayMiss`, `CS_TemporalResolve*`), as after a direct one (`crate::ambient`).
         if kind == DISPATCH
@@ -16701,4 +16705,31 @@ mod promoted_stage_cache_tests {
             .lookup(0x5000, 0x9000, false, &state.graphics, &state.table_slots[0])
             .is_none());
     }
+}
+
+/// Sherex AMD (Clancy 1.9.9, ka1qux/clancy-larp af36e197, GPL-3.0): `CS_DistanceWindowEmissivesCulling`
+/// culls the distant windows' emissive cards on the card and writes the visibility list and the draw
+/// arguments the work after it reads; nothing ordered those writes before that work, and lit windows at
+/// night flickered or went missing in the distance.
+const WINDOW_CULL_HASH: &str = "a1f6cdf8874960a9";
+
+/// Whether a full barrier follows each dispatch of [`WINDOW_CULL_HASH`] (`LARP_WINDOW_CULL_BARRIER`, on
+/// unless `0`). Read once.
+fn window_cull_barrier_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        !std::env::var("LARP_WINDOW_CULL_BARRIER").is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false" | "no"))
+    })
+}
+
+/// After a dispatch, direct or indirect, of the program `hash`: a full barrier when it is the distant
+/// windows' culling ([`WINDOW_CULL_HASH`]).
+fn after_window_cull(list: &HostList, hash: Option<&str>) {
+    if hash != Some(WINDOW_CULL_HASH) || !window_cull_barrier_on() {
+        return;
+    }
+    list.note_gpu_barrier_work();
+    crate::barriers::Batch::new(&[crate::barriers::FULL], &[]).record(&list.list7);
+    static FIRST: std::sync::Once = std::sync::Once::new();
+    FIRST.call_once(|| tracing::info!("distant windows: a full barrier after their culling dispatch (LARP_WINDOW_CULL_BARRIER)"));
 }

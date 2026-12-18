@@ -27,7 +27,7 @@ struct Fields {
 }
 
 impl Fields {
-    fn host(&self, enhance: bool) -> D3D12_SAMPLER_DESC {
+    fn host(&self, af: ExtraAf) -> D3D12_SAMPLER_DESC {
         let linear = |f: u32| u32::from(f == 1 || f == 3);
         let aniso = self.mag >= 2 || self.min >= 2;
         // The console compares when the instruction says so, with the
@@ -45,7 +45,7 @@ impl Fields {
         // Restrict the 2x fallback to ordinary trilinear wrapping samplers.
         // Point, depth/shadow, clamped surfaces and reduction filters keep
         // the console sampler. An already anisotropic sampler keeps its level.
-        let af2 = enhance
+        let af2 = af.trilinear >= 2
             && self.mag == 1 && self.min == 1 && self.mip == 2
             && reduction == 0 && self.max_lod > self.min_lod
             && self.address[0] == D3D12_TEXTURE_ADDRESS_MODE_WRAP.0 as u32
@@ -63,9 +63,10 @@ impl Fields {
             // Tequila 94e3ef8: leave LARP_MIP_BIAS to the shared host policy.
             MipLODBias: self.bias,
             MaxAnisotropy: if aniso {
-                self.anisotropy.clamp(1, 16)
+                // Sherex AMD: the floor of the title's anisotropic samplers (`ExtraAf::floor`).
+                self.anisotropy.max(af.floor).clamp(1, 16)
             } else if af2 {
-                2
+                af.trilinear.clamp(2, 16)
             } else {
                 1
             },
@@ -83,11 +84,43 @@ impl Fields {
 }
 
 /// `LARP_SECONDARY_MIP_BIAS`: include the console's secondary sampler LOD bias
-/// (word 12) when building host samplers. Defaults on; `0` / `off` disables it
-/// for matched visual comparisons.
+/// (word 12) when building host samplers. Off unless set to `1`, `on`,
+/// `true` or `yes`: added
+/// to the title's own (already negative) bias it made fine repeating textures
+/// alias into moire in motion (#3849), and what the console does with the
+/// field is not confirmed yet.
 fn secondary_bias_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::perf_flags::env_bool(&ON, "LARP_SECONDARY_MIP_BIAS", "secondary sampler mip bias")
+    crate::perf_flags::env_opt_in(&ON, SECONDARY_MIP_BIAS, "secondary sampler mip bias")
+}
+
+/// The switch [`secondary_bias_enabled`] reads.
+const SECONDARY_MIP_BIAS: &str = "LARP_SECONDARY_MIP_BIAS";
+
+/// The distinct secondary biases the title has asked for, each logged once
+/// with the primary bias it came with, so a log shows how far word 12 moves
+/// the samplers whether or not it is applied. The title makes its samplers
+/// once at start; past [`SEEN_MOST`] distinct values the rest go unlogged.
+const SEEN_MOST: usize = 32;
+
+fn note_secondary(primary: f32, secondary: f32, applied: bool) {
+    static SEEN: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+    if secondary == 0.0 {
+        return;
+    }
+    let mut seen = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let bits = secondary.to_bits();
+    if seen.len() >= SEEN_MOST || seen.contains(&bits) {
+        return;
+    }
+    seen.push(bits);
+    tracing::info!(
+        primary,
+        secondary,
+        applied,
+        result = level_bias(primary, secondary, applied),
+        "sampler: the title gave a secondary LOD bias (word 12)"
+    );
 }
 
 /// Secondary bias is signed 1.4. Combine the title fields before the
@@ -109,16 +142,57 @@ fn level_bias(primary: f32, secondary: f32, use_secondary: bool) -> f32 {
 /// minimum and maximum LOD, LOD bias, secondary bias, anisotropy, its bias
 /// and threshold, comparison, border color, then tuning words.
 pub(crate) fn console(words: &[u32; 27]) -> D3D12_SAMPLER_DESC {
-    static AF2: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let enhance = *AF2.get_or_init(|| {
-        let enabled = std::env::var("SHEREX_TEXTURE_AF").map_or(true, |v| v.trim() == "2");
-        tracing::info!(extra_af2 = enabled, "samplers: optional anisotropic filtering (SHEREX_TEXTURE_AF=2)");
-        enabled
-    });
-    console_with_af(words, enhance)
+    console_with_af(words, extra_af(), secondary_bias_enabled())
 }
 
-fn console_with_af(words: &[u32; 27], enhance: bool) -> D3D12_SAMPLER_DESC {
+/// Sherex AMD: the anisotropic filtering added to the title's samplers (teste 110, after Clancy 1.9.9's
+/// 16x): `floor`, the least anisotropy of the samplers the title makes anisotropic (`SHEREX_TEXTURE_AF`,
+/// unset 16: roads and ground at an angle stay sharp); `trilinear`, the level given to plain trilinear
+/// wrapping colour samplers (`SHEREX_TEXTURE_AF_TRILINEAR`, unset 2, the 2x of before). `0`, `1`, `off`
+/// or `title` leave the title's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ExtraAf {
+    pub floor: u32,
+    pub trilinear: u32,
+}
+
+impl ExtraAf {
+    #[cfg(test)]
+    const NONE: ExtraAf = ExtraAf { floor: 0, trilinear: 0 };
+}
+
+fn extra_af() -> ExtraAf {
+    static AF: std::sync::OnceLock<ExtraAf> = std::sync::OnceLock::new();
+    *AF.get_or_init(|| {
+        let floor = std::env::var("SHEREX_TEXTURE_AF").ok();
+        let trilinear = std::env::var("SHEREX_TEXTURE_AF_TRILINEAR").ok();
+        let af = ExtraAf { floor: af_level(floor.as_deref(), 16), trilinear: af_level(trilinear.as_deref(), 2) };
+        tracing::info!(
+            floor = af.floor,
+            trilinear = af.trilinear,
+            "samplers: extra anisotropic filtering (SHEREX_TEXTURE_AF, unset 16; SHEREX_TEXTURE_AF_TRILINEAR, unset 2; 0 or title: the title's)"
+        );
+        af
+    })
+}
+
+/// An anisotropic level asked as `asked` (`2`..`16`, an `x` after it taken; off words 0); unset, empty or
+/// another word: `default`.
+fn af_level(asked: Option<&str>, default: u32) -> u32 {
+    let Some(raw) = asked.map(str::trim).filter(|v| !v.is_empty()) else { return default };
+    let raw = raw.to_ascii_lowercase();
+    if matches!(raw.as_str(), "0" | "1" | "off" | "false" | "no" | "title") {
+        return 0;
+    }
+    match raw.trim_end_matches('x').parse::<u32>() {
+        Ok(n) if n >= 2 => n.min(16).next_power_of_two().min(16),
+        _ => default,
+    }
+}
+
+/// [`console`] with the extra anisotropic filtering and the secondary bias switch given, so tests don't
+/// depend on the environment they run in.
+fn console_with_af(words: &[u32; 27], af: ExtraAf, use_secondary: bool) -> D3D12_SAMPLER_DESC {
     let f = |i: usize| f32::from_bits(words[i]);
     Fields {
         mag: words[1],
@@ -128,26 +202,38 @@ fn console_with_af(words: &[u32; 27], enhance: bool) -> D3D12_SAMPLER_DESC {
         address: [words[6], words[7], words[8]],
         min_lod: f(9),
         max_lod: f(10),
-        bias: level_bias(f(11), f(12), secondary_bias_enabled()),
+        bias: {
+            note_secondary(f(11), f(12), use_secondary);
+            level_bias(f(11), f(12), use_secondary)
+        },
         anisotropy: words[13],
         compare: words[16],
         border: [f(17), f(18), f(19), f(20)],
     }
-    .host(enhance)
+    .host(af)
+}
+
+/// [`console_with_af`] without extra anisotropic filtering (the secondary bias tests).
+#[cfg(test)]
+fn console_with(words: &[u32; 27], use_secondary: bool) -> D3D12_SAMPLER_DESC {
+    console_with_af(words, ExtraAf::NONE, use_secondary)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Opted in (`LARP_SECONDARY_MIP_BIAS=1`), the words are combined
+    /// before the shared host policy; by default `console` keeps the
+    /// title's primary bias alone.
     #[test]
     fn af2_only_upgrades_wrapping_trilinear_colour_samplers() {
         let mut w = [0u32; 27];
         w[1..=3].copy_from_slice(&[1, 1, 2]);
         w[6..=8].fill(1);
         w[10] = 8.0f32.to_bits();
-        let native = console_with_af(&w, false);
-        let enhanced = console_with_af(&w, true);
+        let native = console_with_af(&w, ExtraAf::NONE, false);
+        let enhanced = console_with_af(&w, ExtraAf { floor: 0, trilinear: 2 }, false);
         assert_eq!(enhanced.MaxAnisotropy, 2);
         assert_eq!(enhanced.Filter.0, 0x55);
         assert_eq!(enhanced.MinLOD, native.MinLOD);
@@ -155,11 +241,40 @@ mod tests {
         for (word, other) in [(1, 0), (3, 0), (5, 1), (6, 3), (16, 2)] {
             let mut excluded = w;
             excluded[word] = other;
-            assert_eq!(console_with_af(&excluded, true).Filter, console_with_af(&excluded, false).Filter);
+            assert_eq!(console_with_af(&excluded, ExtraAf { floor: 0, trilinear: 2 }, false).Filter, console_with_af(&excluded, ExtraAf::NONE, false).Filter);
         }
         w[1] = 3;
         w[13] = 8;
-        assert_eq!(console_with_af(&w, true).MaxAnisotropy, 8);
+        assert_eq!(console_with_af(&w, ExtraAf { floor: 0, trilinear: 2 }, false).MaxAnisotropy, 8);
+    }
+
+    #[test]
+    fn sherex_extra_af_raises_the_titles_anisotropic_samplers_and_reads_its_levels() {
+        assert_eq!(af_level(None, 16), 16);
+        assert_eq!(af_level(Some(""), 16), 16);
+        assert_eq!(af_level(Some("2"), 16), 2);
+        assert_eq!(af_level(Some("8x"), 16), 8);
+        assert_eq!(af_level(Some("3"), 16), 4);
+        assert_eq!(af_level(Some("64"), 16), 16);
+        for off in ["0", "1", "off", "title", "OFF"] {
+            assert_eq!(af_level(Some(off), 16), 0, "{off}");
+        }
+        assert_eq!(af_level(Some("junk"), 2), 2);
+        let mut w = [0u32; 27];
+        w[1..=3].copy_from_slice(&[3, 3, 2]);
+        w[6..=8].fill(1);
+        w[10] = 8.0f32.to_bits();
+        w[13] = 4;
+        let af = ExtraAf { floor: 16, trilinear: 2 };
+        assert_eq!(console_with_af(&w, ExtraAf::NONE, false).MaxAnisotropy, 4);
+        assert_eq!(console_with_af(&w, af, false).MaxAnisotropy, 16);
+        w[13] = 16;
+        assert_eq!(console_with_af(&w, ExtraAf { floor: 8, trilinear: 2 }, false).MaxAnisotropy, 16);
+        // A plain trilinear wrapping sampler takes the trilinear level, not the floor.
+        w[1..=3].copy_from_slice(&[1, 1, 2]);
+        w[13] = 0;
+        assert_eq!(console_with_af(&w, af, false).MaxAnisotropy, 2);
+        assert_eq!(console_with_af(&w, ExtraAf { floor: 16, trilinear: 8 }, false).MaxAnisotropy, 8);
     }
 
     #[test]
@@ -180,8 +295,15 @@ mod tests {
         ] {
             words[11] = primary.to_bits();
             words[12] = secondary.to_bits();
-            assert_eq!(console(&words).MipLODBias.to_bits(), expected.to_bits());
+            assert_eq!(console_with(&words, true).MipLODBias.to_bits(), expected.to_bits());
+            assert_eq!(console_with(&words, false).MipLODBias.to_bits(), level_bias(primary, secondary, false).to_bits());
         }
+    }
+
+    #[test]
+    fn the_secondary_bias_reads_its_documented_switch() {
+        // The name the manifest's runtime-only list and the docs use.
+        assert_eq!(SECONDARY_MIP_BIAS, "LARP_SECONDARY_MIP_BIAS");
     }
 
     #[test]
@@ -200,7 +322,9 @@ mod tests {
             words[1..=3].copy_from_slice(&filters);
             for bias in [-1.5f32, -0.0, 0.5] {
                 words[11] = bias.to_bits();
-                assert_eq!(console(&words).MipLODBias.to_bits(), words[11]);
+                for secondary in [false, true] {
+                    assert_eq!(console_with(&words, secondary).MipLODBias.to_bits(), words[11]);
+                }
             }
         }
     }
