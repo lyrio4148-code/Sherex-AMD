@@ -50,6 +50,11 @@ impl Fields {
             && reduction == 0 && self.max_lod > self.min_lod
             && self.address[0] == D3D12_TEXTURE_ADDRESS_MODE_WRAP.0 as u32
             && self.address[1] == D3D12_TEXTURE_ADDRESS_MODE_WRAP.0 as u32;
+        // Sherex AMD (teste 112): the floor raises only the samplers that filter plainly, as Clancy 1.9.9's
+        // does: not comparison (shadows), minimum or maximum (depth reductions) samplers, and not the
+        // console's anisotropic point at 1x, which is a point filter. The teste 110/111 floor raised them
+        // all to 16x and the card hung at the world's first frame (0x887A0006), three times.
+        let plain_aniso = aniso && reduction == 0 && !(self.mag == 2 && self.min == 2 && self.anisotropy <= 1);
         let filter = if aniso || af2 {
             0x55
         } else {
@@ -63,8 +68,8 @@ impl Fields {
             // Tequila 94e3ef8: leave LARP_MIP_BIAS to the shared host policy.
             MipLODBias: self.bias,
             MaxAnisotropy: if aniso {
-                // Sherex AMD: the floor of the title's anisotropic samplers (`ExtraAf::floor`).
-                self.anisotropy.max(af.floor).clamp(1, 16)
+                // Sherex AMD: the floor of the title's plain anisotropic samplers (`ExtraAf::floor`).
+                if plain_aniso { self.anisotropy.max(af.floor) } else { self.anisotropy }.clamp(1, 16)
             } else if af2 {
                 af.trilinear.clamp(2, 16)
             } else {
@@ -270,6 +275,27 @@ mod tests {
         assert_eq!(console_with_af(&w, af, false).MaxAnisotropy, 16);
         w[13] = 16;
         assert_eq!(console_with_af(&w, ExtraAf { floor: 8, trilinear: 2 }, false).MaxAnisotropy, 16);
+        // Comparison, minimum and maximum samplers keep the title's level (teste 110/111 hung the card).
+        let mut cmp = w;
+        cmp[16] = 2;
+        assert_eq!(console_with_af(&cmp, af, false).MaxAnisotropy, 16.min(w[13].max(1)));
+        let mut cmp4 = w;
+        cmp4[13] = 4;
+        cmp4[16] = 2;
+        assert_eq!(console_with_af(&cmp4, af, false).MaxAnisotropy, 4);
+        for mode in [1, 2] {
+            let mut reduce = cmp4;
+            reduce[16] = 0;
+            reduce[5] = mode;
+            assert_eq!(console_with_af(&reduce, af, false).MaxAnisotropy, 4, "mode {mode}");
+        }
+        // The console's anisotropic point at 1x is a point filter: not raised.
+        let mut point = w;
+        point[1..=3].copy_from_slice(&[2, 2, 2]);
+        point[13] = 1;
+        assert_eq!(console_with_af(&point, af, false).MaxAnisotropy, 1);
+        point[13] = 4;
+        assert_eq!(console_with_af(&point, af, false).MaxAnisotropy, 16);
         // A plain trilinear wrapping sampler takes the trilinear level, not the floor.
         w[1..=3].copy_from_slice(&[1, 1, 2]);
         w[13] = 0;
