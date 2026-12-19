@@ -55,6 +55,8 @@ import type {
   Hardware,
   LastCrash,
   LafySettings,
+  ModInstallReport,
+  ModsState,
   LaunchOptions,
   LiveTelemetry,
   LogFilter,
@@ -185,6 +187,12 @@ let bindingsState: Bindings | undefined
 let lafyState: LafySettings | undefined
 let lafyLoading = false
 let lafyError: string | undefined
+/** Sherex AMD 2.7.28: the Mods page. */
+let modsState: ModsState | undefined
+let modsLoading = false
+let modsError: string | undefined
+let modsNote: { text: string; bad: boolean } | undefined
+let modsBusy = false
 let lafyNote = ''
 // The page saves itself as it changes (every other setting does): a link pasted and then Play used to
 // stay on the screen only, behind a Salvar button (12/12, the user's YouTube playlist).
@@ -2156,6 +2164,87 @@ function lafyNamedLinks(links: string): string[] {
     .filter(Boolean)
 }
 
+/** Sherex AMD 2.7.28: reads the mods beside vodka.exe. */
+async function refreshMods(): Promise<void> {
+  modsLoading = true
+  modsError = undefined
+  try {
+    modsState = await invoke<ModsState>('mods_list', { larpExe: config.paths.larpExe })
+  } catch (error) {
+    modsError = String(error)
+  } finally {
+    modsLoading = false
+  }
+  if (tab === 'Settings' && settingsTab === 'mods') drawSettingsTabContent()
+}
+
+const MOD_KIND: Record<string, string> = {
+  vicehook: 'Pasta mods (ViceHook)',
+  vise: 'Plugin do VISE',
+}
+
+/** Sherex AMD 2.7.28: the Mods page: install a mod from a .zip, turn each on or off, remove it. */
+function renderModsTab(): string {
+  const intro = `
+    <div class="adv-section">
+      <h3 class="adv-section-title">Mods</h3>
+      <p class="setting-desc">Instale um mod pelo arquivo <b>.zip</b> que você baixou: o launcher põe cada arquivo no lugar certo (a pasta <code>mods</code> para os mods do ViceHook, as pastas <code>plugins</code> e <code>scripts</code> para os do VISE) e não roda nada do zip. Ele não escreve por cima de nada que já existe e recusa mods que trocam uma DLL do Windows ao lado do jogo (como o <code>dxgi.dll</code> do Menyoo), porque eles brigam com o motor, e mods que trazem outro exe do jogo. Feche o jogo antes de mexer.</p>
+      <div class="path-input-group" style="margin-top:8px">
+        <button type="button" class="btn sm" data-action="mods-install"${modsBusy ? ' disabled' : ''}>${icons.folder}<span>Instalar mod (.zip)</span></button>
+        <button type="button" class="btn sm" data-action="mods-reload"${modsBusy ? ' disabled' : ''}>${icons.refresh}<span>Atualizar a lista</span></button>
+      </div>
+      ${modsNote ? `<p class="setting-desc" style="margin-top:8px;color:${modsNote.bad ? 'var(--danger, #e5484d)' : 'var(--ok, #46a758)'}">${esc(modsNote.text)}</p>` : ''}
+    </div>`
+  if (modsLoading && !modsState) return intro + '<p class="setting-desc">Lendo os mods…</p>'
+  if (modsError) return intro + `<p class="setting-desc">Não deu para ler os mods: ${esc(modsError)}</p>`
+  const st = modsState
+  if (!st) return intro
+  const needs: string[] = []
+  if (!st.vicehook && st.items.some(i => i.kind === 'vicehook' && !i.managed)) needs.push('Os mods da pasta mods só carregam com o <b>Kerosene</b> ligado (ele traz o ViceHook).')
+  if (!st.vise && st.items.some(i => i.kind === 'vise' && !i.managed)) needs.push('Os plugins do VISE só carregam com o <b>Lafy Music</b> ligado (ele traz o VISE).')
+  const rows = st.items.length === 0
+    ? '<p class="setting-desc">Nenhum mod na pasta do jogo ainda.</p>'
+    : st.items.map(item => {
+        const id = esc(item.id)
+        const kind = MOD_KIND[item.kind] ?? item.kind
+        const desc = item.managed
+          ? `${kind} · do launcher: ligue ou desligue pela opção dele (Kerosene ou Lafy Music)`
+          : `${kind} · ${item.files} arquivo(s) · ${item.enabled ? 'ligado' : 'desligado'}`
+        const control = item.managed
+          ? ''
+          : `<label class="switch"><input type="checkbox" data-mod-toggle="${id}"${item.enabled ? ' checked' : ''}${modsBusy ? ' disabled' : ''}><span class="switch-track"></span></label>
+             <button type="button" class="btn sm" data-action="mods-remove" data-mod-id="${id}"${modsBusy ? ' disabled' : ''}><span>Remover</span></button>`
+        return `
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label-row"><span class="setting-label">${esc(item.name)}</span></div>
+              <p class="setting-desc">${esc(desc)}</p>
+            </div>
+            <div class="setting-control-cell" style="display:flex;gap:8px;align-items:center">${control}</div>
+          </div>`
+      }).join('')
+  return intro + `
+    <div class="adv-section">
+      <h3 class="adv-section-title">Instalados</h3>
+      ${needs.map(n => `<p class="setting-desc">${n}</p>`).join('')}
+      <div class="flat-rows">${rows}</div>
+    </div>`
+}
+
+/** Sherex AMD 2.7.28: runs a Mods page change and shows its answer. */
+async function modsDo(work: () => Promise<void>): Promise<void> {
+  modsBusy = true
+  if (tab === 'Settings' && settingsTab === 'mods') drawSettingsTabContent()
+  try {
+    await work()
+  } catch (error) {
+    modsNote = { text: String(error), bad: true }
+  } finally {
+    modsBusy = false
+  }
+  await refreshMods()
+}
+
 function renderLafySwitch(id: string, label: string, desc: string, on: boolean): string {
   return `
     <div class="setting-row">
@@ -2780,7 +2869,7 @@ function drawSettingsTabContent(): void {
   // Update Reset Tab button label/visibility
   const resetBtn = el<HTMLButtonElement>('reset-tab-btn')
   if (resetBtn) {
-    resetBtn.hidden = settingsTab === 'game'
+    resetBtn.hidden = settingsTab === 'game' || settingsTab === 'mods'
   }
 
   if (settingsTab === 'graphics') {
@@ -2810,6 +2899,13 @@ function drawSettingsTabContent(): void {
       void refreshBindings()
     }
     host.innerHTML = renderKeybindsTab()
+    return
+  }
+
+  if (settingsTab === 'mods') {
+    if (!modsState && !modsLoading && !modsError) void refreshMods()
+    host.innerHTML = renderModsTab()
+    updateChrome()
     return
   }
 
@@ -4737,6 +4833,31 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'lafy-reload':
       await refreshLafy()
       break
+    case 'mods-reload':
+      modsNote = undefined
+      await refreshMods()
+      break
+    case 'mods-install': {
+      const chosen = await open({ title: 'Escolha o .zip do mod', multiple: false, directory: false, filters: [{ name: 'Mod (.zip)', extensions: ['zip'] }] })
+      if (typeof chosen === 'string' && chosen) {
+        await modsDo(async () => {
+          const report = await invoke<ModInstallReport>('mods_install', { larpExe: config.paths.larpExe, zip: chosen })
+          modsNote = { text: `${report.name}: ${report.message}`, bad: !report.installed }
+        })
+      }
+      break
+    }
+    case 'mods-remove': {
+      const id = triggerBtn?.dataset.modId
+      const item = modsState?.items.find(i => i.id === id)
+      if (id && item && window.confirm(`Remover o mod ${item.name}? Os arquivos dele saem da pasta do jogo.`)) {
+        await modsDo(async () => {
+          modsState = await invoke<ModsState>('mods_remove', { larpExe: config.paths.larpExe, id })
+          modsNote = { text: `${item.name}: removido.`, bad: false }
+        })
+      }
+      break
+    }
     case 'lafy-browse': {
       const current = el<HTMLInputElement>('lafy-music-dir')?.value.trim() || lafyState?.defaultMusicDir || ''
       const chosen = await open({ title: 'Pasta das músicas do Lafy Music', directory: true, multiple: false, defaultPath: current || undefined })
@@ -5846,6 +5967,15 @@ function wireEvents(): void {
 
   app.addEventListener('change', event => {
     const target = event.target as HTMLInputElement | HTMLSelectElement
+    if ((target as HTMLInputElement).dataset.modToggle) {
+      const id = (target as HTMLInputElement).dataset.modToggle as string
+      const on = (target as HTMLInputElement).checked
+      void modsDo(async () => {
+        modsState = await invoke<ModsState>('mods_set_enabled', { larpExe: config.paths.larpExe, id, on })
+        modsNote = undefined
+      })
+      return
+    }
     if (target.id.startsWith('lafy-')) {
       lafyEdited(true)
       if (target.id === 'lafy-links' && lafyState) {

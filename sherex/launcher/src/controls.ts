@@ -410,6 +410,7 @@ export const settingsTabs: { id: SettingsTab; label: string }[] = [
   { id: 'keybinds', label: 'Keybinds' },
   { id: 'game', label: 'Game & Paths' },
   { id: 'music', label: 'Lafy Music' },
+  { id: 'mods', label: 'Mods' },
   { id: 'advanced', label: 'Advanced' },
 ]
 

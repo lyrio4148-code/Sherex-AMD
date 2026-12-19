@@ -8,6 +8,7 @@ mod crashreport;
 mod hardware;
 mod lafy;
 mod logshare;
+mod mods;
 mod pipeshare;
 mod pcsetup;
 mod presets;
@@ -135,6 +136,30 @@ fn load_settings(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<Values>
 fn save_settings(state: State<'_, Launcher>, data_dir: PathBuf, changes: Values) -> Reply<Values> {
     let _lock = state.settings_io.lock().unwrap();
     reply(config::data_dir(&data_dir).and_then(|dir| settings::save(&dir, &changes)))
+}
+
+/// Sherex AMD 2.7.28: the Mods page (`mods`): the mods beside vodka.exe.
+#[tauri::command]
+fn mods_list(larp_exe: PathBuf) -> Reply<mods::ModsState> {
+    reply(process::runtime_dir(&larp_exe).and_then(|root| mods::list(&root)))
+}
+
+/// Sherex AMD 2.7.28: installs the mod in a `.zip` beside vodka.exe (nothing in it is run).
+#[tauri::command]
+fn mods_install(larp_exe: PathBuf, zip: PathBuf) -> Reply<mods::InstallReport> {
+    reply(process::runtime_dir(&larp_exe).and_then(|root| mods::install_zip(&root, &zip)))
+}
+
+/// Sherex AMD 2.7.28: turns a mod on or off.
+#[tauri::command]
+fn mods_set_enabled(larp_exe: PathBuf, id: String, on: bool) -> Reply<mods::ModsState> {
+    reply(process::runtime_dir(&larp_exe).and_then(|root| mods::set_enabled(&root, &id, on).and_then(|()| mods::list(&root))))
+}
+
+/// Sherex AMD 2.7.28: removes a mod.
+#[tauri::command]
+fn mods_remove(larp_exe: PathBuf, id: String) -> Reply<mods::ModsState> {
+    reply(process::runtime_dir(&larp_exe).and_then(|root| mods::remove(&root, &id).and_then(|()| mods::list(&root))))
 }
 
 /// Sherex AMD 1.17: the Lafy Music radio's settings beside vodka.exe (`lafy`).
@@ -759,6 +784,10 @@ fn main() {
             set_desktop_shortcut,
             lafy_load,
             lafy_save,
+            mods_list,
+            mods_install,
+            mods_set_enabled,
+            mods_remove,
         ])
         .run(tauri::generate_context!())
         .expect("LARP Launcher failed to start");

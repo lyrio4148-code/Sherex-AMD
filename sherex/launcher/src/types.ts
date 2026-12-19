@@ -1,7 +1,7 @@
 export type Values = Record<string, string>
 export type Tab = 'Play' | 'Setup' | 'Saves' | 'Settings' | 'Runtimes' | 'Console' | 'Shaders'
 export type ProcessKind = 'play' | 'shaders' | 'profile'
-export type SettingsTab = 'graphics' | 'upscaling' | 'keybinds' | 'game' | 'music' | 'advanced'
+export type SettingsTab = 'graphics' | 'upscaling' | 'keybinds' | 'game' | 'music' | 'mods' | 'advanced'
 export type SprintMode = 'click' | 'hold' | 'tap' | 'holda'
 export type PromptStyle = 'auto' | 'keys' | 'xbox' | 'playstation'
 export type AutoCenterMode = 'auto' | 'off' | 'on'
@@ -88,6 +88,28 @@ export interface LaunchOptions {
 }
 
 /** Sherex AMD 1.17: the Lafy Music radio's own settings (launcher `lafy.rs`). */
+/** Sherex AMD 2.7.28: a mod beside vodka.exe (`mods.rs`). */
+export interface ModItem {
+  id: string
+  name: string
+  kind: string
+  enabled: boolean
+  managed: boolean
+  files: number
+}
+
+export interface ModsState {
+  items: ModItem[]
+  vicehook: boolean
+  vise: boolean
+}
+
+export interface ModInstallReport {
+  name: string
+  installed: boolean
+  message: string
+}
+
 export interface LafySettings {
   available: boolean
   installed: boolean
