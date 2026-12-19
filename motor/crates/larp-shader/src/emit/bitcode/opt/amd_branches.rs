@@ -1,7 +1,8 @@
 //! Radeon driver branch workarounds. Adapted from iceboerg00/larp-amd 5414ec2
 //! and LeagueRaINi's larp-amd #1026, via VGLALALA/vodka-rdna 6b35050 and 1d86ea3.
-//! Plain-condition rewriting runs across AMD shaders generally; `Skinning` keeps
-//! its per-program scope and leaves NVIDIA and WARP on their usual control flow.
+//! Plain-condition rewriting runs across AMD shaders generally (silverspell03 #3969);
+//! `Skinning` keeps its per-program scope and leaves NVIDIA and WARP on their usual
+//! control flow.
 
 use super::{Module, Op, Term, V, pred};
 
@@ -16,7 +17,7 @@ impl AmdBranches {
     pub(super) fn for_shader(amd: bool, hash: u64) -> Self {
         match (amd, hash) {
             (true, 0xdd24ff46af3ae6ee) => Self::Skinning,
-            // RX 7800 XT / RDNA 3 (`amdxc64.dll`) can miscompile `br i1 (xor i1 c, true)`
+            // AMD RDNA (`amdxc64.dll`) can miscompile `br i1 (xor i1 c, true)`
             // across the shadow classifier and terrain tessellation chunk-eval compute
             // permutations; rewrite plain negated branch conditions for all AMD shaders
             // while keeping NVIDIA and WARP untouched.
@@ -39,7 +40,9 @@ impl Module {
             if t == f {
                 continue;
             }
-            while let Some(inner) = self.bool_not(c) {
+            // Unreachable blocks can contain cyclic definitions.
+            for _ in 0..64 {
+                let Some(inner) = self.bool_not(c) else { break };
                 c = inner;
                 std::mem::swap(&mut t, &mut f);
                 changed = true;
@@ -148,7 +151,7 @@ impl Module {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{FACTS, FOLD};
+    use super::super::{DEAD, FACTS, FOLD};
     use super::*;
     use crate::emit::bitcode::{Attr, Bin};
 
@@ -266,6 +269,46 @@ mod tests {
         ] {
             assert_eq!(AmdBranches::for_shader(true, hash), expected);
             assert_eq!(AmdBranches::for_shader(false, hash), Off);
+        }
+    }
+
+    #[test]
+    fn plain_branch_walk_stops_after_64_negations() {
+        let (mut m, _) = searches(true);
+        let Some(Term::CondBr(c, t, f)) = m.term(0) else {
+            unreachable!()
+        };
+        let yes = m.bool(true);
+        let first = m.bin(0, Bin::Xor, c, yes);
+        let chain = (0..64).fold(first, |v, _| m.bin(0, Bin::Xor, v, yes));
+        m.blocks[0].term = Some(Term::CondBr(chain, t, f));
+        assert!(m.branch_on_plain_conditions());
+        assert!(matches!(m.term(0), Some(Term::CondBr(v, a, b)) if (v, a, b) == (first, t, f)));
+        assert!(m.branch_on_plain_conditions());
+        assert!(matches!(m.term(0), Some(Term::CondBr(v, a, b)) if (v, a, b) == (c, f, t)));
+    }
+
+    #[test]
+    fn final_cleanup_normalizes_late_negations_only_for_plain_branches() {
+        for mode in [AmdBranches::Plain, AmdBranches::Off] {
+            let (mut m, _) = searches(true);
+            let Some(Term::CondBr(c, t, f)) = m.term(0) else {
+                unreachable!()
+            };
+            // Model the condition left by a merge after the main loop.
+            let yes = m.bool(true);
+            let not = m.bin(0, Bin::Xor, c, yes);
+            m.blocks[0].term = Some(Term::CondBr(not, t, f));
+            m.finish_control_flow(FOLD | DEAD, mode);
+
+            let expected = if mode == AmdBranches::Plain {
+                (c, f, t)
+            } else {
+                (not, t, f)
+            };
+            assert!(matches!(m.term(0), Some(Term::CondBr(v, a, b)) if (v, a, b) == expected));
+            let V::Inst(id) = not else { unreachable!() };
+            assert_eq!(m.blocks[0].body.contains(&id), mode == AmdBranches::Off);
         }
     }
 
