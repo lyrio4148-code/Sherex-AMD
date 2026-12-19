@@ -1259,10 +1259,6 @@ mod tests {
         let mut exceptions = vec![
             // Exact existing selector reads and publication sites.
             // Sherex AMD (Moon): o preset do Smoother para placa AMD de 8 GB.
-            (
-                "pager.rs",
-                "let tuned = crate::smoother::preset(asked, process, physical, crate::vendor::policy().vendor == crate::vendor::Vendor::Amd);",
-            ),
             ("host.rs", "crate::vendor::driver_labels(vendor, version)"),
             ("aftermath.rs", "if crate::host::on_wine() {"),
             (
@@ -1516,6 +1512,13 @@ mod tests {
                 "sharpen/replay/telemetry.rs",
                 "if crate::vendor::Vendor::from(desc.VendorId) == crate::vendor::Vendor::Nvidia {",
             ),
+            // Sherex AMD: the Smoother preset for the title's stream budgets (Moon, 2.5.28).
+            (
+                "pager.rs",
+                "let tuned = crate::smoother::preset(requested, process, physical, crate::vendor::policy().vendor == crate::vendor::Vendor::Amd);",
+            ),
+            // Sherex AMD: the RT hold's default on an AMD host (1.16.28; the launcher sets it anyway).
+            ("rt.rs", "let n = asked.unwrap_or(if larp_shader::emit::host_is_amd() { 60 } else { 0 });"),
         ];
         let base = Path::new(env!("CARGO_MANIFEST_DIR"));
         for (root, prefix) in [(base.join("src"), ""), (base.join("../larp-shader/src"), "shader/")] {
