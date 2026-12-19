@@ -275,6 +275,93 @@ fn made() -> Option<&'static Ready> {
     READY.get().and_then(Option::as_ref)
 }
 
+/// Sherex AMD 2.6.28 (from Sherex 1.16.28 / the larp AMD channel; the 2.x base had lost it while the
+/// launcher kept sending `LARP_RT_HOLD_FRAMES=300`): whether the dispatches that trace are held back
+/// now (dropped, as before [`Ready`]): for `LARP_RT_HOLD_FRAMES` frames (60 on an AMD host, else 0)
+/// from the first one that traces, and again from the first after [`HOLD_GAP`] frames with none
+/// (a loading screen).
+///
+/// On AMD the device hung (DXGI_ERROR_DEVICE_HUNG) at the first frames that traced on entering
+/// the world (an RX 7600; on 18-19/12 an RX 6600, 0.6 s after the first tracing dispatches, in
+/// every opening): not with those dispatches held back. So it is the first tracing frames
+/// meeting the world's loading, not what is traced.
+///
+/// Held back the scene has no lighting from the tracing for those seconds. The hold also ends
+/// after the time `LARP_RT_HOLD_FRAMES` takes at 30 fps (300: 10 s), never under 60 frames, and
+/// re-arms only after a stretch without of [`HOLD_GAP`] frames and [`HOLD_GAP_MS`] both.
+fn held() -> bool {
+    static FRAMES: OnceLock<u64> = OnceLock::new();
+    let frames = *FRAMES.get_or_init(|| {
+        let asked = std::env::var("LARP_RT_HOLD_FRAMES").ok().and_then(|v| v.trim().parse().ok());
+        let n = asked.unwrap_or(if larp_shader::emit::host_is_amd() { 60 } else { 0 });
+        if n > 0 {
+            tracing::info!(
+                frames = n,
+                "host ray tracing: the first frames that trace after a stretch without are held back \
+                 (LARP_RT_HOLD_FRAMES)"
+            );
+        }
+        n
+    });
+    if frames == 0 {
+        return false;
+    }
+    static START: AtomicU64 = AtomicU64::new(0);
+    static START_MS: AtomicU64 = AtomicU64::new(0);
+    static LAST: AtomicU64 = AtomicU64::new(u64::MAX);
+    static LAST_MS: AtomicU64 = AtomicU64::new(0);
+    static BASE: OnceLock<std::time::Instant> = OnceLock::new();
+    let now = crate::frame::current();
+    let ms = BASE.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
+    let last = LAST.swap(now, Ordering::Relaxed);
+    let last_ms = LAST_MS.swap(ms, Ordering::Relaxed);
+    if last == u64::MAX || (now > last.saturating_add(HOLD_GAP) && ms.saturating_sub(last_ms) >= HOLD_GAP_MS) {
+        START.store(now, Ordering::Relaxed);
+        START_MS.store(ms, Ordering::Relaxed);
+        static TOLD: AtomicU64 = AtomicU64::new(0);
+        if TOLD.fetch_add(1, Ordering::Relaxed) < 8 {
+            tracing::info!(frame = now, frames, "host ray tracing: a hold of the tracing dispatches starts (LARP_RT_HOLD_FRAMES)");
+        }
+    }
+    hold_left(
+        frames,
+        now.saturating_sub(START.load(Ordering::Relaxed)),
+        ms.saturating_sub(START_MS.load(Ordering::Relaxed)),
+    )
+}
+
+/// Whether [`held`] still holds `frames_in` frames and `ms_in` ms into a hold of `frames`.
+fn hold_left(frames: u64, frames_in: u64, ms_in: u64) -> bool {
+    frames_in < frames && (frames_in < frames.min(HOLD_LEAST) || ms_in < frames.saturating_mul(1000) / 30)
+}
+
+/// Frames without a dispatch that traces after which [`held`] holds the next ones back again.
+const HOLD_GAP: u64 = 30;
+
+/// And the time without, so a few slow frames (a menu, a cut) do not re-arm it.
+const HOLD_GAP_MS: u64 = 3000;
+
+/// The fewest frames [`held`] holds, however long they take.
+const HOLD_LEAST: u64 = 60;
+
+#[cfg(test)]
+mod hold_tests {
+    use super::hold_left;
+
+    #[test]
+    fn the_hold_ends_by_frames_or_by_time() {
+        assert!(hold_left(300, 299, 9_900));
+        assert!(!hold_left(300, 300, 9_990));
+        assert!(hold_left(300, 59, 9_900));
+        assert!(hold_left(300, 59, 30_000));
+        assert!(hold_left(300, 61, 9_999));
+        assert!(!hold_left(300, 61, 10_000));
+        assert!(hold_left(300, 30, 20_000));
+        assert!(hold_left(40, 39, 60_000));
+        assert!(!hold_left(40, 40, 0));
+    }
+}
+
 fn make_ready() -> Option<Ready> {
     let _zone = larp_tracy::zone!("ray tracing: set-up");
     let host = host()?;
@@ -2522,6 +2609,10 @@ pub(crate) fn structure(list: &HostList, title: Option<u64>, hash: &str, view: u
     #[cfg(not(feature = "diagnostics"))]
     let _ = view;
     let ready = made();
+    if ready.is_some() && held() {
+        count(hash, P_DROPPED);
+        return None;
+    }
     let Some(ready) = ready else {
         count(hash, P_DROPPED);
         static ONCE: std::sync::Once = std::sync::Once::new();
@@ -3419,7 +3510,7 @@ fn slot_owners(
 /// (an in-place rebuild changes what a top level holds). False before [`Ready`] is made: the
 /// dispatch is dropped (counted for `hash`).
 pub(crate) fn heap_structures(list: &HostList, hash: &str) -> bool {
-    if made().is_none() {
+    if made().is_none() || held() {
         count(hash, P_DROPPED);
         return false;
     }
