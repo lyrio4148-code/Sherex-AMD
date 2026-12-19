@@ -589,6 +589,13 @@ const X_WITHOUT: usize = 8;
 const X_ARRAYS_MOVED: usize = 9;
 static POS: [AtomicU64; 10] = [const { AtomicU64::new(0) }; 10];
 
+/// Sherex AMD 2.6.28: whether the empty top level holds the far instance while ray tracing is on
+/// too (`LARP_RT_EMPTY_FAR`, on unless `0`). Read once.
+fn empty_far() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("LARP_RT_EMPTY_FAR").is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false" | "no")))
+}
+
 /// The empty top level, built on a list of ours and run now.
 ///
 /// Sherex AMD: while [`off`] every query traces this structure for the whole run, and a top level
@@ -597,9 +604,13 @@ static POS: [AtomicU64; 10] = [const { AtomicU64::new(0) }; 10];
 /// root; seen on an RX 6600, and on an RX 6650 XT by `TrinityForever15/larp-amd-rdna2` v1.4.0,
 /// whose `make_empty` this follows). So while [`off`] it holds one instance (mask 0xFF) of a
 /// bottom level of one triangle of 1 m, 10 000 km out on each axis, past any t max the title
-/// gives (10 km): no ray hits it. With ray tracing on it stays the top level of no instances.
+/// gives (10 km): no ray hits it. Sherex AMD 2.6.28 (19/12): with ray tracing on too, by default
+/// ([`empty_far`]): at world entry the title can trace before its own top level is built, and the
+/// dispatches the layer drops (`LARP_DROP_UNBUILT_RT`) are not all of it; in every crash of 18-19/12
+/// (device hung on the RX 6600, 0.6 s after "a dispatch over structures nothing has built is dropped")
+/// the empty top level of no instances was there to be walked.
 fn make_empty(host: &'static crate::host::Host, device: &ID3D12Device5) -> Option<ID3D12Resource> {
-    let far = off();
+    let far = off() || empty_far();
     // The inputs: 3 vertices (36 bytes) then, at 64, the instance (64 bytes, 16-aligned).
     let (inputs_buffer, data) = if far {
         let (b, d) = host.shared_buffer(crate::hostmem::Pool::RayTracing, 128)?;
@@ -733,7 +744,7 @@ fn make_empty(host: &'static crate::host::Host, device: &ID3D12Device5) -> Optio
     if let Some(b) = bottom {
         // The top level names it for the whole run (made once, at [`ready`]).
         std::mem::forget(b);
-        tracing::info!("host ray tracing: the empty top level holds one instance that no ray reaches (Sherex AMD, LARP_RT=off)");
+        tracing::info!(rt_off = off(), "host ray tracing: the empty top level holds one instance that no ray reaches (Sherex AMD; LARP_RT_EMPTY_FAR=0 leaves it with none while ray tracing is on)");
     }
     Some(structure)
 }
