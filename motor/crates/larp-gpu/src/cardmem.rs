@@ -1117,7 +1117,36 @@ pub(crate) const OWN_HEAP: usize = 5;
 pub(crate) const PLACED: usize = 6;
 pub(crate) const PLACED_SMALL: usize = 7;
 pub(crate) const PLACED_SMALL_SAVED: usize = 8;
-const COUNTS: usize = 9;
+/// Kept textures dropped for the kept side's own ceiling (LRU) and by heap compaction, and their
+/// bytes (Sherex teste 115, larp #6865: [`KEPT_DROPPED`] counts only the card's target now).
+const KEPT_CEILING: usize = 9;
+const KEPT_CEILING_BYTES: usize = 10;
+const KEPT_COMPACT: usize = 11;
+const KEPT_COMPACT_BYTES: usize = 12;
+const COUNTS: usize = 13;
+
+/// Why a kept texture left the store (`crate::mips` `Store`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum KeptDrop {
+    /// For the free room the card's target asks for.
+    #[default]
+    Target,
+    /// Over the kept side's own ceiling, or unseen too long.
+    Ceiling,
+    /// Out of a sparse heap that compaction empties.
+    Compaction,
+}
+
+/// Counts a kept texture of `bytes` dropped for `why`.
+pub(crate) fn kept_dropped(why: KeptDrop, bytes: u64) {
+    let (n, b) = match why {
+        KeptDrop::Target => (KEPT_DROPPED, KEPT_DROPPED_BYTES),
+        KeptDrop::Ceiling => (KEPT_CEILING, KEPT_CEILING_BYTES),
+        KeptDrop::Compaction => (KEPT_COMPACT, KEPT_COMPACT_BYTES),
+    };
+    add(n, 1);
+    add(b, bytes);
+}
 
 static COUNT: [AtomicU64; COUNTS] = [const { AtomicU64::new(0) }; COUNTS];
 
@@ -1164,7 +1193,8 @@ pub(crate) fn line(a: &crate::hostmem::Account, kept: u64) -> String {
         "; the card's budget: target {} of a budget of {}{}, the use {} it by {}; by class: {classes} (what no pool names \
          is with the required){heaps}; since the last line: {} of {} looks over the target, {} kept textures dropped for \
          it ({} MB), {} textures placed in a heap made past it, {} given a heap of their own; of {} streamed textures \
-         placed {} on 4 KiB, {} MB less than at 64 KiB",
+         placed {} on 4 KiB, {} MB less than at 64 KiB; kept textures dropped for their own ceiling {} ({} MB), by \
+         compaction {} ({} MB)",
         mb(f.target()),
         mb(f.budget),
         if f.budget < f.system { " (--card-budget)" } else { "" },
@@ -1179,6 +1209,10 @@ pub(crate) fn line(a: &crate::hostmem::Account, kept: u64) -> String {
         c[PLACED],
         c[PLACED_SMALL],
         mb(c[PLACED_SMALL_SAVED]),
+        c[KEPT_CEILING],
+        mb(c[KEPT_CEILING_BYTES]),
+        c[KEPT_COMPACT],
+        mb(c[KEPT_COMPACT_BYTES]),
     )
 }
 

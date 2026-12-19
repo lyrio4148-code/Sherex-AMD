@@ -60,7 +60,7 @@ fn fixture(aliases: usize, loaded: bool) -> (Mips, Arc<Hosted>, Vec<u64>) {
 
 fn plan(m: Mips) -> (Mips, Placement) {
     let lock = RwLock::new(Some(m));
-    let order = candidates(&lock, &[7], Caller::Worker).unwrap();
+    let order = candidates(&lock, &[7], Caller::Worker, true).unwrap();
     let mut batch = place(order, |_| {
         assert!(
             lock.try_write().is_ok(),
@@ -155,7 +155,7 @@ fn blocked_driver_does_not_hold_handles_and_split_drain_can_retry_a_busy_batch()
         let lock = &lock;
         let ready = &ready;
         let worker = s.spawn(move || {
-            let order = candidates(lock, &[7], Caller::Worker).unwrap();
+            let order = candidates(lock, &[7], Caller::Worker, true).unwrap();
             let batch = place(order, |_| {
                 started.send(()).unwrap();
                 blocked.recv().unwrap();
@@ -196,9 +196,9 @@ fn worker_completes_its_scan_after_contention_while_submission_skips_it() {
         let (signal, started) = mpsc::channel();
         let lock = &lock;
         let scan = s.spawn(move || {
-            assert!(candidates(lock, &[7], Caller::Submission).is_none());
+            assert!(candidates(lock, &[7], Caller::Submission, true).is_none());
             signal.send(()).unwrap();
-            candidates(lock, &[7], Caller::Worker).unwrap()
+            candidates(lock, &[7], Caller::Worker, true).unwrap()
         });
         started
             .recv_timeout(std::time::Duration::from_secs(5))
@@ -215,7 +215,7 @@ fn calm_compaction_slices_and_submission_deadline_bound_work_and_allow_concurren
     // A concurrent reader (e.g. view_of or dstorage destination lookup) must
     // not block candidates() when no kept textures need dropping.
     let reader = lock.read().unwrap();
-    let order = candidates(&lock, &[7], Caller::Submission).expect("shared read scan");
+    let order = candidates(&lock, &[7], Caller::Submission, true).expect("shared read scan");
     assert_eq!(order.len(), 1);
     drop(reader);
 

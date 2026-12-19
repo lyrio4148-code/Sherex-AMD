@@ -1094,6 +1094,16 @@ fn fsr_version(vram: usize) -> &'static str {
     if tiny_card(vram) { "3" } else { "4" }
 }
 
+/// Sherex teste 115: the player's "Versão do FSR": "4" (FSR 4.1.2), "3" (FSR 3.1.6), or anything
+/// else, as [`fsr_version`] picks by the card.
+fn fsr_version_for(choice: &str, vram: usize) -> &'static str {
+    match choice.trim() {
+        "4" => "4",
+        "3" => "3",
+        _ => fsr_version(vram),
+    }
+}
+
 /// Sherex AMD 1.16.28: the card budget: the one chosen, else 6500 MB on an 8 GB card (DXGI gives
 /// 7-9 GiB; the system's own budget there is ~6.9-7.0 GB, so the layer keeps a margin for OBS, the
 /// desktop and the driver; RX 6600, 12/12 tests 16-30), else the system's.
@@ -1289,7 +1299,7 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions, nvidia: b
     if !nvidia {
         // FSR 4.1.2 (FidelityFX SDK 2.4.0) in place of the FSR 3.1 the runtime picks on an RX 6000
         // (3.1 on a 4-6 GB card, [`fsr_version`]). Not on the NVIDIA core: FSR 4 is AMD's.
-        child.env("LARP_FSR_VERSION", fsr_version(card));
+        child.env("LARP_FSR_VERSION", fsr_version_for(&launch.fsr_version, card));
     }
     child
         // Sherex AMD 1.17: the engine's own mod loader loads Kerosene from `mods\` while Lafy Music's VISE
@@ -2476,6 +2486,11 @@ mod tests {
         assert_eq!(fsr_version(4 * GIB - (200 << 20)), "3");
         assert_eq!(fsr_version(8 * GIB - (200 << 20)), "4");
         assert_eq!(fsr_version(0), "4");
+        assert_eq!(fsr_version_for("auto", 8 * GIB - (200 << 20)), "4");
+        assert_eq!(fsr_version_for("auto", 4 * GIB - (200 << 20)), "3");
+        assert_eq!(fsr_version_for("4", 4 * GIB - (200 << 20)), "4");
+        assert_eq!(fsr_version_for("3", 8 * GIB - (200 << 20)), "3");
+        assert_eq!(fsr_version_for("", 8 * GIB - (200 << 20)), "4");
         assert_eq!(kept_mips_mb(4 * GIB), "128");
         assert_eq!(kept_mips_mb(8 * GIB - (200 << 20)), "512");
         assert_eq!(kept_mips_mb(12 * GIB - (200 << 20)), "512");

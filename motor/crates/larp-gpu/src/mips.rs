@@ -2565,6 +2565,9 @@ struct Store {
     looked: Option<u64>,
     /// The kept-side ceiling at that look (zero without a budget).
     limit: u64,
+    /// Why the next drops happen, for the budget line's counts (larp #6865: a drop for the
+    /// kept side's own ceiling or by compaction is not one for the card's target).
+    why: crate::cardmem::KeptDrop,
 }
 
 #[test]
@@ -2689,6 +2692,7 @@ impl Store {
         {
             self.by_name.remove(&name);
             add(KEPT_ENTERED, 1);
+            self.why = crate::cardmem::KeptDrop::Target;
             self.retire_bytes(frame, bytes);
             LAST_DIRECT_RELEASE.store(frame, Relaxed);
             return;
@@ -2750,6 +2754,7 @@ impl Store {
         let Some([heaps, taken]) = crate::texheap::bytes() else { return };
         let goal = smart_trim_goal(asked, heaps, smart_trim());
         let mut free = heaps.saturating_sub(taken) + going;
+        self.why = crate::cardmem::KeptDrop::Target;
         while free < goal {
             let Some(bytes) = self.drop_oldest(frame) else { break };
             free += bytes;
@@ -2759,6 +2764,7 @@ impl Store {
     /// Drops the fine kept textures whose unseen deadline has passed
     /// (`LARP_VIEW_RESIDENCY=1`), soonest first.
     fn evict_unseen(&mut self, frame: u64) {
+        self.why = crate::cardmem::KeptDrop::Ceiling;
         while let Some((&(deadline, since), &name)) = self.evict_at.first_key_value() {
             if frame < deadline {
                 break;
@@ -2775,6 +2781,7 @@ impl Store {
     }
 
     fn trim_to_limit(&mut self, frame: u64) {
+        self.why = crate::cardmem::KeptDrop::Ceiling;
         while self.limit == 0 || self.kept_bytes > self.limit {
             if self.drop_oldest(frame).is_none() {
                 break;
@@ -2788,6 +2795,7 @@ impl Store {
     /// [`Store::drop_oldest`]'s): how many.
     /// (LarpCity PR #5691: heap compaction.)
     fn drop_where(&mut self, frame: u64, which: impl Fn(&Stored) -> bool) -> u64 {
+        self.why = crate::cardmem::KeptDrop::Compaction;
         let picked: Vec<(u8, u64)> = self
             .kept
             .iter()
@@ -2826,8 +2834,7 @@ impl Store {
         self.note_drop(crate::host::started(), frame, bytes);
         add(DROPPED, 1);
         add(DROPPED_BYTES, bytes);
-        crate::cardmem::add(crate::cardmem::KEPT_DROPPED, 1);
-        crate::cardmem::add(crate::cardmem::KEPT_DROPPED_BYTES, bytes);
+        crate::cardmem::kept_dropped(self.why, bytes);
     }
 }
 

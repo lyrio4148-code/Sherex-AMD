@@ -152,6 +152,9 @@ pub struct LaunchOptions {
     /// the object detail distance and the textures go down on their own, before it is past, and
     /// back with room; in a scene at once. "auto" (on for a card of 8 GB or less), "on", "off".
     pub detail_governor: String,
+    /// Sherex teste 115: the FSR the engine runs (`LARP_FSR_VERSION`): "auto" (4.1.2, the INT8 model
+    /// on an RX 6000; 3.1.6 on a card of 4-6 GB), "4" (FSR 4.1.2 on any card) or "3" (FSR 3.1.6).
+    pub fsr_version: String,
     /// Sherex AMD 2.0: the cache's generation this config cleaned for (`cleanup::CACHE_EPOCH`); 0
     /// in a config of a launcher before 2.0 (a field it lacks), so that one is asked to clean once.
     #[serde(default)]
@@ -225,6 +228,7 @@ impl Default for LaunchOptions {
             vram_hold: "auto".into(),
             vram_hold_mb: None,
             detail_governor: "auto".into(),
+            fsr_version: "auto".into(),
             cache_epoch: crate::cleanup::CACHE_EPOCH,
             kerosene: false,
             lafy_music: false,

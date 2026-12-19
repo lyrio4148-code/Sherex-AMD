@@ -141,7 +141,7 @@ fn prepare(caller: Caller) {
     let Some(host) = crate::host::host() else {
         return;
     };
-    let Some(order) = candidates(&MIPS, &sparse.ids, caller) else {
+    let Some(order) = candidates(&MIPS, &sparse.ids, caller, drops_kept(sparse.pressure.over_target)) else {
         return;
     };
     #[cfg(feature = "replay")]
@@ -186,6 +186,35 @@ fn prepare(caller: Caller) {
     }
 }
 
+/// Sherex AMD (teste 115): whether a compaction pass drops the kept textures of the sparse heaps so they
+/// can be emptied. The pass runs whenever the card's use passes the placement cap (four fifths of its
+/// budget, less the upscaler's room), which an 8 GB card in the world always does: on 18/12 it emptied the
+/// kept textures (512 MB) with the card under its target, every few minutes, and the roads came back
+/// coarse while their textures were read again ("massinha"). Now only with the card past its target;
+/// below it the shown textures still move and the kept ones stay (`LARP_COMPACT_KEEP_KEPT=0`: as before).
+fn drops_kept(over_target: bool) -> bool {
+    static KEEP: OnceLock<bool> = OnceLock::new();
+    let keep = *KEEP.get_or_init(|| {
+        let keep = !std::env::var("LARP_COMPACT_KEEP_KEPT").is_ok_and(|v| matches!(v.trim(), "0" | "off" | "false" | "no"));
+        tracing::info!(keep, "texture compaction: kept textures stay while the card is under its target (LARP_COMPACT_KEEP_KEPT)");
+        keep
+    });
+    drops_kept_for(over_target, keep)
+}
+
+fn drops_kept_for(over_target: bool, keep: bool) -> bool {
+    over_target || !keep
+}
+
+#[cfg(test)]
+#[test]
+fn compaction_keeps_the_kept_textures_under_the_target() {
+    assert!(!drops_kept_for(false, true));
+    assert!(drops_kept_for(true, true));
+    assert!(drops_kept_for(false, false));
+    assert!(drops_kept_for(true, false));
+}
+
 struct Group {
     rank: usize,
     hosted: Arc<Hosted>,
@@ -225,10 +254,10 @@ fn users_all_shown(store: &Store, g: &Group) -> bool {
     }
 }
 
-fn candidates(lock: &RwLock<Option<Mips>>, sparse: &[u64], caller: Caller) -> Option<Vec<Group>> {
+fn candidates(lock: &RwLock<Option<Mips>>, sparse: &[u64], caller: Caller, drop_kept: bool) -> Option<Vec<Group>> {
     let rank = |heap: u64| sparse.iter().position(|&h| h == heap);
     let mut guard = caller.acquire_read(lock)?;
-    let has_sparse_kept = guard.as_ref().is_some_and(|m| {
+    let has_sparse_kept = drop_kept && guard.as_ref().is_some_and(|m| {
         !m.store.kept.is_empty()
             && m.store
                 .kept

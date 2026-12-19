@@ -77,6 +77,8 @@ export interface LaunchOptions {
   vramHoldMb: number | null
   /** Sherex AMD 2.0: the detail governor, LARP_DETAIL_GOVERNOR: 'auto', 'on' or 'off'. */
   detailGovernor: string
+  /** Sherex teste 115: the FSR the engine runs, LARP_FSR_VERSION: 'auto', '4' (4.1.2) or '3' (3.1.6). */
+  fsrVersion: string
   /** Sherex AMD 2.0: the cache generation this config cleaned for (cleanup::CACHE_EPOCH). */
   cacheEpoch: number
   /** Sherex AMD 1.16.28: the bundled Kerosene mod menu beside vodka.exe. */

@@ -340,6 +340,17 @@ export const launchFields: LaunchFieldMeta[] = [
     ],
   },
   {
+    key: 'fsrVersion',
+    label: 'Versão do FSR',
+    description: 'Qual FSR o jogo usa quando o upscaler é o FSR. FSR 4.1.2: o novo, com IA, mais nítido e com menos tremido em movimento; na série RX 6000 roda pelo modelo INT8 (custa um pouco mais da placa que o 3.1). FSR 3.1.6: o anterior, mais leve, menos nítido. Automático: 4.1.2 nas placas da série 6000 e mais novas, 3.1.6 nas de 4 a 6 GB. Vale na próxima vez que o jogo abrir.',
+    control: 'select',
+    choices: [
+      ['auto', 'Automático (4.1.2 em placas de 8 GB ou mais)'],
+      ['4', 'FSR 4.1.2'],
+      ['3', 'FSR 3.1.6 (mais leve)'],
+    ],
+  },
+  {
     key: 'detailGovernor',
     label: 'Ajuste automático de detalhe',
     description: 'Quando a placa chega perto do limite de memória, baixa sozinho a distância de detalhe dos objetos (0,75, depois 0,5) e, se precisar, as texturas um nível, ANTES de estourar: depois de estourar, o Windows manda parte da memória da placa para a RAM e o fps não volta até fechar o jogo. Nas cutscenes age na hora (detalhe 0,25 e texturas dois níveis abaixo) e volta quando a cena acaba. Com espaço sobrando, devolve um degrau de cada vez. As suas opções do F10 não são mudadas no arquivo; o ajuste vale só enquanto precisa. Automático: ligado em placas de 8 GB ou menos. As cutscenes são reconhecidas com "Teclado e mouse" ligado. Vale na próxima vez que o jogo abrir.',
@@ -525,6 +536,7 @@ export const graphicsTabFields: string[] = [
   'rtOff',
   'frame_rate',
   'texture_detail',
+  'fsrVersion',
   'gamma',
   'perfOverlay',
 ]
