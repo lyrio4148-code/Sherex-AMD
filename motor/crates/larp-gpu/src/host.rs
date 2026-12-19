@@ -19640,7 +19640,9 @@ impl Host {
         if unsafe { adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut own) }.is_err() {
             return;
         }
-        let want = (budget / 100 * pct).min(own.AvailableForReservation);
+        // Clancy 1.10 (ka1qux/clancy-larp 34b4b6b9, GPL-3.0): what is held for us already counts as can be
+        // reserved, so a system that gives its room net of our reservation does not take the next ask down.
+        let want = (budget / 100 * pct).min(own.AvailableForReservation.max(own.CurrentReservation));
         static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let last = LAST.load(std::sync::atomic::Ordering::Relaxed);
         if last != 0 && last.abs_diff(want) < (256u64 << 20) {
