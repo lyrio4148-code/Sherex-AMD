@@ -9,49 +9,62 @@ pub struct Hardware {
     os: String,
 }
 
+/// SHEREXXX 3.0.28: the PC's cards, the one the game runs on first: the most memory of its own, as Windows orders them
+/// for speed where two have the same. Windows' order alone gave the processor's graphics (or its own basic driver) on
+/// PCs where the engine then ran on an RX 6900 XT or an RX 6600: the launcher set the game up for a card of 0 GB. Left
+/// out: what draws in software, Microsoft's basic and remote drivers, and screens with no card behind them (Parsec).
+#[cfg(windows)]
+pub fn cards() -> Vec<(windows::Win32::Graphics::Dxgi::IDXGIAdapter1, windows::Win32::Graphics::Dxgi::DXGI_ADAPTER_DESC1)> {
+    use windows::{
+        Win32::Graphics::Dxgi::{
+            CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IDXGIAdapter1, IDXGIFactory1,
+            IDXGIFactory6,
+        },
+        core::Interface,
+    };
+    // SAFETY: DXGI calls on a live factory and the adapters it gives; DXGI fills each descriptor.
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return Vec::new() };
+        let preferred = factory.cast::<IDXGIFactory6>().ok();
+        let mut cards: Vec<_> = (0..)
+            .map_while(|index| match &preferred {
+                Some(f) => f.EnumAdapterByGpuPreference::<IDXGIAdapter1>(index, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE).ok(),
+                None => factory.EnumAdapters1(index).ok(),
+            })
+            .filter_map(|adapter| adapter.GetDesc1().ok().map(|desc| (adapter, desc)))
+            .filter(|(_, desc)| {
+                desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0 && is_card(desc.VendorId, desc.DedicatedVideoMemory)
+            })
+            .collect();
+        cards.sort_by_key(|(_, desc)| std::cmp::Reverse(desc.DedicatedVideoMemory));
+        cards
+    }
+}
+
+/// Not Microsoft's (0x1414), and one of the three makers or something with memory of its own.
+#[cfg(any(windows, test))]
+fn is_card(vendor: u32, memory: usize) -> bool {
+    vendor != 0x1414 && (memory > 0 || matches!(vendor, 0x10de | 0x1002 | 0x8086))
+}
+
+#[test]
+fn only_real_cards_count() {
+    assert!(is_card(0x1002, 8573157376) && is_card(0x8086, 0));
+    assert!(!is_card(0x1414, 0) && !is_card(0x1414, 128 << 20) && !is_card(0x1ab8, 0));
+}
+
 #[cfg(windows)]
 pub fn detect() -> Hardware {
     use windows::{
-        Wdk::System::SystemServices::RtlGetVersion,
-        Win32::{
-            Graphics::Dxgi::{
-                CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE,
-                DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IDXGIAdapter1, IDXGIFactory1, IDXGIFactory6,
-            },
-            System::SystemInformation::OSVERSIONINFOW,
-        },
-        core::Interface,
+        Wdk::System::SystemServices::RtlGetVersion, Win32::System::SystemInformation::OSVERSIONINFOW,
     };
 
     let mut version = OSVERSIONINFOW {
         dwOSVersionInfoSize: std::mem::size_of::<OSVERSIONINFOW>() as u32,
         ..Default::default()
     };
-    // DXGI fills the adapter descriptor and ntdll fills the sized version structure.
-    let adapter = unsafe {
-        CreateDXGIFactory1::<IDXGIFactory1>()
-            .ok()
-            .and_then(|factory| {
-                let preferred = factory.cast::<IDXGIFactory6>().ok();
-                (0..)
-                    .map_while(|index| {
-                        preferred
-                            .as_ref()
-                            .map_or_else(
-                                || factory.EnumAdapters1(index),
-                                |factory| {
-                                    factory.EnumAdapterByGpuPreference::<IDXGIAdapter1>(
-                                        index,
-                                        DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
-                                    )
-                                },
-                            )
-                            .ok()
-                    })
-                    .filter_map(|adapter| adapter.GetDesc1().ok())
-                    .find(|desc| desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0)
-            })
-    };
+    let adapter = cards().into_iter().next().map(|(_, desc)| desc);
+    // SAFETY: ntdll fills the sized version structure.
     let os = if unsafe { RtlGetVersion(&mut version) }.is_ok() {
         let name = if version.dwBuildNumber >= 22000 {
             "Windows 11"

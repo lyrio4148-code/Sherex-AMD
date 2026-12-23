@@ -2,7 +2,7 @@ use super::PerfView;
 use super::draw::{left, low, right};
 use super::layout::{CAPTION, LABEL, PAD, ROW, VALUE};
 use crate::text::{Face, TextStyle, fit};
-use crate::{Canvas, Point, Rect, Rgb, Theme};
+use crate::{Canvas, Paint, Point, Rect, Rgb, Theme};
 
 const STYLE: TextStyle = TextStyle::new(Face::SemiBold, 12.0);
 const AXIS: f32 = 40.0;
@@ -11,14 +11,18 @@ const AXIS: f32 = 40.0;
 /// while genuine spikes still surface above the threshold.
 const BUCKET_PX: f32 = 4.5;
 
-fn spike_color(t: &Theme) -> Rgb {
+/// Apart from the panel and from every colour the accent goes through.
+fn spike_color(paint: &Paint) -> Rgb {
+    let t = &paint.theme;
     // Similar brightness can still mean distinct hues. Compare RGB distance
     // so Vice's pink and red give way to amber, even with palette overrides.
     let distinct = |a: Rgb, b: Rgb| {
         a.0.into_iter().zip(b.0)
             .map(|(a, b)| i32::from(a.abs_diff(b)).pow(2)).sum::<i32>() >= 64 * 64
     };
-    [t.danger, t.warn].into_iter().find(|&c| distinct(c, t.accent) && distinct(c, t.panel)).unwrap_or(t.fg)
+    [t.danger, t.warn].into_iter().find(|&c| {
+        distinct(c, t.panel) && paint.colours.iter().all(|&accent| distinct(c, accent))
+    }).unwrap_or(t.fg)
 }
 
 fn trace(frames: &[f32], width: f32) -> (Vec<f32>, f32) {
@@ -104,7 +108,8 @@ fn caption(c: &mut Canvas, t: &Theme, r: Rect, view: &PerfView) {
     }
 }
 
-pub(super) fn draw(c: &mut Canvas, t: &Theme, r: Rect, view: &PerfView) {
+pub(super) fn draw(c: &mut Canvas, paint: &Paint, r: Rect, view: &PerfView) {
+    let t = &paint.theme;
     c.surface(r, 0.0, t.panel);
     caption(c, t, r, view);
     let axis = if view.full.is_some() { AXIS } else { 0.0 };
@@ -144,10 +149,11 @@ pub(super) fn draw(c: &mut Canvas, t: &Theme, r: Rect, view: &PerfView) {
         let mut fill = points.clone();
         fill.push(Point::new(plot.right() - inset, plot.bottom()));
         fill.push(Point::new(plot.x + inset, plot.bottom()));
-        c.polygon(&fill, t.panel.mix(t.accent, 0.2));
-        c.line(&points, 1.8, t.accent);
+        let under: Vec<_> = paint.wave.iter().map(|&colour| t.panel.mix(colour, 0.2)).collect();
+        c.shaded(&under, |c| c.polygon(&fill, t.panel.mix(t.accent, 0.2)));
+        c.shaded(&paint.wave, |c| c.line(&points, 1.8, t.accent));
 
-        let color = spike_color(t);
+        let color = spike_color(paint);
         let base = y(threshold);
         for spike in peaks(&samples, threshold) {
             let mut path = cap(&points, &spike, base);
@@ -172,12 +178,15 @@ mod tests {
         for preset in ["ember", "obsidian", "paper", "vice", "ocean", "leonida", "zinc", "chalk", "ink"] {
             let t = Theme::parse(preset);
             let expected = if matches!(preset, "vice" | "ink") { t.warn } else { t.danger };
-            assert_eq!(spike_color(&t), expected, "{preset}");
+            assert_eq!(spike_color(&Paint::plain(t)), expected, "{preset}");
         }
         let custom = Theme::parse("ocean;danger=#18e0cf;warn=#18e0d0");
-        assert_eq!(spike_color(&custom), custom.fg);
+        assert_eq!(spike_color(&Paint::plain(custom)), custom.fg);
         let custom = Theme::parse("ocean;danger=#0b1b29");
-        assert_eq!(spike_color(&custom), custom.warn);
+        assert_eq!(spike_color(&Paint::plain(custom)), custom.warn);
+        // Red and yellow both pass by: only the text's colour never meets the line.
+        let round = crate::Look::parse("ember;move=#f87171,#fbbf24;glow=off").paint(0.0, 100);
+        assert_eq!(spike_color(&round), round.theme.fg);
     }
 
     #[test]
@@ -247,7 +256,7 @@ mod tests {
         let theme = &Theme::EMBER;
         let rect = Rect::new(0.0, 0.0, 281.0, CAPTION + 100.0);
         let mut canvas = Canvas::new(crate::Size::new(rect.width, rect.height), 1.0, theme.bg);
-        draw(&mut canvas, theme, rect, &view);
+        draw(&mut canvas, &Paint::plain(*theme), rect, &view);
         let picture = canvas.finish(0.0);
         let mut plot = picture.pixels.chunks_exact(281).skip(CAPTION as usize);
         // Above the 16 ms trace only the narrow spike should disturb the panel.

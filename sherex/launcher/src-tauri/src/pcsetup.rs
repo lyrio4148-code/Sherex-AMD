@@ -149,45 +149,23 @@ struct Facts {
 #[cfg(windows)]
 fn facts() -> Facts {
     use windows::Win32::{
-        Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIAdapter1, IDXGIDevice, IDXGIFactory1, IDXGIFactory6, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE},
+        Graphics::Dxgi::IDXGIDevice,
         System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
     };
     use windows::core::Interface;
     let mut facts = Facts::default();
     // SAFETY: plain DXGI queries; the descriptors are filled by DXGI.
     unsafe {
-        if let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() {
-            let mut adapters: Vec<IDXGIAdapter1> = Vec::new();
-            if let Ok(f6) = factory.cast::<IDXGIFactory6>() {
-                let mut i = 0;
-                while let Ok(a) = f6.EnumAdapterByGpuPreference::<IDXGIAdapter1>(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE) {
-                    adapters.push(a);
-                    i += 1;
-                }
-            } else {
-                let mut i = 0;
-                while let Ok(a) = factory.EnumAdapters1(i) {
-                    adapters.push(a);
-                    i += 1;
-                }
-            }
-            let hardware: Vec<_> = adapters
-                .into_iter()
-                .filter_map(|a| a.GetDesc1().ok().map(|d| (a, d)))
-                .filter(|(_, d)| d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0)
-                // Real GPUs only: virtual display adapters (Parsec, remote
-                // desktop) have no video memory and are no choice for a game.
-                .filter(|(_, d)| d.DedicatedVideoMemory > 0 || matches!(d.VendorId, 0x10de | 0x1002 | 0x8086))
-                .collect();
-            facts.adapters = hardware.len();
-            if let Some((adapter, desc)) = hardware.first() {
-                facts.gpu = String::from_utf16_lossy(&desc.Description).trim_end_matches('\0').to_owned();
-                facts.vendor = desc.VendorId;
-                facts.vram_gb = desc.DedicatedVideoMemory as f64 / (1u64 << 30) as f64;
-                if desc.VendorId == 0x10de {
-                    if let Ok(umd) = adapter.CheckInterfaceSupport(&IDXGIDevice::IID) {
-                        facts.nvidia_driver = Some(nvidia_version(umd as u64));
-                    }
+        // The same card the launcher sets the game up for (`hardware::cards`).
+        let hardware = crate::hardware::cards();
+        facts.adapters = hardware.len();
+        if let Some((adapter, desc)) = hardware.first() {
+            facts.gpu = String::from_utf16_lossy(&desc.Description).trim_end_matches('\0').to_owned();
+            facts.vendor = desc.VendorId;
+            facts.vram_gb = desc.DedicatedVideoMemory as f64 / (1u64 << 30) as f64;
+            if desc.VendorId == 0x10de {
+                if let Ok(umd) = adapter.CheckInterfaceSupport(&IDXGIDevice::IID) {
+                    facts.nvidia_driver = Some(nvidia_version(umd as u64));
                 }
             }
         }
@@ -445,14 +423,9 @@ fn check_gpu(facts: &Facts) -> Check {
     let vram = format!("{} · {:.0} GB VRAM", facts.gpu, facts.vram_gb);
     match facts.vendor {
         0x10de => Check::new("gpu", title, Status::Ok, vram),
-        0x1002 => Check::new(
-            "gpu",
-            title,
-            Status::Warn,
-            format!("{vram}. VODKA is tuned and tested on NVIDIA only; AMD cards often crash in the shader compiler. LarpCity has a separate AMD build."),
-        )
-        .fix("Open LarpCity releases", false, false),
-        _ => Check::new("gpu", title, Status::Warn, format!("{vram}. VODKA is tuned and tested on NVIDIA only.")),
+        // Sherex is made on AMD cards (the RX 6600).
+        0x1002 => Check::new("gpu", title, Status::Ok, vram),
+        _ => Check::new("gpu", title, Status::Info, format!("{vram}. Few people have tried Sherex on this card.")),
     }
 }
 
@@ -644,7 +617,7 @@ fn check_shader_replace(config: &Config, root: &Path) -> Check {
             )
         } else {
             format!(
-                "Found {n} unrecognized extra file(s) in shader-replace. Clean them so only VODKA's shipped shaders remain."
+                "Found {n} unrecognized extra file(s) in shader-replace. Clean them so only the shaders that come with Sherex remain."
             )
         };
         let status = if audit.has_victory_marker || audit.foreign_dxil > 0 {
@@ -659,14 +632,14 @@ fn check_shader_replace(config: &Config, root: &Path) -> Check {
             "shaders",
             title,
             Status::Bad,
-            "The shader-replace folder has no VODKA shader files. Re-extract shader-replace from vodka-win64.zip.",
+            "The shader-replace folder is empty. Extract the Sherex package again.",
         );
     }
     Check::new(
         "shaders",
         title,
         Status::Ok,
-        format!("Clean ({} VODKA shader files, no foreign shader packs).", audit.vodka_files),
+        format!("Clean ({} Sherex shader files, no foreign shader packs).", audit.vodka_files),
     )
 }
 
@@ -697,7 +670,7 @@ fn check_controllers(procs: &[String]) -> Check {
             "remappers",
             title,
             Status::Ok,
-            "None running. If buttons still feel swapped, turn off Steam Input for VODKA (when added to Steam) and the controller's own remap app (e.g. SCUF).",
+            "None running. If buttons still feel swapped, turn off Steam Input for the game (when added to Steam) and the controller's own remap app (e.g. SCUF).",
         )
     } else {
         Check::new(
@@ -705,7 +678,7 @@ fn check_controllers(procs: &[String]) -> Check {
             title,
             Status::Warn,
             format!(
-                "{} running: it can swap triggers and bumpers or send each button twice. Close it while playing (VODKA reads Xbox, PlayStation and most pads directly).",
+                "{} running: it can swap triggers and bumpers or send each button twice. Close it while playing (the game reads Xbox, PlayStation and most pads directly).",
                 found.join(", ")
             ),
         )

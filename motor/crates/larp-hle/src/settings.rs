@@ -830,34 +830,37 @@ pub fn screen_effect_kept(effect: ScreenEffect) -> bool {
 // moved and 6-7 fps. So before the budget is reached (`GOVERNOR_MARGIN` under it, for
 // `GOVERNOR_HOT` reports in a row) the governor takes a step down: object detail distance
 // (`lod_scale`, given to the title's settings manager as the menu's changes are, [`asking`])
-// 0.75, then 0.5, then the streamed textures a level down (`larp_gpu::cardmem::ask_texture_drop`);
-// with room (`GOVERNOR_ROOM` under the budget for `GOVERNOR_CALM` reports) a step back up. The
+// 0.75, then 0.5, and in a scene the streamed textures too (`larp_gpu::cardmem::ask_texture_drop`);
+// with room (the card under the layer's target for `GOVERNOR_CALM` reports) a step back up. The
 // player's own choices are never raised past and never written: settings.ini stays as the menu
 // left it. `LARP_DETAIL_GOVERNOR=1` (the launcher's "Ajuste automático de detalhe").
+//
+// Sherex (test 142): it came down and never back. A step up asked for 1,024 MB under the system's
+// budget, and the layer fills the card to ~716 MB under it on purpose (`cardmem::Figures::target`): 17 of
+// the last 22 sessions reached the last step, 10 of them in the world's first 30 s or so, and none came
+// back from it: every streamed texture two levels down however near (1/16 of the area, "massinha") and
+// objects at 0.5 to the end. Now the step back asks for the card under that same target, and out of a scene the
+// textures are the streaming pressure's alone (`cardmem::Pressure`), which takes the same two levels off at
+// the same budget, in 32 frames instead of 10 s, the farthest first, and gives them back.
 
 const GOVERNOR_MARGIN: u64 = 512 << 20;
 /// Sherex AMD 2.0.28: when this close to the system's budget, step down on every report (~5 s)
 /// instead of waiting [`GOVERNOR_HOT`] reports, so texture reduction catches spikes before Windows
 /// evicts VRAM to RAM.
 const GOVERNOR_URGENT_MARGIN: u64 = 192 << 20;
-const GOVERNOR_ROOM: u64 = 1024 << 20;
 const GOVERNOR_HOT: u8 = 2;
+/// Reports with room before a step back up (~30 s), doubled for each step back undone soon after
+/// ([`GOVERNOR_UNDONE`] reports, ~2 min), up to [`GOVERNOR_MOST_UNDONE`] doublings (~4 min).
 const GOVERNOR_CALM: u8 = 6;
-/// Each step's object detail distance (None: the player's) and streamed textures' levels down;
-/// step 4 allows textures 2 levels down during gameplay while keeping lod_scale at 0.5; the last
-/// two steps (`lod_scale 0.25`) are for cutscenes alone ([`governor_scene`]).
-const GOVERNOR_STEPS: [(Option<&str>, u32); 7] = [
-    (None, 0),
-    (Some("0.75"), 0),
-    (Some("0.5"), 0),
-    (Some("0.5"), 1),
-    (Some("0.5"), 2),
-    (Some("0.25"), 1),
-    (Some("0.25"), 2),
-];
+const GOVERNOR_UNDONE: u8 = 24;
+const GOVERNOR_MOST_UNDONE: u8 = 3;
+/// Each step's object detail distance (None: the player's) and streamed textures' levels down; the
+/// last two steps (`lod_scale 0.25`, textures down) are for cutscenes alone ([`governor_scene`]).
+const GOVERNOR_STEPS: [(Option<&str>, u32); 5] =
+    [(None, 0), (Some("0.75"), 0), (Some("0.5"), 0), (Some("0.25"), 1), (Some("0.25"), 2)];
 /// The lowest step out of a scene, and the step a scene starts at with the card near its budget.
-const GOVERNOR_GAME_MOST: usize = 4;
-const GOVERNOR_SCENE_START: usize = 6;
+const GOVERNOR_GAME_MOST: usize = 2;
+const GOVERNOR_SCENE_START: usize = 4;
 /// In a scene, the card counts as near its budget this far under it (a scene loads its set in a
 /// few seconds; the 13/12 test 53 reached 7.56 GB on a 7.02 GB budget in a 33 s cutscene, at
 /// step 3, the RT at 1.3 GB).
@@ -865,8 +868,75 @@ const GOVERNOR_SCENE_START: usize = 6;
 // 12.6 fps against 14.3 out of them: the scene's last step at once, from 1.5 GB under it.)
 const GOVERNOR_SCENE_MARGIN: u64 = 1536 << 20;
 
-/// The governor: its step, and reports in a row near the budget and with room.
-static GOVERNOR: Mutex<(usize, u8, u8)> = Mutex::new((0, 0, 0));
+/// Sherex (test 143): the processor asks for the objects' steps too. In test 142 the card had room all
+/// session, so the objects stayed at the player's 0.75, 64% of the reports had 6,000 draws or more, and the
+/// PC's six cores were at 88% or more for 42% of it: every streamed texture's read then waits its turn for a
+/// core (measured in the city: 2.8 times longer than it works) and comes late. The step to 0.5 took 30-48%
+/// of the draws in the sessions before. In percent of the whole processor over a report (~5 s), every program
+/// counted: down from the first, back only at the second or less (`SHEREX_GOVERNOR_CPU=88,78`; `0`: the card alone).
+const GOVERNOR_CPU: (f64, f64) = (88.0, 78.0);
+
+fn governor_cpu_limits(asked: Option<&str>) -> Option<(f64, f64)> {
+    let Some(asked) = asked.map(str::trim).filter(|v| !v.is_empty()) else { return Some(GOVERNOR_CPU) };
+    if matches!(asked.to_ascii_lowercase().as_str(), "0" | "off" | "false") {
+        return None;
+    }
+    let mut two = asked.split(',').map(|v| v.trim().parse::<f64>());
+    match (two.next(), two.next()) {
+        (Some(Ok(full)), Some(Ok(room))) if room > 0.0 && room < full && full <= 100.0 => Some((full, room)),
+        _ => Some(GOVERNOR_CPU),
+    }
+}
+
+/// What the governor sees: the card's (near its budget, with room) and the processor's use, which counts
+/// only out of a scene (a scene's steps are the card's alone).
+fn governor_sees(near: bool, room: bool, cpu: Option<f64>, limits: Option<(f64, f64)>, scene: bool) -> (bool, bool) {
+    match (cpu, limits) {
+        (Some(cpu), Some((full, enough))) if !scene => (near || cpu >= full, room && cpu <= enough),
+        _ => (near, room),
+    }
+}
+
+/// The processor's use in percent between two readings of (idle, all) time; None without time between them.
+fn busy_percent(last: (u64, u64), now: (u64, u64)) -> Option<f64> {
+    let all = now.1.checked_sub(last.1).filter(|&d| d > 0)?;
+    let idle = now.0.checked_sub(last.0)?.min(all);
+    Some(100.0 * (all - idle) as f64 / all as f64)
+}
+
+/// The whole processor's use since the last call, every program counted; None at the first.
+fn processor_use() -> Option<f64> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    static LAST: Mutex<Option<(u64, u64)>> = Mutex::new(None);
+    const ZERO: FILETIME = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let (mut idle, mut kernel, mut user) = (ZERO, ZERO, ZERO);
+    // SAFETY: three places for the three times.
+    if unsafe { windows_sys::Win32::System::Threading::GetSystemTimes(&mut idle, &mut kernel, &mut user) } == 0 {
+        return None;
+    }
+    let of = |t: FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
+    // The kernel's time has the idle time in it.
+    let now = (of(idle), of(kernel) + of(user));
+    let last = LAST.lock().unwrap_or_else(|e| e.into_inner()).replace(now)?;
+    busy_percent(last, now)
+}
+
+/// The governor: its step, reports in a row near the budget and with room, steps back undone soon
+/// after, and reports since the last one (`u8::MAX`: none, or one already counted).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Governor {
+    step: usize,
+    hot: u8,
+    calm: u8,
+    undone: u8,
+    since_back: u8,
+}
+
+impl Governor {
+    const NEW: Governor = Governor { step: 0, hot: 0, calm: 0, undone: 0, since_back: u8::MAX };
+}
+
+static GOVERNOR: Mutex<Governor> = Mutex::new(Governor::NEW);
 /// Sherex AMD 1.17: a scene now (the title's lock of the camera's look, `mouselook`).
 static GOVERNOR_IN_SCENE: AtomicBool = AtomicBool::new(false);
 
@@ -883,13 +953,13 @@ pub fn governor_scene(locked: bool) {
     }
     let step = {
         let mut g = GOVERNOR.lock().unwrap_or_else(|e| e.into_inner());
-        if g.0 >= GOVERNOR_SCENE_START {
+        if g.step >= GOVERNOR_SCENE_START {
             return;
         }
-        *g = (GOVERNOR_SCENE_START, 0, 0);
+        *g = Governor { step: GOVERNOR_SCENE_START, hot: 0, calm: 0, ..*g };
         GOVERNOR_SCENE_START
     };
-    governor_apply(step, used, system);
+    governor_apply(step, used, system, None);
 }
 
 fn governor_on() -> bool {
@@ -903,37 +973,48 @@ fn governor_on() -> bool {
     })
 }
 
-/// Sherex AMD 1.17: the governor's next step from `step`, with the card `near` its budget,
-/// `urgent` (right at the budget cliff, stepping every report), or with `room`, and the reports in
-/// a row of each (`hot`, `calm`, updated).
-fn governor_next(step: usize, hot: &mut u8, calm: &mut u8, near: bool, urgent: bool, room: bool, scene: bool) -> usize {
-    // Out of a scene, its own steps go at once.
-    if !scene && step > GOVERNOR_GAME_MOST {
-        *hot = 0;
-        *calm = 0;
-        return GOVERNOR_GAME_MOST;
-    }
-    let most = if scene { GOVERNOR_STEPS.len() - 1 } else { GOVERNOR_GAME_MOST };
-    if near || urgent {
-        *calm = 0;
-        *hot = hot.saturating_add(1);
-        // In a scene or right at the budget cliff, step every report: loads come fast.
-        if (*hot >= GOVERNOR_HOT || scene || urgent) && step < most {
-            *hot = 0;
-            return step + 1;
+impl Governor {
+    /// Sherex AMD 1.17: one report with the card `near` its budget, `urgent` (right at the budget cliff,
+    /// stepping every report), or with `room`; whether the step changed.
+    fn look(&mut self, near: bool, urgent: bool, room: bool, scene: bool) -> bool {
+        let was = self.step;
+        self.since_back = self.since_back.saturating_add(1);
+        if self.since_back == GOVERNOR_UNDONE {
+            // The step back held: ask for less the next time.
+            self.undone = self.undone.saturating_sub(1);
+            self.since_back = u8::MAX;
         }
-    } else if room && !scene {
-        *hot = 0;
-        *calm = calm.saturating_add(1);
-        if *calm >= GOVERNOR_CALM && step > 0 {
-            *calm = 0;
-            return step - 1;
+        // Out of a scene, its own steps go at once.
+        if !scene && self.step > GOVERNOR_GAME_MOST {
+            (self.step, self.hot, self.calm) = (GOVERNOR_GAME_MOST, 0, 0);
+            return true;
         }
-    } else {
-        *hot = 0;
-        *calm = 0;
+        let most = if scene { GOVERNOR_STEPS.len() - 1 } else { GOVERNOR_GAME_MOST };
+        if near || urgent {
+            self.calm = 0;
+            self.hot = self.hot.saturating_add(1);
+            // In a scene or right at the budget cliff, step every report: loads come fast.
+            if (self.hot >= GOVERNOR_HOT || scene || urgent) && self.step < most {
+                self.hot = 0;
+                self.step += 1;
+                if self.since_back != u8::MAX && !scene {
+                    self.undone = (self.undone + 1).min(GOVERNOR_MOST_UNDONE);
+                    self.since_back = u8::MAX;
+                }
+            }
+        } else if room && !scene {
+            self.hot = 0;
+            self.calm = self.calm.saturating_add(1);
+            if self.calm >= GOVERNOR_CALM << self.undone && self.step > 0 {
+                self.calm = 0;
+                self.step -= 1;
+                self.since_back = 0;
+            }
+        } else {
+            (self.hot, self.calm) = (0, 0);
+        }
+        self.step != was
     }
-    step
 }
 
 /// One look of the governor, with each report (`larp_gpu::on_every_report`).
@@ -949,22 +1030,23 @@ fn governor_tick() {
     let margin = if scene { GOVERNOR_SCENE_MARGIN } else { GOVERNOR_MARGIN };
     let near = used.saturating_add(margin) > system;
     let urgent = !scene && used.saturating_add(GOVERNOR_URGENT_MARGIN) > system;
-    let room = used.saturating_add(GOVERNOR_ROOM) < system;
+    let room = larp_gpu::cardmem::under_target();
+    static LIMITS: std::sync::OnceLock<Option<(f64, f64)>> = std::sync::OnceLock::new();
+    let limits = *LIMITS.get_or_init(|| governor_cpu_limits(std::env::var("SHEREX_GOVERNOR_CPU").ok().as_deref()));
+    let cpu = processor_use();
+    let (near, room) = governor_sees(near, room, cpu, limits, scene);
     let step = {
         let mut g = GOVERNOR.lock().unwrap_or_else(|e| e.into_inner());
-        let (step, hot, calm) = &mut *g;
-        let next = governor_next(*step, hot, calm, near, urgent, room, scene);
-        if next == *step {
+        if !g.look(near, urgent, room, scene) {
             return;
         }
-        *step = next;
-        next
+        g.step
     };
-    governor_apply(step, used, system);
+    governor_apply(step, used, system, cpu);
 }
 
 /// Gives step `step`'s object detail and texture levels, never above the player's own.
-fn governor_apply(step: usize, used: u64, system: u64) {
+fn governor_apply(step: usize, used: u64, system: u64, cpu: Option<f64>) {
     let (lod, levels_down) = GOVERNOR_STEPS[step];
     let mut said = Vec::new();
     let mut guard = state();
@@ -997,12 +1079,13 @@ fn governor_apply(step: usize, used: u64, system: u64) {
     }
     drop(guard);
     println!(
-        "settings       detail governor: step {step} of {}{}: {} (card {} of {} MB)",
+        "settings       detail governor: step {step} of {}{}: {} (card {} of {} MB{})",
         GOVERNOR_STEPS.len() - 1,
         if GOVERNOR_IN_SCENE.load(Ordering::Acquire) { " (a scene)" } else { "" },
         said.join(", "),
         used >> 20,
-        system >> 20
+        system >> 20,
+        cpu.map_or(String::new(), |c| format!("; processor {c:.0}%"))
     );
 }
 
@@ -1916,6 +1999,99 @@ fn thread() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_governor_comes_back_under_the_target_and_waits_longer_when_undone() {
+        // (near, urgent, room) as at 6,900, 6,600, 6,400 and 6,200 MB of a 7,029 MB budget, target 6,313.
+        const CLIFF: (bool, bool, bool) = (true, true, false);
+        const NEAR: (bool, bool, bool) = (true, false, false);
+        const BETWEEN: (bool, bool, bool) = (false, false, false);
+        const ROOM: (bool, bool, bool) = (false, false, true);
+        let mut g = Governor::NEW;
+        let mut run = |g: &mut Governor, (near, urgent, room), n: usize| {
+            (0..n).for_each(|_| {
+                g.look(near, urgent, room, false);
+            });
+            g.step
+        };
+        // The world's load: the last step of the game in two reports, and no scene's step.
+        assert_eq!(run(&mut g, CLIFF, 5), GOVERNOR_GAME_MOST);
+        assert!(GOVERNOR_STEPS[..=GOVERNOR_GAME_MOST].iter().all(|(_, textures)| *textures == 0));
+        // Between the target and the budget it holds; under the target it comes back, a step in 30 s.
+        assert_eq!(run(&mut g, BETWEEN, 100), 2);
+        assert_eq!(run(&mut g, ROOM, 5), 2);
+        assert_eq!(run(&mut g, ROOM, 1), 1);
+        // Undone within two minutes: twice the calm for the next, then once held, the first again.
+        assert_eq!(run(&mut g, NEAR, 2), 2);
+        assert_eq!(run(&mut g, ROOM, 11), 2);
+        assert_eq!(run(&mut g, ROOM, 1), 1);
+        assert_eq!(run(&mut g, BETWEEN, 30), 1);
+        assert_eq!(run(&mut g, ROOM, 6), 0);
+        assert_eq!(g.undone, 0);
+        // The longest wait is bounded, and the counter reaches it.
+        for _ in 0..6 {
+            assert_eq!(run(&mut g, CLIFF, 2), 2);
+            let calm = usize::from(GOVERNOR_CALM << g.undone);
+            assert_eq!(run(&mut g, ROOM, calm - 1), 2);
+            assert_eq!(run(&mut g, ROOM, 1), 1);
+        }
+        assert_eq!(g.undone, GOVERNOR_MOST_UNDONE);
+    }
+
+    #[test]
+    fn a_full_processor_takes_the_objects_steps_and_gives_them_back() {
+        // The card with room all along, as in test 142; the processor alone decides.
+        let mut g = Governor::NEW;
+        let mut run = |g: &mut Governor, cpu: f64, n: usize| {
+            (0..n).for_each(|_| {
+                let (near, room) = governor_sees(false, true, Some(cpu), Some(GOVERNOR_CPU), false);
+                g.look(near, false, room, false);
+            });
+            g.step
+        };
+        assert_eq!(run(&mut g, 87.0, 50), 0);
+        assert_eq!(run(&mut g, 91.0, 4), GOVERNOR_GAME_MOST);
+        assert_eq!(run(&mut g, 100.0, 50), GOVERNOR_GAME_MOST);
+        assert_eq!(run(&mut g, 83.0, 50), GOVERNOR_GAME_MOST);
+        assert_eq!(run(&mut g, 70.0, 12), 0);
+        // The card's own state still counts, a scene's steps are the card's alone, and so is all of it with `0`.
+        assert_eq!(governor_sees(true, false, Some(40.0), Some(GOVERNOR_CPU), false), (true, false));
+        assert_eq!(governor_sees(false, true, Some(99.0), Some(GOVERNOR_CPU), true), (false, true));
+        assert_eq!(governor_sees(false, true, Some(99.0), None, false), (false, true));
+        assert_eq!(governor_sees(false, true, None, Some(GOVERNOR_CPU), false), (false, true));
+    }
+
+    #[test]
+    fn the_processors_use_and_its_limits_read_right() {
+        assert_eq!(busy_percent((100, 1000), (125, 1100)), Some(75.0));
+        assert_eq!(busy_percent((100, 1000), (100, 1000)), None);
+        assert_eq!(busy_percent((100, 1000), (300, 1100)), Some(0.0));
+        assert_eq!(busy_percent((200, 1000), (100, 1100)), None);
+        for (asked, limits) in [
+            (None, Some(GOVERNOR_CPU)),
+            (Some(""), Some(GOVERNOR_CPU)),
+            (Some("0"), None),
+            (Some("off"), None),
+            (Some("92, 80"), Some((92.0, 80.0))),
+            (Some("80,92"), Some(GOVERNOR_CPU)),
+            (Some("x"), Some(GOVERNOR_CPU)),
+        ] {
+            assert_eq!(governor_cpu_limits(asked), limits, "{asked:?}");
+        }
+        // The real clock: the second reading has a use, from 0 to 100.
+        processor_use();
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        assert!(processor_use().is_some_and(|c| (0.0..=100.0).contains(&c)));
+    }
+
+    #[test]
+    fn a_scene_takes_its_own_steps_and_leaves_them() {
+        let mut g = Governor { step: GOVERNOR_SCENE_START, ..Governor::NEW };
+        assert!(!g.look(true, false, false, true));
+        assert_eq!(g.step, GOVERNOR_SCENE_START);
+        assert!(g.look(false, false, true, false));
+        assert_eq!(g.step, GOVERNOR_GAME_MOST);
+    }
 
     #[test]
     fn texture_detail_values_map_to_levels_caps_and_auto() {

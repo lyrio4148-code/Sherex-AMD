@@ -203,7 +203,9 @@ fn refresh_look(l: &mut Look) {
     // Only published slabs may be absorbed by this sample. Reservations
     // still in CreateHeap remain charged across a frame boundary.
     l.slabs = crate::ownedslab::stats().1;
-    l.record(frame, fresh_figures());
+    let fresh = fresh_figures();
+    step_headroom(fresh);
+    l.record(frame, fresh);
     l.heaps = crate::texheap::bytes().map_or(0, |[heaps, _]| heaps);
     l.placed = 0;
     l.at = Some(Instant::now());
@@ -221,7 +223,47 @@ fn streaming_floor(f: &Figures, xefg: bool) -> u32 {
         return native;
     }
     let room = f.budget.saturating_sub(f.used);
-    native.max(if room <= 384 << 20 { 2 } else if room <= 640 << 20 { 1 } else { 0 })
+    let (two, one) = xefg_room();
+    native.max(if room <= two { 2 } else if room <= one { 1 } else { 0 })
+}
+
+/// The room under the budget the far bands give way at with XeSS frame generation on, in bytes: two levels, one
+/// level. `SHEREX_XEFG_ROOM_MB="224,288"` (test 144) sets it. The 384 and 640 MB it had kept an 8 GB card at level 2
+/// for 94% of test 143 with 398 MB free, where test 142 without frame generation stayed at 0: they were there against
+/// the collapse the driver blocks' priority ended ([`crate::driver_priority`], test 141).
+fn xefg_room() -> (u64, u64) {
+    static ROOM: std::sync::OnceLock<(u64, u64)> = std::sync::OnceLock::new();
+    *ROOM.get_or_init(|| {
+        let asked = std::env::var("SHEREX_XEFG_ROOM_MB").ok();
+        let room = xefg_room_of(asked.as_deref());
+        if asked.is_some() {
+            tracing::info!(
+                two_levels_mb = room.0 >> 20,
+                one_level_mb = room.1 >> 20,
+                "streaming pressure: room kept with XeSS frame generation (SHEREX_XEFG_ROOM_MB)"
+            );
+        }
+        room
+    })
+}
+
+fn xefg_room_of(asked: Option<&str>) -> (u64, u64) {
+    let read = |v: &str| {
+        let (two, one) = v.split_once(',')?;
+        let (two, one) = (two.trim().parse::<u64>().ok()?, one.trim().parse::<u64>().ok()?);
+        (two <= one && one <= 4096).then_some((two << 20, one << 20))
+    };
+    asked.and_then(read).unwrap_or((384 << 20, 640 << 20))
+}
+
+#[test]
+fn the_room_kept_with_frame_generation_reads_right() {
+    let mb = |two: u64, one: u64| (two << 20, one << 20);
+    assert_eq!(xefg_room_of(None), mb(384, 640));
+    assert_eq!(xefg_room_of(Some("224, 288")), mb(224, 288));
+    for bad in ["", "224", "288,224", "a,b", "0,9000"] {
+        assert_eq!(xefg_room_of(Some(bad)), mb(384, 640), "{bad}");
+    }
 }
 
 #[test]
@@ -282,17 +324,118 @@ fn budget_of(asked: u64, system: u64, headroom: u64) -> u64 {
 }
 
 /// Sherex AMD 1.17: `LARP_CARD_HEADROOM_MB` (512 unless set; 0 turns it off).
-fn headroom() -> u64 {
+fn headroom_full() -> u64 {
     static MB: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *MB.get_or_init(|| {
         std::env::var("LARP_CARD_HEADROOM_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(512)
     }) << 20
 }
 
+/// The headroom in force: [`headroom_full`]'s, or less while the card is calm ([`step_headroom`]).
+fn headroom() -> u64 {
+    match HEADROOM_NOW.load(Relaxed) {
+        0 => headroom_full(),
+        now => now,
+    }
+}
+
+/// Sherex (test 145): the headroom in play outside the scenes, `SHEREX_CARD_HEADROOM_CALM_MB` (unset: the full
+/// one always). Tests 142 to 144 never came closer than 528 MB to the system's budget and kept 890 MB free of it
+/// at the median, with the far textures thinned half of the time for want of room under the layer's own budget.
+fn headroom_calm() -> Option<u64> {
+    static MB: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *MB.get_or_init(|| {
+        let calm = std::env::var("SHEREX_CARD_HEADROOM_CALM_MB").ok().and_then(|v| v.trim().parse::<u64>().ok())?;
+        let full = headroom_full() >> 20;
+        let taken = (128..full).contains(&calm);
+        tracing::info!(
+            calm_mb = calm,
+            full_mb = full,
+            taken,
+            "card memory: the headroom kept to the system's budget outside the scenes (SHEREX_CARD_HEADROOM_CALM_MB)"
+        );
+        taken.then_some(calm << 20)
+    })
+}
+
+/// 0: not stepped yet.
+static HEADROOM_NOW: AtomicU64 = AtomicU64::new(0);
+/// Until when the full headroom holds after the card tightened, and the last step, in the host's milliseconds.
+static TIGHT_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
+static HEADROOM_STEP_MS: AtomicU64 = AtomicU64::new(0);
+
+/// The room to the system's budget under which the full headroom comes back, and for how long.
+const TIGHT_ROOM: u64 = 288 << 20;
+const TIGHT_HOLD_MS: u64 = 180_000;
+
+/// Takes the headroom towards the calm one while the title plays with room, and back to the full one in a scene
+/// or where the card tightens: 32 MB a second up, 2 down, so the budget never jumps. Under the look's lock.
+fn step_headroom(f: Option<Figures>) {
+    let (Some(calm), Some(f)) = (headroom_calm(), pressure_figures(f)) else { return };
+    let now = crate::host::now_ms();
+    let since = now.saturating_sub(HEADROOM_STEP_MS.load(Relaxed));
+    if since < 250 {
+        return;
+    }
+    HEADROOM_STEP_MS.store(now, Relaxed);
+    if f.system.saturating_sub(f.used) < TIGHT_ROOM {
+        TIGHT_UNTIL_MS.store(now + TIGHT_HOLD_MS, Relaxed);
+    }
+    let hold = crate::framewarp::scene_locked() || now < TIGHT_UNTIL_MS.load(Relaxed);
+    let full = headroom_full();
+    let was = headroom();
+    let next = next_headroom(was, full, calm, hold, since.min(1000));
+    HEADROOM_NOW.store(next, Relaxed);
+    if next != was && (next == calm || next == full) {
+        tracing::info!(
+            headroom_mb = next >> 20,
+            card_mb = f.used >> 20,
+            system_mb = f.system >> 20,
+            "card memory: headroom to the system's budget (Sherex: less in play, full in scenes and when the card tightens)"
+        );
+    }
+}
+
+fn next_headroom(was: u64, full: u64, calm: u64, hold: bool, ms: u64) -> u64 {
+    if hold {
+        (was + (ms << 20) * 32 / 1000).min(full)
+    } else {
+        was.saturating_sub((ms << 20) * 2 / 1000).max(calm)
+    }
+}
+
+#[test]
+fn the_headroom_eases_in_play_and_comes_back_fast() {
+    let (full, calm) = (512u64 << 20, 352u64 << 20);
+    let run = |mut h: u64, hold: bool, seconds: u64| {
+        for _ in 0..seconds * 4 {
+            h = next_headroom(h, full, calm, hold, 250);
+        }
+        h
+    };
+    // Eighty seconds of calm to the smaller one, five to the full one again, and neither past its end.
+    assert!(run(full, false, 79) > calm);
+    assert_eq!(run(full, false, 81), calm);
+    assert_eq!(run(full, false, 600), calm);
+    assert!(run(calm, true, 4) < full);
+    assert_eq!(run(calm, true, 6), full);
+    assert_eq!(run(full, true, 60), full);
+    // The budget follows it and keeps the launch's as its ceiling.
+    let (asked, system) = (7000u64 << 20, 7298u64 << 20);
+    assert_eq!(budget_of(asked, system, full) >> 20, 6786);
+    assert_eq!(budget_of(asked, system, calm) >> 20, 6946);
+}
+
 /// Sherex AMD 1.17: the card's use and the system's budget for it now, in bytes (`larp-hle`'s
 /// detail governor).
 pub fn card_use() -> Option<(u64, u64)> {
     figures().map(|f| (f.used, f.system))
+}
+
+/// Sherex (test 142): the card within what the layer aims to stay under, where the streaming pressure lets
+/// go of the far textures too (`larp-hle`'s detail governor).
+pub fn under_target() -> bool {
+    pressure_figures(figures()).is_some_and(|f| f.used <= f.target())
 }
 
 /// The card's memory as the layer goes by it this frame; `None`: the
@@ -520,7 +663,8 @@ pub(crate) fn adaptive_drop(level: u32, band: u32) -> u32 {
 /// [`LOWER_FRAMES`] frames without uncovered refusals above the card's
 /// floor. A pool at least 90% full needs a valid card sample at or below
 /// target to recover. The calm doubles when a lowering is undone soon after
-/// ([`BOUNCE_FRAMES`]), up to [`MOST_BOUNCES`] doublings. A card with room
+/// ([`BOUNCE_FRAMES`]), up to [`MOST_BOUNCES`] doublings, and halves again
+/// for each [`BOUNCE_FRAMES`] a lowering holds. A card with room
 /// stays at level 0: nothing changes there.
 /// (LarpCity PR #5691.)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -531,7 +675,8 @@ pub(crate) struct Pressure {
     calm: u32,
     /// Lowerings undone soon after, which lengthen the calm asked for.
     bounces: u32,
-    /// Frames since the last lowering (saturating).
+    /// Frames since the last lowering (saturating); `u32::MAX` once it was
+    /// undone, or before the first.
     since_lower: u32,
 }
 
@@ -579,6 +724,11 @@ impl Pressure {
     /// Steps by one frame's figures; the new level if it changed.
     pub(crate) fn step(&mut self, s: Sample) -> Option<u32> {
         self.since_lower = self.since_lower.saturating_add(1);
+        // The lowering held: ask for less calm again, at any level. A small
+        // card rarely reaches level 0.
+        if self.since_lower != u32::MAX && self.since_lower.is_multiple_of(BOUNCE_FRAMES) {
+            self.bounces = self.bounces.saturating_sub(1);
+        }
         // Use the same floor for raising and recovery. A return to the
         // margin allows levels 4 and 3 to unwind while still holding 2.
         let floor = if s.refused > 0 { MOST_PRESSURE } else { s.card_floor.unwrap_or(0) };
@@ -587,8 +737,10 @@ impl Pressure {
             self.hot += 1;
             if self.hot >= RAISE_FRAMES {
                 self.hot = 0;
-                if self.since_lower <= BOUNCE_FRAMES {
+                if self.since_lower < BOUNCE_FRAMES {
                     self.bounces = (self.bounces + 1).min(MOST_BOUNCES);
+                    // One lowering is undone once, and earns no decay.
+                    self.since_lower = u32::MAX;
                 }
                 self.level += 1;
                 return Some(self.level);
@@ -605,9 +757,6 @@ impl Pressure {
             self.calm = 0;
             self.level -= 1;
             self.since_lower = 0;
-            if self.level == 0 {
-                self.bounces = self.bounces.saturating_sub(1);
-            }
             return Some(self.level);
         }
         None
@@ -843,7 +992,7 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         .collect::<Vec<_>>()
         .join(", ");
     let free = mb(a.free[crate::hostmem::Place::Card as usize]);
-    let [placed_card_free_mb, placed_fixed_tiles_free_mb, placed_geometry_tiles_free_mb] =
+    let [placed_card_free_mb, placed_fixed_tiles_free_mb, placed_geometry_tiles_free_mb, placed_small_free_mb] =
         crate::heaps::card_free_mb();
     let (slab_live, slab_kept) = crate::ownedslab::stats();
     let rt = crate::rt::memory();
@@ -851,8 +1000,13 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
     let [ram_mb, committed_mb, pc_ram_free_mb, pc_commit_free_mb] = host_memory_mb();
     #[cfg(not(windows))]
     let [ram_mb, committed_mb, pc_ram_free_mb, pc_commit_free_mb] = [None::<u64>; 4];
+    let [idle_lowered, idle_raised, idle_max_us] = crate::resource::priority_counts();
+    let (driver_blocks_raised, driver_block_priority) = crate::driver_priority::raised();
     tracing::info!(
         pools = %pools,
+        idle_lowered,
+        idle_raised,
+        idle_max_us,
         ram_mb,
         committed_mb,
         pc_ram_free_mb,
@@ -861,6 +1015,9 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         placed_card_free_mb,
         placed_fixed_tiles_free_mb,
         placed_geometry_tiles_free_mb,
+        placed_small_free_mb,
+        driver_blocks_raised,
+        driver_block_priority = %driver_block_priority.map_or("-".into(), |p| format!("{p:#x}")),
         pool_free_mb = ?pool_free_mb,
         pool_order = "medium,targets,4KiB,large,huge",
         card_mb = mb(f.used),
@@ -1708,6 +1865,77 @@ mod tests {
             run(&mut p, CALM, LOWER_FRAMES << MOST_BOUNCES);
         }
         assert!(p.bounces <= MOST_BOUNCES);
+    }
+
+    /// At the most pressure with the longest calm asked for: every lowering
+    /// so far was undone at once.
+    fn bounced() -> Pressure {
+        let mut p = Pressure::default();
+        run(&mut p, PRESSED, RAISE_FRAMES * MOST_PRESSURE);
+        for _ in 0..MOST_BOUNCES {
+            while p.step(CALM).is_none() {}
+            run(&mut p, PRESSED, RAISE_FRAMES);
+        }
+        assert_eq!((p.level, p.bounces), (MOST_PRESSURE, MOST_BOUNCES));
+        p
+    }
+
+    /// A full pool with nothing refused; `card_floor` says what the card reports.
+    const FULL: Sample = Sample { refused: 0, pool_milli: 950, card_floor: Some(0) };
+
+    #[test]
+    fn a_full_pool_with_confirmed_room_recovers_faster_as_lowerings_hold() {
+        let mut p = bounced();
+        // The first lowering waits out the longest calm, each later one less.
+        for (level, calm) in [(3, 1200), (2, 600), (1, 300), (0, 150)] {
+            assert!(run(&mut p, FULL, calm - 1).is_empty());
+            assert_eq!(p.step(FULL), Some(level));
+        }
+        assert_eq!(p.bounces, 0);
+    }
+
+    #[test]
+    fn a_full_pool_without_telemetry_holds_the_level() {
+        let unknown = Sample { card_floor: None, ..FULL };
+        let mut p = bounced();
+        assert!(run(&mut p, unknown, 10_000).is_empty());
+        // No lowering has held, so nothing decays either.
+        assert_eq!((p.level, p.bounces), (MOST_PRESSURE, MOST_BOUNCES));
+        // Part of the way down, losing the telemetry holds it there.
+        assert_eq!(run(&mut p, FULL, LOWER_FRAMES << MOST_BOUNCES), [3]);
+        assert!(run(&mut p, unknown, 10_000).is_empty());
+        assert_eq!(p.level, 3);
+        // Calm counts from when room is confirmed again.
+        assert!(run(&mut p, FULL, LOWER_FRAMES - 1).is_empty());
+        assert_eq!(p.step(FULL), Some(2));
+    }
+
+    #[test]
+    fn fresh_refusals_stop_a_full_pools_recovery() {
+        let refusing = Sample { refused: 1, ..FULL };
+        // Soon after a lowering they undo it: back up, the longest calm again.
+        let mut p = bounced();
+        assert_eq!(run(&mut p, FULL, LOWER_FRAMES << MOST_BOUNCES), [3]);
+        assert_eq!(run(&mut p, refusing, RAISE_FRAMES), [4]);
+        assert_eq!(p.bounces, MOST_BOUNCES);
+        assert!(run(&mut p, FULL, (LOWER_FRAMES << MOST_BOUNCES) - 1).is_empty());
+        assert_eq!(p.step(FULL), Some(3));
+        // Once it has held they still raise, but it is no bounce.
+        assert!(run(&mut p, FULL, BOUNCE_FRAMES).is_empty());
+        assert_eq!(p.bounces, MOST_BOUNCES - 1);
+        assert_eq!(run(&mut p, refusing, RAISE_FRAMES), [4]);
+        assert_eq!(p.bounces, MOST_BOUNCES - 1);
+    }
+
+    #[test]
+    fn one_undone_lowering_is_one_bounce_however_far_it_is_raised() {
+        let mut p = Pressure::default();
+        run(&mut p, PRESSED, RAISE_FRAMES);
+        assert_eq!(run(&mut p, CALM, LOWER_FRAMES), [0]);
+        assert_eq!(run(&mut p, PRESSED, RAISE_FRAMES * MOST_PRESSURE), [1, 2, 3, 4]);
+        assert_eq!(p.bounces, 1);
+        assert!(run(&mut p, PRESSED, 10_000).is_empty());
+        assert_eq!(p.bounces, 1);
     }
 }
 

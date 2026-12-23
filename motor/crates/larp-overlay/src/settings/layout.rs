@@ -6,7 +6,6 @@ use crate::text::{fit, measure, wrap, Face, TextStyle};
 use crate::{widgets, Point, Rect};
 
 pub(super) const EDGE: f32 = 26.0;
-pub(super) const PANEL: Rect = Rect::new(0.0, 0.0, SIZE.width, SIZE.height);
 pub(super) const LEAD: Rect = Rect::new(EDGE, 58.0, SIZE.width - EDGE * 2.0, 56.0);
 const FOOT_HEIGHT: f32 = 52.0;
 pub(super) const FOOT: Rect = Rect::new(0.0, SIZE.height - FOOT_HEIGHT, SIZE.width, FOOT_HEIGHT);

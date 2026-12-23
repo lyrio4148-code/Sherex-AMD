@@ -1,0 +1,47 @@
+CO-OP LOCAL (ATÉ 4 JOGADORES) NO SHEREX AMD
+===========================================
+
+O que é
+  O 4PlayersCoop 2.0.0 (vyksav, github.com/vyksav/4PlayersCoop, GPL-3.0) dentro do Sherex AMD.
+  Até 4 pessoas no modo história, na mesma tela, cada uma com o próprio controle
+  (o teclado e o mouse contam como um). Não tem tela dividida nem jogo pela internet:
+  para um amigo de longe, use o Parsec ou parecido e passe a ele só o controle dele.
+
+Como ligar
+  Launcher → Configurações → Mods → "Co-op local (até 4 jogadores)". Vale na próxima vez
+  que o jogo abrir. Desligado, o motor não carrega nada desta pasta e o jogo fica igual.
+
+No jogo
+  F8, RB + seta para a esquerda ou L3 + R3: abre e fecha o menu do co-op.
+  (o menu é em inglês)
+  P1 → Device: o controle (ou o teclado) do P1.
+  P2 → Create P2, depois Device: o controle do amigo. O mesmo para P3 e P4.
+  F6: liga e desliga a câmera que acompanha todo mundo.
+  Só o P1 e o teclado (Esc ou P) pausam.
+  "Reunite team" traz todo mundo para perto do P1.
+  Lista completa dos comandos: licencas\CONTROLS.md (em inglês).
+
+Teclas que se cruzam
+  O F8 também liga e desliga o Lafy Music, e RB + seta para a esquerda também abre o
+  Kerosene. Com eles ligados, abra o co-op no controle com L3 + R3. Se der briga, escolha um.
+  Com o co-op ligado, o FOV da primeira pessoa fica o do próprio jogo.
+
+O que tem aqui
+  shvi\shvi_core.dll            ScriptHook VI com os patches do co-op (compilado do código)
+  shvi\plugins\story_probe.asi  o co-op (compilado do código)
+  shvi\coop.ini                 as opções do menu do co-op (o menu grava aqui)
+  shvi\natives\1794606036.json  a tabela de funções do jogo (NativeDB, CC-BY-4.0)
+  shvi\shvi.log                 o log do ScriptHook VI (aparece depois da 1ª partida)
+  licencas\                     licenças, créditos e os patches
+
+Código-fonte (GPL-3.0)
+  Motor: o do Sherex AMD (VODKA 0.8.1) + licencas\sherex-coop-motor.patch, que é o
+  vodka-v0.7.3-coop.patch do 4PlayersCoop adaptado à entrada de controles da VODKA 0.8.1.
+  ScriptHook VI, MinHook, Dear ImGui, Zycore e Zydis: o "4PlayersCoop-v1.1.0-Corresponding-Source.zip"
+  (github.com/vyksav/4PlayersCoop/releases/tag/v1.1.0, sha256 ec066c88...ff91) com
+  scripthook-vi-coop.patch, minhook-coop.patch e shvi-idle-overlay.patch (em licencas\).
+  Plugin: a pasta probe\ do 4PlayersCoop 2.0.0.
+
+Créditos
+  4PlayersCoop: vyksav. ScriptHook VI: os contribuidores do ScriptHook VI.
+  VODKA: skuza e contribuidores. Demais: licencas\THIRD_PARTY_NOTICES.md.

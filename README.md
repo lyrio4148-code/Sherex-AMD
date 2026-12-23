@@ -1,27 +1,32 @@
-# Sherex AMD 2.5.28 • Reclaim 3
+# SHEREXXX 3.0.28 (Sherex AMD), base VODKA 0.8.1
 
-Este pacote de fontes acompanha a atualização experimental do motor. Consulte Sherex-Reclaim3.md para resultados, limitações e plano de teste. O patch acumulado já está incorporado aos fontes.
+O código da 3.0.28, com tudo o que vai no pacote. Licença GPL-3.0, a mesma da VODKA (os arquivos LICENSE ficam em cada pasta).
 
-- motor/ contém o repositório VODKA 0.7.6 com alterações locais do Sherex, inclusive Smoother. O subdiretório motor/launcher é o launcher de origem da base VODKA.
-- sherex/launcher/ contém o launcher personalizado Sherex 2.5.28 do checkout local baseado em def59a597c5cb9f8f8c07bfa89e5d72af30a10c2. O módulo de configurações e os shaders AMD correspondentes ficam em sherex/crates e sherex/shaders. O launcher foi recompilado com o novo seletor de perfil.
-- Os arquivos LICENSE ficam nos respectivos diretórios. Os fluxos de CI da base estão aninhados em motor/.github, sem ativação automática na raiz.
+- `motor/`: o motor (`vodka.exe`): a VODKA 0.8.1 com as mudanças do Sherex.
+- `sherex/launcher/`: o launcher (Tauri: Rust em `src-tauri`, telas em `src`). As configurações de cada placa estão em `src-tauri/src/presets.rs` e a loja em `src-tauri/src/modstore.json`.
+- `sherex/crates`, `sherex/shaders`: o módulo de configurações e os shaders da AMD.
+- `mods-do-sherex/`: os consertos nos mods que vão no pacote, o gerador da loja e o que monta o pacote.
+- `coop-pacote/`: o co-op local (4PlayersCoop, GPL-3.0), que na 3.0.28 é um mod da loja.
+- `pacote-textos/`: o LEIA-ME, a lista de teclas e os créditos do pacote.
 
-## Motor no Windows x64
+Os textos da 2.5.28 (Reclaim, Light 4 e Luzes Sherex) continuam na raiz como histórico.
 
-Usar Rust 1.98.1 MSVC, ferramentas de build C++ e dependências indicadas em motor/README.md. Executar no PowerShell a partir da raiz deste pacote.
+## Compilar (Windows x64)
+
+Rust 1.98.1 MSVC, as ferramentas C++ do Visual Studio e o Node.
 
 ```powershell
-Set-Location motor
-$env:VODKA_BUILD_ID='sherex-2.5.28-v076-reclaim3'
-$env:CARGO_PROFILE_RELEASE_DEBUG='0'
-$env:CARGO_PROFILE_RELEASE_LTO='thin'
-cargo build --release --locked -j 4 -p larp --bin vodka
-$env:CARGO_PROFILE_RELEASE_LTO='false'
-cargo test --locked --release -j 3 -p larp-gpu --lib --config 'profile.release.package.larp-gpu.opt-level=0'
+# motor: sai em motor/target/release/vodka.exe
+cd motor
+$env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
+cargo +1.98.1-x86_64-pc-windows-msvc build --release --locked -p larp --bin vodka
+
+# launcher: sai em sherex/launcher/src-tauri/target/release/sherex-launcher.exe
+cd ../sherex/launcher
+pnpm install --frozen-lockfile
+node node_modules/vite/bin/vite.js build
+cd src-tauri
+cargo +1.98.1-x86_64-pc-windows-msvc build --release --locked
 ```
 
-Saída em motor/target/release/vodka.exe. Para o launcher, usar pnpm install --frozen-lockfile e pnpm build e depois cargo build --locked --release em sherex/launcher/src-tauri com as dependências do Tauri disponíveis. Manter a estrutura de diretórios. O pacote não traz os dados do jogo, caches, saves, histórico Git ou dependências instaladas.
-
-## Light 4
-
-O launcher desta revisão usa VODKA_BUILD_ID=sherex-2.5.28-v076-light4. Compilar o motor Reclaim 3 com a identificação original. Ver Light4.md.
+O `vodka.exe` da release também usa um perfil de uso (PGO), gravado jogando; ele não vai no repositório. O núcleo NVIDIA (`vodka-nvidia.exe`) ainda é o da 2.5.28: o código dele está na branch `sherex-2.5.28`.

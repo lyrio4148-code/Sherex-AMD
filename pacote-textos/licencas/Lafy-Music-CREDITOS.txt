@@ -1,0 +1,24 @@
+LAFY MUSIC 1.3.5 no SHEREXXX
+============================
+
+Rádio no carro: toca uma pasta de músicas, links do YouTube ou o Spotify / Apple Music abertos no PC, com capa e
+volume na tela. Ligue em Mods > Lafy Music no launcher.
+
+Créditos
+- Lafy Music: github.com/dukezaummm/Lafy-Music, incluído no Sherex com a autorização do autor.
+- kunaiss: GTA 6 Custom Radio Station (github.com/kunaiss/GTA-6-Custom-Radio-Station), o código base do Lafy Music.
+- mastersword64: GTA6-FM, o mod original de PlayStation que deu origem ao projeto.
+- letilav0: VISE (github.com/letilav0/VISE, licença MIT em VISE-LICENSE.txt), o extensor em que o Lafy roda.
+- As caixas de som no porta-malas, a viatura e os policiais: o jeito de pedir isso ao jogo foi descoberto pelo Kerosene (github.com/ACDevkit/Kerosene,
+  Copyright (c) 2026 ACDevkit and the Kerosene contributors, licença MIT) e pelo VISE (Copyright (c) 2026 letilav0, licença MIT).
+- A lista das danças do jogo é do Kerosene; o jeito de uma pessoa da rua falar as falas do jogo, do VISE.
+
+Compilado do código pelo Sherex, com as nossas mudanças em Lafy-Music-1.3.5-mudancas-do-Sherex.patch: equalizador,
+paredão, som na rua com o porta-malas aberto, som de festa atrás da parede, tremor do carro, da câmera e do
+controle na batida, vento do grave no cabelo e na roupa, som vazando pelos vidros, eco conforme o lugar, vizinhos
+que reclamam do som alto demais e chamam a polícia, gente que olha, comemora, filma e chega para dançar,
+caixas de som no porta-malas, controle remoto do som, teclas à escolha e com o nome certo na
+tela, a pasta das músicas escolhida no launcher e os acentos.
+
+O YouTube baixa sozinho, no primeiro uso, o yt-dlp, o deno e o ffmpeg (~150 MB, das páginas oficiais deles no
+GitHub); dá para desligar na página Lafy Music do launcher.

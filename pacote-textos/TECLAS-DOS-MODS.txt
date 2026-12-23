@@ -1,0 +1,56 @@
+TECLAS DOS MODS (SHEREXXX 3.0.28)
+=================================
+
+Nada aqui precisa do teclado numérico. As teclas foram escolhidas para não brigar com o TrueKeys.
+
+QUE JÁ VEM JUNTO
+  Kerosene        F4 abre        (controle: RB + seta para a esquerda)
+                  Setas movem, Enter confirma, Backspace volta. Com o menu aberto elas não chegam ao jogo.
+  Lafy Music      No carro, segure a seta para a esquerda e escolha Lafy Music.
+                  [ e ]   música anterior / próxima       - e =   abaixa / aumenta o volume
+                  ;       pausa                           /       troca a fonte (pasta, YouTube, Spotify)
+                  \       abre / fecha os vidros do carro (abertos, vaza um pouco de som pra rua)
+                  Delete  abre / fecha o porta-malas, parado ou andando (o som vaza pra rua, alto e longe)
+                  Todas elas, e as do controle remoto aqui embaixo, você troca no launcher:
+                  Mods > Lafy Music > Teclas do Lafy.
+
+  CONTROLE REMOTO DO SOM (Lafy Music): Y abre, no carro, a pé até 30 metros dele ou ao lado de uma caixa de som
+                  I / K   aumenta / abaixa o volume       J / L   música anterior / próxima
+                  U       pausa                           O       liga / desliga a rádio do carro
+                  Y de novo: EQUALIZADOR. J / L escolhem (grave, médio, agudo, paredão, volume extra,
+                  som na rua, até onde vai, tremor, vento no cabelo, vento na roupa, eco do lugar, caixas de som
+                  no porta-malas, vizinhos, galera curtindo), I / K mudam, U zera.
+                  Y mais uma vez fecha; sozinho ele fecha em 12 segundos.
+                  VIZINHOS: som alto demais parado perto de gente, um deles vem te xingar e depois chamam a
+                  polícia. Ela manda abaixar e vazar: obedeça (abaixe, feche tudo ou saia) e fica por isso. Se
+                  não obedecer, ou aumentar de novo com ela ali, recolhe o carro; entrar nele vira perseguição.
+                  Com o som mais baixo ninguém reclama: o equalizador mostra até que volume tá de boa.
+                  GALERA CURTINDO: o povo vira pra olhar; quem curte comemora, filma e vem dançar em volta do
+                  carro, e quem não curte cruza os braços e fecha a cara.
+                  Os dois dá pra mudar ou desligar, no equalizador ou no launcher.
+
+DA LOJA
+  VISE            F5 abre o menu dele (controle: LB + seta para a direita)
+  Co-op local     L3 + R3, ou LB + seta para a esquerda no controle
+  Celular         N no teclado, seta para cima no controle. Nos apps dos mods: I / K sobe e desce, J / L para os
+                  lados, U confirma, O volta, N fecha o app.
+  SixLab LSPD     T rádio da polícia        ponto (.) ferramentas     I computador
+                  U ação                    J parar                   K algemar
+                  L levar                   O pôr na viatura          0 derrubar
+                  vírgula mão no coldre     segurar Delete socorro
+                  Na viatura: 8 abordagem, 9 radar, F2 luzes (o F2 é fixo do mod).
+                  Com o controle do som do Lafy aberto, essas letras mexem nos dois: feche com Y antes.
+                  O Delete também é o porta-malas do Lafy: com os dois mods, troque o do Lafy no launcher.
+  Trocar de protagonista   0 abre (controle: RB + seta para a direita). O 0 também é o derrubar do LSPD.
+  Conquistas, 100% e mapa  Ctrl + J abre (controle: botão Xbox / PS)
+  Prender o cabelo         L a pé, ou na roda, em Roupas. Com o controle do som do Lafy aberto, feche com Y antes.
+  Censura para live        [ troca o modo, segurar ] cobre a tela. São as teclas de música do Lafy: troque as dele.
+  Conta no banco           F no balcão do banco
+
+NÃO APERTE NO JOGO
+  Insert          recarrega os mods (pode fechar o jogo)
+  `  (crase)      abre o console dos mods
+  F11             o TrueKeys grava um arquivo de diagnóstico
+
+DO MOTOR
+  F9 medidor de FPS       F10 menu do motor       F3 / F7 luz (só com Luzes Sherex)

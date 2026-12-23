@@ -1105,6 +1105,11 @@ impl Wanted<'_> {
     }
 }
 
+/// Results not kept since the last call: the store at its cap, and the writer's queue full.
+pub(crate) fn refused() -> (u64, u64) {
+    STORE.get().map_or((0, 0), |s| (s.over_cap.swap(0, Relaxed), s.dropped.swap(0, Relaxed)))
+}
+
 /// The store's line of the diagnostics report.
 #[cfg(feature = "diagnostics")]
 pub(crate) fn report() {

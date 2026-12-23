@@ -1,0 +1,191 @@
+diff --git a/plugin/src/phone_kit.c b/plugin/src/phone_kit.c
+index 001801f..5ec7c0c 100644
+--- a/plugin/src/phone_kit.c
++++ b/plugin/src/phone_kit.c
+@@ -23,6 +23,8 @@ static struct {
+     vise_handle_t to_host_sub;
+     vise_handle_t key_sub;
+     int have_keys;
++    vise_handle_t tick_sub;
++    int have_tick;
+     wchar_t plugins_dir[MAX_PATH]; /* ...\letilav0.vise\plugins */
+     wchar_t vise_dir[MAX_PATH];    /* ...\letilav0.vise */
+     CRITICAL_SECTION lock;         /* guards the fields below */
+@@ -32,6 +34,7 @@ static struct {
+     HANDLE reader;
+     int start_failed;
+     volatile LONG app_open;
++    volatile LONG window_keys; /* on_key has delivered a key: VISE's window hook works, no polling */
+ } s;
+ 
+ static vise_str_view_t view(const char *text, size_t len)
+@@ -242,6 +245,139 @@ static void VISE_CALL on_to_host(void *user, vise_str_view_t name, vise_str_view
+     send_line(payload.data, payload.len);
+ }
+ 
++/* Sherex AMD (teste 133): TrueKeys (keyboard to the game's own control actions) polls GetAsyncKeyState itself, past
++ * the controls the runtime disables, so with an app open the arrows, Enter, Esc and its Back key (Ctrl) also worked
++ * the game's phone underneath: it moved, opened another tile or was put away ("the phone is not in the player's hand").
++ * While an app is open, these keys are kept from every GetAsyncKeyState caller through ViceHook's per-key block
++ * (blockGameKey, renewed each tick); the page still gets them as window messages through VISE's keyboard (on_key). */
++typedef void (*vh_block_key_fn)(int vk);
++static vh_block_key_fn vh_block_key(void)
++{
++    static vh_block_key_fn fn;
++    static int looked;
++    if (!looked) {
++        HMODULE vh = GetModuleHandleW(L"ViceHook.dll");
++        fn = vh ? (vh_block_key_fn)(void *)GetProcAddress(vh, "blockGameKey") : NULL;
++        looked = 1;
++    }
++    return fn;
++}
++
++/* Sherex AMD (teste 135): VISE hands keys to plugins (on_key) only from its in-process DX12 overlay's window hook,
++ * and with frame generation on (XeSS FG, the VODKA runner) it stays in "frame generation safe mode": no overlay, no
++ * window hook, no on_key, so the page never got a key and a keyboard player could neither move nor leave the app.
++ * Until on_key has delivered a key, the keys are polled here each tick and sent to the page as the pad's buttons:
++ *   I K J L (or the arrows) -> d-pad (a held one repeats), U (or Enter) -> A, O (or Backspace, Ctrl) -> B,
++ *   N -> leaves the app (back to the phone's home screen; N is TrueKeys' phone key).
++ * I J K L U O are what VICEHUSTLING's TRAP app uses: TrueKeys binds none of them, so they never reach the game; the
++ * arrows, Enter and Ctrl are also game keys with TrueKeys (the runtime disables what they send). The numpad works too.
++ * Esc stays the game's (TrueKeys: the pause menu). The keys the block above keeps from GetAsyncKeyState are read
++ * through win32u's NtUserGetAsyncKeyState, past ViceHook's hook on user32's; without it nothing is blocked. */
++typedef SHORT(WINAPI *key_reader_fn)(int vk);
++static key_reader_fn key_reader(int *unhooked)
++{
++    static key_reader_fn fn;
++    static int looked, raw;
++    if (!looked) {
++        HMODULE w32u = LoadLibraryW(L"win32u.dll");
++        fn = w32u ? (key_reader_fn)(void *)GetProcAddress(w32u, "NtUserGetAsyncKeyState") : NULL;
++        raw = fn != NULL;
++        if (!fn)
++            fn = GetAsyncKeyState;
++        looked = 1;
++    }
++    *unhooked = raw;
++    return fn;
++}
++
++static int game_in_front(void)
++{
++    DWORD pid = 0;
++    HWND fg = GetForegroundWindow();
++    return fg && GetWindowThreadProcessId(fg, &pid) && pid == GetCurrentProcessId();
++}
++
++enum { PK_UP, PK_DOWN, PK_LEFT, PK_RIGHT, PK_A, PK_B, PK_CLOSE, PK_COUNT };
++static const char *const pk_name[PK_COUNT] = {"up", "down", "left", "right", "a", "b", NULL};
++static const int pk_keys[PK_COUNT][4] = {
++    {'I', VK_UP, VK_NUMPAD8, 0},
++    {'K', VK_DOWN, VK_NUMPAD2, 0},
++    {'J', VK_LEFT, VK_NUMPAD4, 0},
++    {'L', VK_RIGHT, VK_NUMPAD6, 0},
++    {'U', VK_RETURN, VK_NUMPAD5, VK_CLEAR}, /* VK_CLEAR: numpad 5 with Num Lock off */
++    {'O', VK_BACK, VK_CONTROL, VK_NUMPAD0},
++    {'N', 0, 0, 0},
++};
++#define PK_REPEAT_DELAY_MS 350
++#define PK_REPEAT_EVERY_MS 70
++
++static void poll_keys(int fresh, int letters_only)
++{
++    static int was[PK_COUNT];
++    static ULONGLONG next_repeat[PK_COUNT];
++    int unhooked;
++    key_reader_fn read = key_reader(&unhooked);
++    int front = game_in_front();
++    ULONGLONG now = GetTickCount64();
++    char msg[64];
++    int b, k;
++    (void)unhooked;
++    for (b = 0; b < PK_COUNT; ++b) {
++        int down = 0;
++        for (k = 0; k < (letters_only ? 1 : 4) && pk_keys[b][k]; ++k)
++            if (front && (read(pk_keys[b][k]) & 0x8000))
++                down = 1;
++        if (fresh) {
++            /* The key that opened the app is still held: it must not also press in the page. */
++            was[b] = down;
++            next_repeat[b] = now + PK_REPEAT_DELAY_MS;
++            continue;
++        }
++        if (down && !was[b]) {
++            if (b == PK_CLOSE) {
++                s.host->emit_event(s.host->ctx, view("phone_kit.host", 14), view("{\"t\":\"exit\"}", 12),
++                                   VISE_EVENT_EMIT_DEFERRED);
++            } else {
++                snprintf(msg, sizeof msg, "{\"t\":\"pad\",\"b\":\"%s\"}", pk_name[b]);
++                send_line(msg, strlen(msg));
++            }
++            next_repeat[b] = now + PK_REPEAT_DELAY_MS;
++        } else if (down && b <= PK_RIGHT && now >= next_repeat[b]) {
++            snprintf(msg, sizeof msg, "{\"t\":\"pad\",\"b\":\"%s\",\"r\":true}", pk_name[b]);
++            send_line(msg, strlen(msg));
++            next_repeat[b] = now + PK_REPEAT_EVERY_MS;
++        }
++        was[b] = down;
++    }
++}
++
++static void VISE_CALL on_tick(void *user, double dt)
++{
++    static const int keys[] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_BACK,
++                               VK_CONTROL, VK_LCONTROL, VK_RCONTROL, 'I', 'J', 'K', 'L', 'U', 'O'};
++    static int was_open;
++    vh_block_key_fn fn;
++    size_t i;
++    int unhooked, open;
++    (void)user;
++    (void)dt;
++    open = InterlockedCompareExchange(&s.app_open, 1, 1) != 0;
++    if (!open) {
++        was_open = 0;
++        return;
++    }
++    /* With VISE's window keys working, the arrows, Enter and Backspace already reach the page through on_key: only
++     * the letters (and N) are polled then, so nothing arrives twice. */
++    poll_keys(!was_open, InterlockedCompareExchange(&s.window_keys, 1, 1) != 0);
++    was_open = 1;
++    (void)key_reader(&unhooked);
++    fn = vh_block_key();
++    if (!fn || !unhooked)
++        return; /* a block would also blind the poll above (it reads through GetAsyncKeyState then) */
++    for (i = 0; i < sizeof keys / sizeof keys[0]; ++i)
++        fn(keys[i]);
++}
++
+ /* Key presses while an app is open, as the character they type (US layout fallback via ToUnicode). */
+ static void VISE_CALL on_key(void *user, uint32_t vk, int32_t down, uint32_t mods)
+ {
+@@ -251,8 +387,11 @@ static void VISE_CALL on_key(void *user, uint32_t vk, int32_t down, uint32_t mod
+     char ch[16] = {0};
+     int n;
+     (void)user;
++    InterlockedExchange(&s.window_keys, 1);
+     if (!down || !InterlockedCompareExchange(&s.app_open, 1, 1))
+         return;
++    if (vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL)
++        vk = VK_BACK; /* Sherex AMD: TrueKeys' Back (the pad's B) goes back in the page too */
+     if (mods & VISE_KEY_MOD_SHIFT)
+         state[VK_SHIFT] = 0x80;
+     if (GetKeyState(VK_CAPITAL) & 1)
+@@ -294,6 +433,8 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1 *host, vise_plugin_info_v1 *info)
+     if (host->query_capability && host->query_capability(host->ctx, view("keyboard", 8), &keys) == VISE_OK && keys &&
+         host->register_key && host->register_key(host->ctx, on_key, NULL, &s.key_sub) == VISE_OK)
+         s.have_keys = 1;
++    if (host->register_tick && host->register_tick(host->ctx, on_tick, NULL, &s.tick_sub) == VISE_OK)
++        s.have_tick = 1;
+ 
+     *info = (vise_plugin_info_v1){
+         sizeof(*info), VISE_ABI_MAJOR, VISE_ABI_MINOR,
+@@ -311,6 +452,8 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1 *host)
+     host->unsubscribe_event(host->ctx, s.to_host_sub);
+     if (s.have_keys)
+         host->unregister_key(host->ctx, s.key_sub);
++    if (s.have_tick)
++        host->unregister_tick(host->ctx, s.tick_sub);
+     EnterCriticalSection(&s.lock);
+     if (s.stdin_write) {
+         DWORD put;

@@ -2,22 +2,27 @@ use super::layout::*;
 use super::{Control, Row, Setting, SettingsView, Target, SIZE};
 use crate::text::{baseline, fit, measure, Face, TextStyle};
 use crate::widgets::{self, ButtonLook, Stepper};
-use crate::{Canvas, Picture, Point, Rect, Rgb, Theme, Vram};
+use crate::{Canvas, Paint, Picture, Point, Rect, Rgb, Theme, Vram};
 
-pub(super) fn panel(view: &SettingsView, theme: &Theme, scale: f32, opacity: u32) -> Picture {
+/// The glow goes further than on F9, whose size it is told for.
+const GLOW_REACH: f32 = 2.0;
+
+pub(super) fn panel(view: &SettingsView, paint: &Paint, scale: f32, opacity: u32) -> Picture {
+    let theme = &paint.theme;
     let mut canvas = Canvas::panel(SIZE, scale, theme.bg, opacity);
-    header(&mut canvas, theme, view);
+    widgets::lights(&mut canvas, paint, SIZE, GLOW_REACH);
+    header(&mut canvas, paint, view);
     lead(&mut canvas, theme, view);
-    list(&mut canvas, theme, view);
+    list(&mut canvas, paint, view);
     if let Some(memory) = &view.vram {
-        vram(&mut canvas, theme, memory);
+        vram(&mut canvas, paint, memory);
     }
     if view.info != Default::default() {
         info(&mut canvas, theme, view);
     }
     footer(&mut canvas, theme, view);
-    canvas.outline(PANEL, 10.0, 1.0, theme.line);
-    canvas.finish(10.0)
+    widgets::border(&mut canvas, paint, SIZE);
+    canvas.finish(paint.radius)
 }
 
 fn text(c: &mut Canvas, x: f32, y: f32, s: &str, style: TextStyle, colour: Rgb) -> f32 {
@@ -29,12 +34,12 @@ fn centred(c: &mut Canvas, rect: Rect, s: &str, style: TextStyle, colour: Rgb) {
     text(c, rect.center().x - measure(&s, style) / 2.0, rect.center().y, &s, style, colour);
 }
 
-fn header(c: &mut Canvas, t: &Theme, view: &SettingsView) {
-    widgets::logo(c, t, Point::new(LOGO.x, LOGO.y), LOGO.width);
+fn header(c: &mut Canvas, paint: &Paint, view: &SettingsView) {
+    let t = &paint.theme;
+    widgets::logo_in(c, t, &paint.wave, Point::new(LOGO.x, LOGO.y), LOGO.width);
     for (i, rect) in tabs(view) {
         let colour = if i == view.tab {
-            widgets::accent_slab(c, t, slab(rect));
-            t.on_accent
+            widgets::accent_slab(c, t, &paint.wave, slab(rect))
         } else if view.hover == Some(Target::Tab(i)) {
             t.fg
         } else {
@@ -88,7 +93,8 @@ fn lead(c: &mut Canvas, t: &Theme, view: &SettingsView) {
     }
 }
 
-fn list(c: &mut Canvas, t: &Theme, view: &SettingsView) {
+fn list(c: &mut Canvas, paint: &Paint, view: &SettingsView) {
+    let t = &paint.theme;
     let list = List::new(view);
     c.clipped(LIST, |c| {
         for (i, rect, line) in list.visible_rows() {
@@ -111,7 +117,7 @@ fn list(c: &mut Canvas, t: &Theme, view: &SettingsView) {
                         y += NOTE_HEIGHT;
                     }
                 }
-                Row::Setting(setting) => row(c, t, view, i, rect, setting),
+                Row::Setting(setting) => row(c, paint, view, i, rect, setting),
             }
         }
     });
@@ -121,7 +127,8 @@ fn list(c: &mut Canvas, t: &Theme, view: &SettingsView) {
     }
 }
 
-fn row(c: &mut Canvas, t: &Theme, view: &SettingsView, i: usize, rect: Rect, setting: &Setting) {
+fn row(c: &mut Canvas, paint: &Paint, view: &SettingsView, i: usize, rect: Rect, setting: &Setting) {
+    let (t, wave) = (&paint.theme, &paint.wave);
     let selected = view.selected == i;
     if selected {
         c.surface(rect, 8.0, t.surface);
@@ -136,7 +143,7 @@ fn row(c: &mut Canvas, t: &Theme, view: &SettingsView, i: usize, rect: Rect, set
         centred(c, bounds.inset(4.0), &tag.text, TAG, ink);
     }
     if let Some(dot) = label.dot {
-        c.circle(dot, DOT_RADIUS, t.accent);
+        c.shaded(wave, |c| c.circle(dot, DOT_RADIUS, t.accent));
     }
 
     let hover = view.hover;
@@ -152,19 +159,19 @@ fn row(c: &mut Canvas, t: &Theme, view: &SettingsView, i: usize, rect: Rect, set
                 value, pips: (*index, *count), previous: *index > 0, next: *index < count.saturating_sub(1),
                 hover, selected,
             };
-            widgets::stepper(c, t, control, &stepper);
+            widgets::stepper(c, t, wave, control, &stepper);
         }
         Control::Switch(on) => {
             if hover == Some(Target::Switch(i)) {
                 c.rounded(highlight(control), 16.0, t.hover);
             }
-            widgets::switch(c, t, control, *on);
+            widgets::switch(c, t, wave, control, *on);
         }
         Control::Slider { value, fraction } => {
             if matches!(hover, Some(Target::Slider(n, _)) if n == i) {
                 c.rounded(highlight(control), 7.0, t.hover);
             }
-            widgets::slider(c, t, control, *fraction);
+            widgets::slider(c, t, wave, control, *fraction);
             let bounds = slider_value(control);
             let s = fit(value, VALUE, bounds.width);
             text(c, bounds.right() - measure(&s, VALUE), y, &s, VALUE, t.fg);
@@ -183,7 +190,8 @@ fn card(c: &mut Canvas, t: &Theme, rect: Rect) {
     c.outline(rect, 10.0, 1.0, t.line);
 }
 
-fn vram(c: &mut Canvas, t: &Theme, memory: &Vram) {
+fn vram(c: &mut Canvas, paint: &Paint, memory: &Vram) {
+    let t = &paint.theme;
     card(c, t, VRAM);
     let y = VRAM.y + 24.0;
     let bold = TextStyle::new(Face::Bold, BODY.size);
@@ -195,7 +203,7 @@ fn vram(c: &mut Canvas, t: &Theme, memory: &Vram) {
     let used = format!("{:.1}", gb(memory.used));
     text(c, x - measure(&used, bold), y, &used, bold, t.fg);
     text(c, x, y, &suffix, BODY, t.muted);
-    widgets::vram_bar(c, t, BAR, memory);
+    widgets::vram_bar_in(c, t, &paint.wave, BAR, memory);
 }
 
 fn info(c: &mut Canvas, t: &Theme, view: &SettingsView) {
@@ -236,7 +244,7 @@ fn footer(c: &mut Canvas, t: &Theme, view: &SettingsView) {
     c.fill(rule(FOOT.x, FOOT.y, FOOT.right()), t.line);
     let style = TextStyle::new(Face::SemiBold, 14.0);
     let y = FOOT.center().y;
-    let version = fit(&format!("VODKA {}", view.version), style, 240.0);
+    let version = fit(&format!("Motor Sherex {} · feito da VODKA {}", crate::BRAND_VERSION, view.version), style, 300.0);
     let left = EDGE + text(c, EDGE, y, &version, style, t.muted) + 22.0;
     let mut x = FOOT.right() - EDGE;
     for hint in view.hints.iter().rev() {

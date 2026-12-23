@@ -5,11 +5,13 @@
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::time::Instant;
 
 use larp_overlay::settings::{Row, Target};
-use larp_overlay::{Notice, PerfView, Point, SettingsView, Theme};
+use larp_overlay::{Notice, PerfView, Point, SettingsView};
 use super::copy::{self, Output, Pool, Prepared};
 use super::fit::{self, Room};
+use super::look;
 use crate::host::Host;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +32,17 @@ enum Scene {
     Notice(Notice),
 }
 
+impl Scene {
+    /// Whether it is drawn in the launcher's whole look, and then if it is the menu. The notices take only its theme.
+    fn wears(&self) -> Option<bool> {
+        match self {
+            Scene::Settings(_) => Some(true),
+            Scene::Perf(_) => Some(false),
+            Scene::Notice(_) => None,
+        }
+    }
+}
+
 struct Slot {
     scene: Arc<Scene>,
     pool: Arc<Mutex<Pool>>,
@@ -43,6 +56,9 @@ pub(super) struct Job {
     output: Output,
     room: Room,
     pool: Arc<Mutex<Pool>>,
+    /// The launcher's look it was asked for in ([`look::version`]), and when: moving colours are drawn again.
+    look: u32,
+    at: Instant,
 }
 
 struct Drawn {
@@ -134,7 +150,9 @@ impl Slot {
         }
         self.pending = None;
         if let Some(drawn) = &self.drawn {
-            if current(&drawn.job) && Arc::ptr_eq(&self.scene, &drawn.job.scene) {
+            let dressed = drawn.job.look == look::version()
+                && !self.scene.wears().is_some_and(|menu| look::due(menu, drawn.job.at));
+            if current(&drawn.job) && dressed && Arc::ptr_eq(&self.scene, &drawn.job.scene) {
                 return None;
             }
             if !compatible(&drawn.job) || matches!(&*self.scene, Scene::Notice(_)) {
@@ -142,7 +160,9 @@ impl Slot {
                 self.presented = None;
             }
         }
-        let job = Arc::new(Job { scene: self.scene.clone(), output, room, pool: self.pool.clone() });
+        let job = Arc::new(Job {
+            scene: self.scene.clone(), output, room, pool: self.pool.clone(), look: look::version(), at: Instant::now(),
+        });
         self.pending = Some(job.clone());
         Some(job)
     }
@@ -180,15 +200,21 @@ impl Job {
             Scene::Notice(view) => fit::notice(size, self.room, view),
         };
         let Some(fit) = fit else { return Ok(None) };
-        static THEME: OnceLock<Theme> = OnceLock::new();
-        let theme = THEME.get_or_init(|| Theme::parse(&std::env::var("LARP_OVERLAY_THEME").unwrap_or_default()));
-        let theme = &theme.for_opacity(self.output.opacity);
+        let look = look::now();
+        let opacity = self.output.opacity;
+        let start = Instant::now();
         let picture = match &*self.scene {
-            Scene::Settings(view) => view.draw_with_opacity(theme, fit.scale, self.output.opacity),
-            Scene::Perf(view) => view.draw_with_opacity(theme, fit.scale, self.output.opacity),
-            Scene::Notice(view) => view.draw_with_opacity(theme, fit.scale, fit.most, self.output.opacity),
+            Scene::Settings(view) => view.draw_in(&look.paint(look::seconds(), opacity), fit.scale, opacity),
+            Scene::Perf(view) => view.draw_in(&look.paint(look::seconds(), opacity), fit.scale, opacity),
+            Scene::Notice(view) => {
+                view.draw_with_opacity(&look.theme.for_opacity(opacity), fit.scale, fit.most, opacity)
+            }
         };
-        copy::prepare(host, &self.pool, self.output, &picture, fit).map(Some).ok_or(())
+        let panel = copy::prepare(host, &self.pool, self.output, &picture, fit).map(Some).ok_or(());
+        if let Some(menu) = self.scene.wears() {
+            look::took(menu, start.elapsed());
+        }
+        panel
     }
 }
 
@@ -211,6 +237,7 @@ fn draw_panels(requests: Receiver<()>) {
         for place in [Place::Middle, Place::Corner] {
             let job = place.slot().as_ref().and_then(|s| s.pending.clone());
             let Some(job) = job else { continue };
+            look::refresh();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 job.draw(crate::host::host().ok_or(())?)
             })).unwrap_or_else(|_| {

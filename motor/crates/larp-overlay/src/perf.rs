@@ -2,6 +2,7 @@
 
 use crate::canvas::Picture;
 use crate::geometry::Size;
+use crate::look::Paint;
 use crate::theme::Theme;
 use crate::{Limiter, Vram};
 
@@ -95,7 +96,12 @@ impl PerfView {
     }
 
     pub fn draw_with_opacity(&self, theme: &Theme, scale: f32, opacity: u32) -> Picture {
-        Layout::new(self).draw(theme, scale, opacity)
+        self.draw_in(&Paint::plain(*theme), scale, opacity)
+    }
+
+    /// In the launcher's look at one instant ([`crate::Look::paint`], at the same opacity).
+    pub fn draw_in(&self, paint: &Paint, scale: f32, opacity: u32) -> Picture {
+        Layout::new(self).draw(paint, scale, opacity)
     }
 }
 

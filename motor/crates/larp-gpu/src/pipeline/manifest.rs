@@ -60,6 +60,7 @@ const RECORD: usize = 32;
 /// runtime knobs, logging, UI/presentation toggles, stall and crash
 /// diagnostics, and this switch itself.
 const RUNTIME_ONLY: &[&str] = &[
+    "LARP_MESH_DRAIN",
     // The view-age switch (`texevents`): whether a streamed texture's view
     // is made ahead and its slot held, or the young ones only counted. It
     // is read at record time and reaches no pipeline's description, so an
@@ -93,6 +94,9 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_RT_COMPACT_SEGREGATE",
     "LARP_RT_SCOPED_BARRIERS",
     "LARP_RT_PREBUILD_MEMO",
+    // VODKA 0.9.0: structure builds, their order and their diagnostics (#1568, #4910, #4979).
+    "LARP_RT_SERIAL_BUILDS", "LARP_RT_BUILD_LOG", "LARP_RT_FULL_TLAS",
+    "LARP_RT_ORDER_POSITION_COPIES", "LARP_RT_MAX_BATCH", "LARP_RT_STAGE_POST_BUILD",
     "LARP_INDIRECT_ADAPTIVE_SPLIT",
     "LARP_TEXTURE_ASYNC_UPLOAD",
     "LARP_CARD_PRELUDE",
@@ -111,6 +115,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_POOL_PACK",
     "LARP_UHD_PACK",
     "LARP_PLACED_UNMAP_EVICT",
+    "LARP_RESIDENCY_IDLE_LOW",
     "LARP_EVIDENCE_TELEMETRY",
     "LARP_EVIDENCE_INVENTORY",
     "LARP_EVIDENCE_TEST_SOURCE_FALLBACK",
@@ -226,6 +231,8 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_SHARPEN_RCAS_TILE",
     "LARP_DLSS_PRESET",
     "LARP_XESS_FG",
+    // Sherex: only presentation, as the multiplier it unlocks.
+    "LARP_OPTISCALER",
     // Frame pacing and memory reporting do not change pipeline descriptions.
     "LARP_FRAME_RATE",
     "LARP_FRAME_CATCH_UP",
@@ -284,6 +291,8 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_STREAM_FULL_POOL_CALM",
     "LARP_SMART_TRIM",
     "LARP_VIEW_RESIDENCY",
+    // The alias pool's residency priority: which heap Windows moves first, nothing of a pipeline.
+    "LARP_RESIDENCY_ALIAS_POOL",
     "LARP_VIEW_UNSEEN_FRAMES",
     "LARP_VIEW_KEEP_LEVELS",
     "LARP_WINDOW_CULL_BARRIER",
@@ -1089,7 +1098,7 @@ mod tests {
         for key in [
             "LARP_LOADED_DETILE", "LARP_SDL", "LARP_HDR_PAPER_WHITE", "LARP_HDR_MAX_NITS", "LARP_HDR_REFRESH",
             "LARP_NO_TEARING", "LARP_PERF_OVERLAY", "LARP_PANEL_SCALE", "LARP_OVERLAY_THEME", "LARP_DLSS_PRESET",
-            "LARP_XESS_FG", "Larp_Input_Script", "LARP_PROMPTS", "LARP_MNK_BINDINGS", "LARP_DS_TRIGGERS",
+            "LARP_XESS_FG", "LARP_OPTISCALER", "Larp_Input_Script", "LARP_PROMPTS", "LARP_MNK_BINDINGS", "LARP_DS_TRIGGERS",
             "LARP_DS_TRIGGER_STRENGTH", "LARP_DS_TRIGGER_RUMBLE", "LARP_DS_HAPTICS", "LARP_DS_LIGHTBAR",
             "LARP_DS_TOUCHPAD", "LARP_DS_SDL", "LARP_OWNED", "LARP_DSTORAGE_CACHE_GB", "LARP_DSTORAGE_PRIORITY",
             "LARP_SUBRENDER_WORKERS", "LARP_ADAPTIVE_MIP_LIMITS", "LARP_TEXTURE_DETAIL",
@@ -1103,6 +1112,7 @@ mod tests {
             "LARP_DATA_DIR", "LARP_TILES_AFTER_COPIES", "LARP_COMPILER_GUARD", "LARP_AMD_FAST_FP",
             "LARP_SHADOW_SLABS", "LARP_COPY_SLAB", "LARP_DEFER_LISTS", "LARP_ALLOCATOR_RESETS",
             "LARP_DLSS_BIAS_MASK", "LARP_ALIAS_SHARE", "LARP_ALIAS_OWN", "LARP_ALIAS_WHOLE", "LARP_ALIAS_SHARE_MIN",
+            "LARP_RESIDENCY_IDLE_LOW",
             "LARP_POOL_PACK", "LARP_UHD_PACK", "LARP_SWAP_BUFFERS", "LARP_BUFFER_SEQ_ISOLATE", "LARP_PLACED_UNMAP_EVICT",
             "LARP_THIN_STREAM_YIELD", "LARP_THIN_THREADS", "LARP_THIN_EARLY_PRIORITY", "LARP_THIN_LARGEST_FIRST", "LARP_THIN_TRACE_MS",
             "LARP_DRIVER_CACHE_TRIM", "LARP_KEEP_MIN_FREE_MB", "LARP_INFLATE_CACHE_MB", "LARP_INFLATE_STATS", "LARP_ARENA_KEEP",

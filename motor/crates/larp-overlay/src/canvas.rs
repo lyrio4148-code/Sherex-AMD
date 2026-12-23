@@ -48,6 +48,8 @@ pub struct Canvas {
     opacity: u8,
     columns: Range<i32>,
     rows: Range<i32>,
+    /// While set, solid shapes and text take their colour from it, by the pixel's x + y ([`Canvas::shaded`]).
+    wave: Option<Vec<Rgb>>,
 }
 
 fn premultiply(colour: Rgb, alpha: u8) -> [u8; 3] {
@@ -71,7 +73,16 @@ fn overlap(start: f32, end: f32, pixel: f32) -> f32 {
     (end.min(pixel + 1.0) - start.max(pixel)).max(0.0)
 }
 
-fn paint_row(pixels: &mut [[u8; 3]], alpha: &mut [u8], colour: Rgb, coverage: &[f32]) {
+/// `wave`, where there is one, holds the colour of each pixel of the row.
+fn paint_row(pixels: &mut [[u8; 3]], alpha: &mut [u8], colour: Rgb, wave: Option<&[Rgb]>, coverage: &[f32]) {
+    if let Some(wave) = wave {
+        for (x, &cover) in coverage.iter().enumerate() {
+            if cover > 0.0 {
+                paint(&mut pixels[x], &mut alpha[x], wave[x], 255, cover);
+            }
+        }
+        return;
+    }
     let mut x = 0;
     while x < pixels.len() {
         if coverage[x] >= 1.0 {
@@ -110,6 +121,55 @@ impl Canvas {
             opacity,
             columns: 0..if valid { width as i32 } else { 0 },
             rows: 0..if valid { height as i32 } else { 0 },
+            wave: None,
+        }
+    }
+
+    /// Draws with `wave` in place of the solid shapes' and the text's own colours, from the canvas's top left corner to
+    /// its bottom right. Surfaces keep theirs. An empty wave changes nothing.
+    pub(crate) fn shaded(&mut self, wave: &[Rgb], draw: impl FnOnce(&mut Self)) {
+        let length = (self.width + self.height) as usize;
+        let spread = (!wave.is_empty())
+            .then(|| (0..length).map(|i| wave[i * wave.len() / length]).collect());
+        let before = std::mem::replace(&mut self.wave, spread);
+        draw(self);
+        self.wave = before;
+    }
+
+    /// The colour `wave` has at `at` ([`Canvas::shaded`]); none for an empty one.
+    pub(crate) fn wave_at(&self, wave: &[Rgb], at: Point) -> Option<Rgb> {
+        let place = ((at.x + at.y) * self.scale).max(0.0) as usize * wave.len() / (self.width + self.height) as usize;
+        wave.get(place.min(wave.len().saturating_sub(1))).copied()
+    }
+
+    /// Light of `colour` on the background around `center`, `strength` (0 to 1) at its heart and gone at `reach` on each
+    /// axis. Only for the bare background, before anything is drawn on it.
+    pub(crate) fn glow(&mut self, center: Point, reach: Size, colour: Rgb, strength: f32) {
+        let (cx, cy) = (center.x * self.scale, center.y * self.scale);
+        let (rx, ry) = (reach.width * self.scale, reach.height * self.scale);
+        if !(strength > 0.0 && rx > 0.0 && ry > 0.0 && cx.is_finite() && cy.is_finite()) {
+            return;
+        }
+        let colour = premultiply(colour, self.opacity).map(i32::from);
+        let clip = |range: &Range<i32>, at: f32, reach: f32| {
+            let start = range.start.max((at - reach).floor() as i32);
+            start..range.end.min((at + reach).ceil() as i32).max(start)
+        };
+        // Squares of the distance along the row, once for all of them. Then plain integers, eight pixels at a time:
+        // F9 draws this ten times a second while its colours move.
+        let columns = clip(&self.columns, cx, rx);
+        let across: Vec<f32> = columns.clone().map(|x| ((x as f32 + 0.5 - cx) / rx).powi(2)).collect();
+        for y in clip(&self.rows, cy, ry) {
+            let down = 1.0 - ((y as f32 + 0.5 - cy) / ry).powi(2);
+            let start = y as usize * self.width as usize + columns.start as usize;
+            for (pixel, across) in self.pixels[start..start + across.len()].iter_mut().zip(&across) {
+                let left = (down - across).max(0.0);
+                let share = (strength * left * left * 65536.0) as i32;
+                for (v, to) in pixel.iter_mut().zip(colour) {
+                    let from = i32::from(*v);
+                    *v = (from + (((to - from) * share + 32768) >> 16)) as u8;
+                }
+            }
         }
     }
 
@@ -127,6 +187,7 @@ impl Canvas {
     pub(crate) fn blend(&mut self, x: i32, y: i32, colour: Rgb, cover: f32) {
         if self.columns.contains(&x) && self.rows.contains(&y) && cover.is_finite() {
             let i = y as usize * self.width as usize + x as usize;
+            let colour = self.wave.as_ref().map_or(colour, |wave| wave[(x + y) as usize]);
             paint(&mut self.pixels[i], &mut self.alpha[i], colour, 255, cover);
         }
     }
@@ -243,6 +304,19 @@ impl Canvas {
             let row = y as usize * self.width as usize;
             let pixels = &mut self.pixels[row..row + self.width as usize];
             let alphas = &mut self.alpha[row..row + self.width as usize];
+            // The wave's colours are not premultiplied: only for what is solid.
+            let wave = self.wave.as_deref().filter(|_| alpha == 255).map(|wave| &wave[y as usize..]);
+            // A slab keeps its shading: what the row has over the bottom colour is laid on the wave too.
+            let shade: [i16; 3] = std::array::from_fn(|i| i16::from(colour.0[i]) - i16::from(bottom.0[i]));
+            let lit: Vec<Rgb>;
+            let wave = match wave {
+                Some(wave) if shade != [0; 3] => {
+                    let lift = |c: Rgb| Rgb(std::array::from_fn(|i| (i16::from(c.0[i]) + shade[i]).clamp(0, 255) as u8));
+                    lit = wave[..end as usize].iter().map(|&c| lift(c)).collect();
+                    Some(lit.as_slice())
+                }
+                wave => wave,
+            };
             let outer = overlap(t, b, py);
             let inner = if hollow { overlap(t + stroke, b - stroke, py) } else { 0.0 };
             let dy = (t + radius - py - 0.5).max(py + 0.5 - (b - radius));
@@ -261,7 +335,14 @@ impl Canvas {
             let a = ((left + side).ceil() as i32).clamp(start, end);
             let z = ((right - side).floor() as i32).clamp(a, end);
             let middle = &mut pixels[a as usize..z as usize];
-            if outer - inner >= 1.0 {
+            if let Some(wave) = wave {
+                if outer > inner {
+                    let row = middle.iter_mut().zip(&mut alphas[a as usize..z as usize]);
+                    for ((pixel, a), &colour) in row.zip(&wave[a as usize..]) {
+                        paint(pixel, a, colour, alpha, outer - inner);
+                    }
+                }
+            } else if outer - inner >= 1.0 {
                 middle.fill(colour.0);
                 alphas[a as usize..z as usize].fill(alpha);
             } else if outer > inner {
@@ -282,6 +363,7 @@ impl Canvas {
                 let hole = if hollow { coverage(stroke, inner) } else { 0.0 };
                 // finish applies the outer coverage exactly once.
                 let edge = if panel { 1.0 } else { coverage(0.0, outer) };
+                let colour = wave.map_or(colour, |wave| wave[x as usize]);
                 paint(&mut pixels[x as usize], &mut alphas[x as usize], colour, alpha, edge - hole);
             }
         }
@@ -403,7 +485,8 @@ impl Canvas {
             raster(&path, y as f32, &mut row);
             let offset = y as usize * self.width as usize + left as usize;
             let span = offset..offset + row.len();
-            paint_row(&mut self.pixels[span.clone()], &mut self.alpha[span], colour, &row);
+            let wave = self.wave.as_deref().map(|wave| &wave[(y + left) as usize..]);
+            paint_row(&mut self.pixels[span.clone()], &mut self.alpha[span], colour, wave, &row);
         }
     }
 

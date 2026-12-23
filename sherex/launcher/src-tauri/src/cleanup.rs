@@ -31,7 +31,8 @@ pub struct Report {
 /// Sherex AMD 2.0: the cache's generation: a launcher whose config has an older one asks to clean
 /// the cache and prepare the shaders again (a new engine and translator: what the old ones left is
 /// of no use and holds the disk), once.
-pub const CACHE_EPOCH: u32 = 2;
+/// 3: SHEREXXX 3.0.28 (the engine went from VODKA 0.7.6 to 0.8.1).
+pub const CACHE_EPOCH: u32 = 3;
 /// Sherex AMD 2.0: left in the launcher's folder when an update was confirmed: the next start
 /// cleans the cache and prepares the shaders without asking again.
 const CLEAN_MARK: &str = "limpar-cache-pendente.txt";
@@ -138,6 +139,9 @@ pub fn targets(config: &Config, base: &Path, program: Option<&Path>, local: Opti
         }
         if keep_saves {
             add(crate::settings::path(data));
+            // With the settings gone, the mark that the card's preset was given goes too, or it never comes back.
+            add(data.join(crate::process::PRESET_APPLIED_MARK));
+            add(data.join(crate::process::RT_BACKUP));
             add(data.join("7952987A").join("temp"));
         } else {
             add(data.clone());
@@ -241,12 +245,26 @@ mod tests {
         let keep = targets(&c, &base, None, Some(&local), true);
         assert!(keep.contains(&local.join("cache")));
         assert!(keep.contains(&local.join("data").join("7952987A").join("settings.ini")));
+        // The next start gives the card's preset again.
+        assert!(keep.contains(&local.join("data").join(crate::process::PRESET_APPLIED_MARK)));
         assert!(!keep.contains(&local.join("data")));
         assert!(!keep.contains(&base.join("saves-biblioteca")));
         assert!(!keep.iter().any(|p| p.ends_with("webview")));
         let all = targets(&c, &base, None, Some(&local), false);
         assert!(all.contains(&local.join("data")));
         assert!(all.contains(&base.join("saves-biblioteca")));
+    }
+
+    /// Who comes from the 2.5.28 (generation 2) is asked to clean the cache once; a new install is not.
+    #[test]
+    fn a_config_of_the_older_engine_is_asked_to_clean() {
+        let t = tempfile::tempdir().unwrap();
+        let mut c = config(t.path());
+        assert!(!cache_check(&c, t.path()).old_epoch);
+        c.launch.cache_epoch = 2;
+        fs::create_dir_all(c.paths.cache_dir.join("pipelines")).unwrap();
+        let check = cache_check(&c, t.path());
+        assert!(check.old_epoch && check.has_cache && !check.mark);
     }
 
     #[test]

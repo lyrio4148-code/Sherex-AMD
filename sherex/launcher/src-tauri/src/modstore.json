@@ -1,0 +1,6462 @@
+{
+ "format": 1,
+ "revision": 202612230706,
+ "categories": [
+  {
+   "id": "carros",
+   "name": "Carros e direção"
+  },
+  {
+   "id": "visual",
+   "name": "Marcas reais e visual"
+  },
+  {
+   "id": "modos",
+   "name": "Zumbis e modos de jogo"
+  },
+  {
+   "id": "policia",
+   "name": "Polícia e crime"
+  },
+  {
+   "id": "negocios",
+   "name": "Dinheiro e negócios"
+  },
+  {
+   "id": "casas",
+   "name": "Casas e garagens"
+  },
+  {
+   "id": "roupas",
+   "name": "Roupas e aparência"
+  },
+  {
+   "id": "radio",
+   "name": "Rádio e som"
+  },
+  {
+   "id": "interface",
+   "name": "Mapa e painel"
+  },
+  {
+   "id": "camera",
+   "name": "Câmera e fotos"
+  },
+  {
+   "id": "vida",
+   "name": "Bichos e vida"
+  },
+  {
+   "id": "conforto",
+   "name": "Saves e conforto"
+  },
+  {
+   "id": "ferramentas",
+   "name": "Ferramentas"
+  }
+ ],
+ "mods": [
+  {
+   "id": "coop",
+   "name": "Co-op local (até 4 jogadores)",
+   "cat": "modos",
+   "desc": "Até 4 pessoas no mesmo PC, cada uma no seu controle, na mesma tela.",
+   "repo": "lyrio4148-code/Sherex-AMD",
+   "stars": 0,
+   "license": "GPL-3.0",
+   "version": "2.1.0",
+   "date": "2026-12-20",
+   "keys": "LB + seta para a esquerda ou F8 abre o menu do co-op",
+   "special": "coop",
+   "main": [
+    "coop/shvi/shvi_core.dll"
+   ],
+   "files": [
+    {
+     "name": "sherex-mod-coop-2.1.0.zip",
+     "size": 1175623,
+     "sha256": "ab5761b2996d1903585ceaf68fc8729eab9d71a4cb59a23c74b4d84782c9359b",
+     "url": "https://github.com/lyrio4148-code/Sherex-AMD/releases/download/mods-1/sherex-mod-coop-2.1.0.zip",
+     "map": [
+      [
+       "coop/",
+       "coop/"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "uno",
+   "name": "Uno com Escada",
+   "cat": "carros",
+   "desc": "O Fiat Uno com escada no teto rodando em Leonida, no lugar de um carro do jogo.",
+   "repo": "PedroRBC/Uno-VI",
+   "stars": 0,
+   "license": "",
+   "version": "c7a5295",
+   "date": "2026-12-21",
+   "br": true,
+   "main": [
+    "trocas/uno.pack"
+   ],
+   "files": [
+    {
+     "name": "uno.pack",
+     "size": 26365105,
+     "sha256": "b0ec8ebf22ccbf39782637fe687560fac13ea32197fd11bc3b9cd0a233987b0a",
+     "url": "https://raw.githubusercontent.com/PedroRBC/Uno-VI/c7a52958ac997ba592a0b361bda30d0b2f735ee9/uno.pack",
+     "map": [
+      [
+       "",
+       "trocas/uno.pack"
+      ]
+     ],
+     "single": true
+    }
+   ]
+  },
+  {
+   "id": "gta6-real-car-logos",
+   "name": "Logos e nomes reais dos carros",
+   "cat": "carros",
+   "desc": "Põe o emblema e o nome da marca de verdade nos carros do jogo.",
+   "repo": "robin00795/gta6-real-car-logos",
+   "stars": 68,
+   "license": "",
+   "version": "v1.9",
+   "date": "2026-12-21",
+   "works": [
+    6,
+    7
+   ],
+   "note": "São 329 MB e o instalador do autor roda no seu PC: leva alguns minutos e usa 3 GB livres. Não muda nenhum arquivo do jogo.",
+   "special": "logos",
+   "files": [
+    {
+     "name": "Vrais-Logos-Voitures-1.9.zip",
+     "size": 328522826,
+     "sha256": "c7db05d9ad3d111928397b310de7b6101ffd0bba53e35da6434eeb014bafce2b",
+     "url": "https://github.com/robin00795/gta6-real-car-logos/releases/download/v1.9/Vrais-Logos-Voitures-1.9.zip",
+     "map": [
+      [
+       "",
+       null
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/carswap.dll"
+   ]
+  },
+  {
+   "id": "s21carloader",
+   "name": "Carregador de carros novos (s21)",
+   "cat": "carros",
+   "desc": "A base para pôr carros novos no jogo sem trocar arquivo nenhum. Os três carros abaixo precisam dele.",
+   "repo": "Parricidium/s21carloader",
+   "stars": 5,
+   "license": "",
+   "version": "s21carloader-v1.3",
+   "date": "2026-12-20",
+   "works": [
+    2,
+    2
+   ],
+   "special": "s21",
+   "files": [
+    {
+     "name": "s21carloader-1.3.zip",
+     "size": 1083041,
+     "sha256": "68149bd23cf7457a1e4cc2493cce2645cd88a6f922b458051eae51e8cdd7a3a1",
+     "url": "https://github.com/Parricidium/s21carloader/releases/download/s21carloader-v1.3/s21carloader-1.3.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/s21carloader.dll"
+   ]
+  },
+  {
+   "id": "s21-golfgti",
+   "name": "VW Golf GTI",
+   "cat": "carros",
+   "desc": "Carro novo de verdade, com a marca real.",
+   "repo": "Parricidium/s21carloader",
+   "stars": 5,
+   "license": "",
+   "version": "golfgti-v1.2",
+   "date": "2026-12-20",
+   "works": [
+    2,
+    2
+   ],
+   "needs": [
+    "s21carloader"
+   ],
+   "files": [
+    {
+     "name": "golfgti-1.2.zip",
+     "size": 9416337,
+     "sha256": "e33f8e7a2d17c2d9573463fa51387c73a0fa4b4bb161ca0421c90323f18b9baf",
+     "url": "https://github.com/Parricidium/s21carloader/releases/download/golfgti-v1.2/golfgti-1.2.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/golfgti.dll"
+   ]
+  },
+  {
+   "id": "s21-deltas4",
+   "name": "Lancia Delta S4",
+   "cat": "carros",
+   "desc": "Carro novo de verdade: o monstro do rali dos anos 80.",
+   "repo": "Parricidium/s21carloader",
+   "stars": 5,
+   "license": "",
+   "version": "deltas4-v1.1",
+   "date": "2026-12-20",
+   "works": [
+    2,
+    2
+   ],
+   "needs": [
+    "s21carloader"
+   ],
+   "files": [
+    {
+     "name": "deltas4-1.1.zip",
+     "size": 28668523,
+     "sha256": "aa1c64c73f9cdfb922b5456d3a564acc85caede2734b98892f10460ee5852854",
+     "url": "https://github.com/Parricidium/s21carloader/releases/download/deltas4-v1.1/deltas4-1.1.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/deltas4.dll"
+   ]
+  },
+  {
+   "id": "s21-205evo2",
+   "name": "Peugeot 205 T16 Evo 2",
+   "cat": "carros",
+   "desc": "Carro novo de verdade: o 205 do Grupo B.",
+   "repo": "Parricidium/s21carloader",
+   "stars": 5,
+   "license": "",
+   "version": "205evo2-v1.1",
+   "date": "2026-12-20",
+   "works": [
+    2,
+    2
+   ],
+   "needs": [
+    "s21carloader"
+   ],
+   "files": [
+    {
+     "name": "205evo2-1.1.zip",
+     "size": 24922484,
+     "sha256": "91070b14921884b1a454fbe75f718e291743ec38315bb784f8f91cfc03cdb63d",
+     "url": "https://github.com/Parricidium/s21carloader/releases/download/205evo2-v1.1/205evo2-1.1.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/205evo2.dll"
+   ]
+  },
+  {
+   "id": "celta",
+   "name": "Chevrolet Celta 2014",
+   "cat": "carros",
+   "desc": "O Celta rodando em Leonida, no lugar do Declasse Akane.",
+   "repo": "RDTK_/celta",
+   "stars": 0,
+   "license": "",
+   "version": "1.0",
+   "date": "2026-12-22",
+   "page": "https://gta6-mods.fr/en/celta-2014/",
+   "start": "No menu do Kerosene, crie o carro Akane: é ele que vira o Celta.",
+   "br": true,
+   "main": [
+    "mods/stream/Celta/akane.zft"
+   ]
+  },
+  {
+   "id": "saveiro",
+   "name": "VW Saveiro G4 Surf",
+   "cat": "carros",
+   "desc": "A Saveiro no lugar do Ganado 1970, a picape do Jason no começo do jogo.",
+   "repo": "RDTK_/saveiro",
+   "stars": 0,
+   "license": "",
+   "version": "V8",
+   "date": "2026-12-22",
+   "page": "https://gta6-mods.fr/en/saveiro/",
+   "blocked": "Ainda não dá para instalar daqui: o instalador do autor é feito para a VODKA e copia a pasta do jogo (pede 73 GB livres).",
+   "br": true
+  },
+  {
+   "id": "trailblazer-pmesp",
+   "name": "Trailblazer da PMESP",
+   "cat": "carros",
+   "desc": "Viatura da PM de São Paulo, prefixo I-11017.",
+   "repo": "RDTK_/trailblazer-pmesp",
+   "stars": 0,
+   "license": "",
+   "version": "1.0",
+   "date": "2026-12-22",
+   "page": "https://gta6-mods.fr/en/trailblazer-pmesp/",
+   "blocked": "Ainda não dá para instalar daqui: o instalador do autor só funciona na VODKA oficial.",
+   "br": true
+  },
+  {
+   "id": "corsa-gsi",
+   "name": "Corsa GSi 16V 1993",
+   "cat": "carros",
+   "desc": "Carro novo de verdade: o Corsa B GSi, com capô, portas e limpador funcionando.",
+   "repo": "slammodzZ69/corsa-gsi",
+   "stars": 0,
+   "license": "",
+   "version": "1.0",
+   "date": "2026-12-23",
+   "page": "https://gta6-mods.fr/en/addon-opel-corsa-b-gsi-16v-1993/",
+   "note": "Instale antes o Carregador de carros novos (s21), aqui da loja.",
+   "main": [
+    "mods/corsagsi.dll"
+   ]
+  },
+  {
+   "id": "vicenativeels",
+   "name": "ViceNativeELS",
+   "cat": "carros",
+   "desc": "Giroflex e sirene completos nas viaturas, ambulâncias e bombeiros: padrões de luz, tons de sirene, buzina e painel na tela.",
+   "repo": "paulohenriquekavasouza/vicenativeels",
+   "stars": 11,
+   "license": "MIT",
+   "version": "v1.1.1",
+   "date": "2026-12-21",
+   "works": [
+    4,
+    4
+   ],
+   "keys": "Na viatura: I, J, K, L, U, O e Y",
+   "note": "Usa as mesmas letras do controle do som do Lafy; o som só responde com o cartão dele aberto.",
+   "files": [
+    {
+     "name": "ViceNativeELS.asi",
+     "size": 161280,
+     "sha256": "5eb87b7be001c037c48680148925558a689dc0790387247f2add0e087b5db9ed",
+     "url": "https://github.com/paulohenriquekavasouza/vicenativeels/releases/download/v1.1.1/ViceNativeELS.asi",
+     "map": [
+      [
+       "",
+       "mods/ViceNativeELS.asi"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "mods/ViceNativeELS.asi"
+   ]
+  },
+  {
+   "id": "lightbar",
+   "name": "Lightbar",
+   "cat": "carros",
+   "desc": "Giroflex por etapas: um toque só as luzes, outro liga a sirene, outro desliga.",
+   "repo": "keiranross/lightbar",
+   "stars": 4,
+   "license": "GPL-3.0",
+   "version": "v1.4.0",
+   "date": "2026-12-19",
+   "works": [
+    6,
+    6
+   ],
+   "keys": "Botão da sirene; O apaga as luzes",
+   "files": [
+    {
+     "name": "lightbar.luau",
+     "size": 34482,
+     "sha256": "50b0e0f1689d2a7fdbde46bdb531f1655cd76009f1bbc2254790ea522fecd267",
+     "url": "https://github.com/keiranross/lightbar/releases/download/v1.4.0/lightbar.luau",
+     "map": [
+      [
+       "",
+       "scripts/lightbar.luau"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "scripts/lightbar.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "vibrant",
+   "name": "VIbrant",
+   "cat": "carros",
+   "desc": "Luzes de emergência mais fortes, com reflexo na rua e sirenes próprias.",
+   "repo": "properrrr/VIbrant",
+   "stars": 6,
+   "license": "GPL-3.0",
+   "version": "0.15.7",
+   "date": "2026-12-19",
+   "works": [
+    4,
+    4
+   ],
+   "keys": "Ctrl + F7 e Ctrl + F8; no controle, segurar RB + seta",
+   "files": [
+    {
+     "name": "VIbrant-v0.15.7.zip",
+     "size": 1510798,
+     "sha256": "b13fde471a3f82e137bd1bb2b295203d50323c879acc0cc41993712ecd6429b0",
+     "url": "https://github.com/properrrr/VIbrant/releases/download/0.15.7/VIbrant-v0.15.7.zip",
+     "map": [
+      [
+       "plugins/",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/VIbrant.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "viceredline",
+   "name": "ViceRedline",
+   "cat": "carros",
+   "desc": "Mira automática nos veículos armados (LAZER, APC e Ridgway).",
+   "repo": "paulohenriquekavasouza/viceredline",
+   "stars": 3,
+   "license": "MIT",
+   "version": "v1.0.2-alpha",
+   "date": "2026-12-22",
+   "works": [
+    5,
+    5
+   ],
+   "files": [
+    {
+     "name": "ViceRedline.asi",
+     "size": 189952,
+     "sha256": "7bf0c0f1f40d3485f75bcbf0da4937cbebb5f94ccf93f589f71dc588f45de7f7",
+     "url": "https://github.com/paulohenriquekavasouza/viceredline/releases/download/v1.0.2-alpha/ViceRedline.asi",
+     "map": [
+      [
+       "",
+       "mods/ViceRedline.asi"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "mods/ViceRedline.asi"
+   ]
+  },
+  {
+   "id": "viceunbound",
+   "name": "ViceUnbound",
+   "cat": "carros",
+   "desc": "Tira o teto de altitude e o limite do mapa para aviões.",
+   "repo": "paulohenriquekavasouza/viceunbound",
+   "stars": 3,
+   "license": "MIT",
+   "version": "v1.0.1",
+   "date": "2026-12-21",
+   "works": [
+    7,
+    7
+   ],
+   "note": "Longe demais do mapa o jogo pode cair com erro da placa de vídeo (aviso do autor).",
+   "files": [
+    {
+     "name": "ViceUnbound.asi",
+     "size": 141824,
+     "sha256": "b3d8516940dafe8739d6010cd07341a76b0089be3dd40ae289063b7f9602ce2a",
+     "url": "https://github.com/paulohenriquekavasouza/viceunbound/releases/download/v1.0.1/ViceUnbound.asi",
+     "map": [
+      [
+       "",
+       "mods/ViceUnbound.asi"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "mods/ViceUnbound.asi"
+   ]
+  },
+  {
+   "id": "eq-transmission-control",
+   "name": "Câmbio manual com embreagem",
+   "cat": "carros",
+   "desc": "Marchas na mão, embreagem e conta-giros ao lado do minimapa.",
+   "repo": "MonolithBI/Eq-Transmission-control",
+   "stars": 2,
+   "license": "GPL-3.0",
+   "version": "v0.1.0",
+   "date": "2026-12-18",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "[ e ] trocam a marcha, - embreagem, = manual ou automático, 0 painel",
+   "keysNew": "No carro: 2 sobe, 1 desce, 3 embreagem, 4 manual ou automático, 5 painel",
+   "clash": [
+    "leonida-shiftworks",
+    "nativetransmission"
+   ],
+   "preset": [
+    [
+     "plugins/ManualTransmission.ini",
+     "",
+     "key_up",
+     "2"
+    ],
+    [
+     "plugins/ManualTransmission.ini",
+     "",
+     "key_down",
+     "1"
+    ],
+    [
+     "plugins/ManualTransmission.ini",
+     "",
+     "key_clutch",
+     "3"
+    ],
+    [
+     "plugins/ManualTransmission.ini",
+     "",
+     "key_toggle",
+     "4"
+    ],
+    [
+     "plugins/ManualTransmission.ini",
+     "",
+     "key_gauge",
+     "5"
+    ]
+   ],
+   "files": [
+    {
+     "name": "ManualTransmission.asi",
+     "size": 372224,
+     "sha256": "6e91c903e0f572eddd2d07784ad34ba217e499160820e95ee78029a636305948",
+     "url": "https://github.com/MonolithBI/Eq-Transmission-control/releases/download/v0.1.0/ManualTransmission.asi",
+     "map": [
+      [
+       "",
+       "plugins/ManualTransmission.asi"
+      ]
+     ],
+     "single": true
+    },
+    {
+     "name": "ManualTransmission.ini",
+     "size": 3183,
+     "sha256": "b87f452825fc26eb8909128f9dcecb1c102a31f7d62c54802472b0e33c01ccb6",
+     "url": "https://github.com/MonolithBI/Eq-Transmission-control/releases/download/v0.1.0/ManualTransmission.ini",
+     "map": [
+      [
+       "",
+       "plugins/ManualTransmission.ini"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "plugins/ManualTransmission.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "leonida-shiftworks",
+   "name": "Leonida ShiftWorks",
+   "cat": "carros",
+   "desc": "Câmbio manual realista, com placa de marcha desenhada na tela.",
+   "repo": "CarbonatedSnot/Leonida-Shiftworks",
+   "stars": 3,
+   "license": "MIT",
+   "version": "v0.9.2",
+   "date": "2026-12-19",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "M liga o modo manual; o menu dele usa F6 e F8",
+   "clash": [
+    "eq-transmission-control",
+    "nativetransmission"
+   ],
+   "files": [
+    {
+     "name": "ShiftWorks.asi",
+     "size": 419840,
+     "sha256": "eb7324964cdd66b23e72efa32019789104000717ecd7e07006769cd8ba4323cb",
+     "url": "https://github.com/CarbonatedSnot/Leonida-Shiftworks/releases/download/v0.9.2/ShiftWorks.asi",
+     "map": [
+      [
+       "",
+       "mods/ShiftWorks.asi"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "mods/ShiftWorks.asi"
+   ]
+  },
+  {
+   "id": "nativetransmission",
+   "name": "Native Transmission",
+   "cat": "carros",
+   "desc": "Câmbio manual com ré e freio de verdade.",
+   "repo": "0xAuro/NativeTransmission",
+   "stars": 3,
+   "license": "GPL-3.0",
+   "version": "v0.3.0",
+   "date": "2026-12-21",
+   "works": [
+    20,
+    20
+   ],
+   "blocked": "Precisa do VISE 0.9.5 ou mais novo; o Sherex usa o 0.9.1. Entra quando o VISE for atualizado.",
+   "clash": [
+    "eq-transmission-control",
+    "leonida-shiftworks"
+   ]
+  },
+  {
+   "id": "larp-ffb-mod",
+   "name": "Volante com força (WheelFFB)",
+   "cat": "carros",
+   "desc": "Volante, pedais, câmbio em H e força no volante, com menu em português.",
+   "repo": "gorys4121/Larp-FFB-mod",
+   "stars": 13,
+   "license": "",
+   "version": "v3.1.0",
+   "date": "2026-12-20",
+   "works": [
+    2,
+    2
+   ],
+   "keys": "F8 abre o menu",
+   "note": "Só para quem tem volante. O F8 também é do TrueKeys.",
+   "clash": [
+    "gta6-wheel"
+   ],
+   "files": [
+    {
+     "name": "WheelFFB-v3.1.0.zip",
+     "size": 371620,
+     "sha256": "4d4d68633788edc77fa8be62a0e8b0d54807af58a9186ab926d8f065720b24e7",
+     "url": "https://github.com/gorys4121/Larp-FFB-mod/releases/download/v3.1.0/WheelFFB-v3.1.0.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/WheelFFB.asi"
+   ]
+  },
+  {
+   "id": "gta6-wheel",
+   "name": "GTA6 Wheel",
+   "cat": "carros",
+   "desc": "Outro suporte a volante, com marcha em H, embreagem e força.",
+   "repo": "kipavy/gta6-wheel",
+   "stars": 9,
+   "license": "GPL-3.0",
+   "version": "v0.8.4",
+   "date": "2026-12-17",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "Home abre os ajustes",
+   "note": "Só para quem tem volante. O Home também troca a música no Lafy.",
+   "clash": [
+    "larp-ffb-mod"
+   ],
+   "files": [
+    {
+     "name": "gta6_wheel.dll",
+     "size": 1452032,
+     "sha256": "db828b79a2609e1245458b0bb73771ebffdd471b509fe60ddd47cf051a8df11f",
+     "url": "https://github.com/kipavy/gta6-wheel/releases/download/v0.8.4/gta6_wheel.dll",
+     "map": [
+      [
+       "",
+       "mods/gta6_wheel.dll"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "mods/gta6_wheel.dll"
+   ]
+  },
+  {
+   "id": "flyingcarsgtavi",
+   "name": "Carros voadores (San Andreas)",
+   "cat": "carros",
+   "desc": "O código dos carros voadores: ligue para o CJ no celular e decole.",
+   "repo": "iMex6K/FlyingCarsGTAVI",
+   "stars": 6,
+   "license": "MIT",
+   "version": "v1.1.0",
+   "date": "2026-12-10",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "Ligação no celular, ou Ctrl + Shift + U",
+   "files": [
+    {
+     "name": "FlyingCars-1.1.0.zip",
+     "size": 171075,
+     "sha256": "ba80684e4321fce36447d1eedc117f7ec23ce5ca7b0d1e10660232e2ed00b40d",
+     "url": "https://github.com/iMex6K/FlyingCarsGTAVI/releases/download/v1.1.0/FlyingCars-1.1.0.zip",
+     "map": [
+      [
+       "bin/plugins/",
+       "plugins/"
+      ],
+      [
+       "bin/scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/FlyingCars.asi",
+    "scripts/FlyingCars.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "rocket-powered-motorcycle-glider",
+   "name": "Moto com asa e foguete",
+   "cat": "carros",
+   "desc": "Asas para planar e um foguete em qualquer moto.",
+   "repo": "codeswooten/rocket-powered-motorcycle-glider",
+   "stars": 1,
+   "license": "MIT",
+   "version": "v1.0.0",
+   "date": "2026-12-15",
+   "works": [
+    1,
+    1
+   ],
+   "files": [
+    {
+     "name": "rocket-powered-motorcycle-glider.luau",
+     "size": 59932,
+     "sha256": "844b343584b5ec737f081ec2c1d032f10169a3e0281a27e8f616ad4bfa5e6f7c",
+     "url": "https://github.com/codeswooten/rocket-powered-motorcycle-glider/releases/download/v1.0.0/rocket-powered-motorcycle-glider.luau",
+     "map": [
+      [
+       "",
+       "scripts/rocket-powered-motorcycle-glider.luau"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "scripts/rocket-powered-motorcycle-glider.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "heliinvertyaxis",
+   "name": "Helicóptero com eixo invertido",
+   "cat": "carros",
+   "desc": "Inverte só o sobe e desce do helicóptero.",
+   "repo": "Shoyo99/HeliInvertYAxis",
+   "stars": 2,
+   "license": "GPL-3.0",
+   "version": "v1.0",
+   "date": "2026-12-20",
+   "works": [
+    1,
+    1
+   ],
+   "files": [
+    {
+     "name": "HeliInvertYAxis-v1.0.zip",
+     "size": 9302,
+     "sha256": "63c080dc7e4faa85b531ea131cca4c715c7e7fa6b3ea75448f47ff06e4746038",
+     "url": "https://github.com/Shoyo99/HeliInvertYAxis/releases/download/v1.0/HeliInvertYAxis-v1.0.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/HeliInvertYAxis.dll"
+   ]
+  },
+  {
+   "id": "x3inferno",
+   "name": "x3Inferno",
+   "cat": "carros",
+   "desc": "Quedas de avião e helicóptero com explosão e fogo de verdade.",
+   "repo": "Alexr03/x3Inferno",
+   "stars": 4,
+   "license": "MIT",
+   "version": "v0.1.0",
+   "date": "2026-12-20",
+   "works": [
+    3,
+    3
+   ],
+   "files": [
+    {
+     "name": "x3Inferno-v0.1.0.zip",
+     "size": 120228,
+     "sha256": "b323a8fe255c03e7fa81f31d503b0788808c9e7b6c6936b98815258913333d0c",
+     "url": "https://github.com/Alexr03/x3Inferno/releases/download/v0.1.0/x3Inferno-v0.1.0.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/x3Inferno.dll"
+   ]
+  },
+  {
+   "id": "vise-street-scene",
+   "name": "Street Scene (rachas)",
+   "cat": "carros",
+   "desc": "Rachas de rua no mundo aberto: desafie quem está do lado ou chame pelo celular.",
+   "repo": "null-pointer-it/vise-street-scene",
+   "stars": 8,
+   "license": "MIT",
+   "version": "v1.3.0",
+   "date": "2026-12-14",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "Segurar a buzina ao lado de um carro",
+   "files": [
+    {
+     "name": "VISE-Street-Scene-v1.3.0.zip",
+     "size": 166117,
+     "sha256": "54c96cdb66d0c69f1193e44fd3656ace1d084f00f39f2503e13e5d653f13aa24",
+     "url": "https://github.com/null-pointer-it/vise-street-scene/releases/download/v1.3.0/VISE-Street-Scene-v1.3.0.zip",
+     "map": [
+      [
+       "VISE-Street-Scene/scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/street_scene.luau",
+    "scripts/street_scene_settings.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "gta6-honest-races",
+   "name": "Corridas justas",
+   "cat": "carros",
+   "desc": "Tira o elástico das corridas: os rivais não ganham turbo e quem lidera não é freado.",
+   "repo": "utachiwana/gta6-honest-races",
+   "stars": 2,
+   "license": "MIT",
+   "version": "v1.0.0",
+   "date": "2026-12-21",
+   "files": [
+    {
+     "name": "honest-races-v1.0.0.zip",
+     "size": 99194,
+     "sha256": "a18950ff24ec42ed6a1f91f425e882272c81d7a6e575894908d4221927e0065a",
+     "url": "https://github.com/utachiwana/gta6-honest-races/releases/download/v1.0.0/honest-races-v1.0.0.zip",
+     "map": [
+      [
+       "plugins/",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/honest-races.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "bikestripper",
+   "name": "BikeStripper",
+   "cat": "carros",
+   "desc": "Opções de tirar retrovisor e placa nas oficinas de moto.",
+   "repo": "admmurph/BikeStripper",
+   "stars": 1,
+   "license": "",
+   "version": "v1.1.0",
+   "date": "2026-12-19",
+   "works": [
+    1,
+    1
+   ],
+   "files": [
+    {
+     "name": "BikeStripper-1.1.0.zip",
+     "size": 115203,
+     "sha256": "dbc275413fd051c1a9e2b191b21b3f931268066a8e7c73a3fdf4d4e6eca31069",
+     "url": "https://github.com/admmurph/BikeStripper/releases/download/v1.1.0/BikeStripper-1.1.0.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/BikeStripper.dll"
+   ]
+  },
+  {
+   "id": "vanity",
+   "name": "VanIty (placas)",
+   "cat": "carros",
+   "desc": "Escreva a placa do seu carro num editor no estilo Leonida.",
+   "repo": "properrrr/VanIty",
+   "stars": 2,
+   "license": "MIT",
+   "version": "v0.3.1",
+   "date": "2026-12-19",
+   "keys": "F8",
+   "note": "O F8 também é do TrueKeys.",
+   "files": [
+    {
+     "name": "VanIty-v0.3.1.zip",
+     "size": 19641,
+     "sha256": "6305fb114dec7aed95dcc554df6ebc0cd29460e3b44248d8fbe616cbb01c6878",
+     "url": "https://github.com/properrrr/VanIty/releases/download/v0.3.1/VanIty-v0.3.1.zip",
+     "map": [
+      [
+       "plugins/",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/VanIty.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "palmshift",
+   "name": "Palmshift",
+   "cat": "carros",
+   "desc": "Loja de carros no celular: 155 veículos, favoritos, garagem e entrega.",
+   "repo": "Piixell/Palmshift",
+   "stars": 7,
+   "license": "GPL-3.0",
+   "version": "v0.1.1",
+   "date": "2026-12-13",
+   "files": [
+    {
+     "name": "Palmshift-0.1.1-win64.zip",
+     "size": 17391587,
+     "sha256": "3780579751a9ff8dbc9d83dbaf6788484c653dac95839a9d0aaa34117e699239",
+     "url": "https://github.com/Piixell/Palmshift/releases/download/v0.1.1/Palmshift-0.1.1-win64.zip",
+     "map": [
+      [
+       "bin/scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/palmshift_rt.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "persistent-cars",
+   "name": "Carros que ficam",
+   "cat": "carros",
+   "desc": "Os carros que você escolher voltam para a sua casa a cada carregamento, com as peças.",
+   "repo": "affifuddin-hazam/persistent-cars",
+   "stars": 9,
+   "license": "GPL-3.0",
+   "version": "v1.1.0",
+   "date": "2026-12-20",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "F2",
+   "keysNew": "K abre o menu",
+   "preset": [
+    [
+     "mods/PersistentCars/PersistentCars.ini",
+     "",
+     "menu",
+     "K"
+    ]
+   ],
+   "files": [
+    {
+     "name": "PersistentCars-v1.1.0.zip",
+     "size": 84378756,
+     "sha256": "4e26ded1f50f1f7e2aee5f3d4bdc4eeea1c10399783d0d095cc18c2c275afa87",
+     "url": "https://github.com/affifuddin-hazam/persistent-cars/releases/download/v1.1.0/PersistentCars-v1.1.0.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/PersistentCars.asi"
+   ]
+  },
+  {
+   "id": "gtavi-invisible-boatmobile",
+   "name": "Carro invisível",
+   "cat": "carros",
+   "desc": "Deixa o Feroci do jogador invisível.",
+   "repo": "DustinRepo/GTAVI-Invisible-Boatmobile",
+   "stars": 0,
+   "license": "MIT",
+   "version": "1.0.0",
+   "date": "2026-12-17",
+   "files": [
+    {
+     "name": "InvBoatMobile.asi",
+     "size": 107520,
+     "sha256": "346c6a4a8599a3c9eead8c6dff350bafd51df0135a43799d75ffb659a98c567b",
+     "url": "https://github.com/DustinRepo/GTAVI-Invisible-Boatmobile/releases/download/1.0.0/InvBoatMobile.asi",
+     "map": [
+      [
+       "",
+       "mods/InvBoatMobile.asi"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "mods/InvBoatMobile.asi"
+   ]
+  },
+  {
+   "id": "show-me-the-logos",
+   "name": "Nome dos bairros sempre",
+   "cat": "visual",
+   "desc": "O letreiro de cada bairro aparece toda vez que você entra nele.",
+   "repo": "rubidadium/show-me-the-logos",
+   "stars": 19,
+   "license": "",
+   "version": "1.0.0",
+   "date": "2026-12-15",
+   "works": [
+    7,
+    7
+   ],
+   "files": [
+    {
+     "name": "SMTL-1.0.0-win-64.zip",
+     "size": 228726,
+     "sha256": "da709609e1b0ec7a0273a16e0c922e1b094e842b0bacad31f2ed8d3da6fe9854",
+     "url": "https://github.com/rubidadium/show-me-the-logos/releases/download/1.0.0/SMTL-1.0.0-win-64.zip",
+     "map": [
+      [
+       "",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/show-me-the-logos.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "nofilter",
+   "name": "NoFilter",
+   "cat": "visual",
+   "desc": "Tira o filtro da tela: a borda escura e o tom amarelo-esverdeado.",
+   "repo": "keiranross/nofilter",
+   "stars": 76,
+   "license": "GPL-3.0",
+   "version": "v1.2.0",
+   "date": "2026-12-17",
+   "works": [
+    4,
+    4
+   ],
+   "keys": "U compara com o filtro do jogo",
+   "files": [
+    {
+     "name": "nofilter.luau",
+     "size": 12949,
+     "sha256": "6e7ef3c4aba4f4e163f59cda0ee1a5ab49bef0a8e571a582aec1d8a4f8ce3494",
+     "url": "https://github.com/keiranross/nofilter/releases/download/v1.2.0/nofilter.luau",
+     "map": [
+      [
+       "",
+       "scripts/nofilter.luau"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "scripts/nofilter.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "clear-water",
+   "name": "Água limpa",
+   "cat": "visual",
+   "desc": "Dentro da água você enxerga longe e claro.",
+   "repo": "nilszh/clear-water",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0",
+   "date": "2026-12-20",
+   "keys": "U troca a visão",
+   "files": [
+    {
+     "name": "Clear-Water-v1.0.zip",
+     "size": 489464,
+     "sha256": "10ad08637ea4d77296d823d605812e1e04167b40566ed731541d208678093a25",
+     "url": "https://github.com/nilszh/clear-water/releases/download/v1.0/Clear-Water-v1.0.zip",
+     "map": [
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/clear-water.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "real-south-florida",
+   "name": "Nomes reais do sul da Flórida",
+   "cat": "visual",
+   "desc": "Bairros, cidades e lugares com o nome real de Miami e região.",
+   "repo": "ZBGC/Real-South-Florida",
+   "stars": 2,
+   "license": "MIT",
+   "version": "v1.7.0",
+   "date": "2026-12-22",
+   "blocked": "Precisa do VISE 0.9.5 ou mais novo; o Sherex usa o 0.9.1. Entra quando o VISE for atualizado."
+  },
+  {
+   "id": "real-apps-vi",
+   "name": "Apps reais no celular",
+   "cat": "visual",
+   "desc": "Uber, WhatsApp, Instagram e outros no lugar dos apps do jogo.",
+   "repo": "ZBGC/Real-Apps-VI",
+   "stars": 1,
+   "license": "MIT",
+   "version": "v1.5.0",
+   "date": "2026-12-22",
+   "blocked": "Precisa do VISE 0.9.5 ou mais novo; o Sherex usa o 0.9.1. Entra quando o VISE for atualizado."
+  },
+  {
+   "id": "real-miami-signage",
+   "name": "Placas reais de Miami",
+   "cat": "visual",
+   "desc": "Letreiros e placas com as marcas de verdade.",
+   "repo": "ZBGC/Real-Miami-Signage",
+   "stars": 1,
+   "license": "MIT",
+   "version": "v1.6.0",
+   "date": "2026-12-22",
+   "blocked": "Precisa do VISE 0.9.5 ou mais novo; o Sherex usa o 0.9.1. Entra quando o VISE for atualizado."
+  },
+  {
+   "id": "overkillvi",
+   "name": "Overkill",
+   "cat": "visual",
+   "desc": "Explosões e batidas fortes despedaçam as pessoas. Muito sangue.",
+   "repo": "WinterMeat/OverkillVI",
+   "stars": 3,
+   "license": "GPL-3.0",
+   "version": "v1.3.0",
+   "date": "2026-12-16",
+   "keys": "Menu do Kerosene (RB + seta esquerda), em Addons.",
+   "note": "Só para maiores.",
+   "files": [
+    {
+     "name": "OverkillVI-1.3.0.zip",
+     "size": 211017,
+     "sha256": "2b26ba6b29e7663f95b91bfa8de1f492c3384bc2db124f525174f62aa866f3f9",
+     "url": "https://github.com/WinterMeat/OverkillVI/releases/download/v1.3.0/OverkillVI-1.3.0.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/overkill.asi"
+   ]
+  },
+  {
+   "id": "scuba-anywhere",
+   "name": "Mergulho em qualquer lugar",
+   "cat": "visual",
+   "desc": "O equipamento de mergulho do jogo quando você quiser.",
+   "repo": "nilszh/scuba-anywhere",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0.1",
+   "date": "2026-12-20",
+   "keys": "K",
+   "files": [
+    {
+     "name": "Scuba-Anywhere-v1.0.1.zip",
+     "size": 473160,
+     "sha256": "996adf3914a1cf7b085764665f7d1f68a59622430ae17fb80b9d5b7348aba05c",
+     "url": "https://github.com/nilszh/scuba-anywhere/releases/download/v1.0.1/Scuba-Anywhere-v1.0.1.zip",
+     "map": [
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/scuba-anywhere.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "leonida-undead",
+   "name": "Leonida Undead (zumbis)",
+   "cat": "modos",
+   "desc": "Modo zumbi por ondas: rodadas, loja, caixa misteriosa e poderes. Sozinho ou com até 3 amigos.",
+   "repo": "ssyst3mfr/leonida-undead",
+   "stars": 19,
+   "license": "",
+   "version": "v1.4.0",
+   "date": "2026-12-18",
+   "works": [
+    3,
+    3
+   ],
+   "keys": "F4",
+   "keysNew": "0 abre o menu",
+   "preset": [
+    [
+     "mods/ZombieMode.ini",
+     "keys",
+     "menu",
+     "48"
+    ],
+    [
+     "mods/ZombieMode.ini",
+     "game",
+     "real_models",
+     "0"
+    ]
+   ],
+   "files": [
+    {
+     "name": "LeonidaUndead-v1.4.0.zip",
+     "size": 46128900,
+     "sha256": "9baca1861ef6515c57c32847cca1df6231110777efaa35053d5886b28d1c40b0",
+     "url": "https://github.com/ssyst3mfr/leonida-undead/releases/download/v1.4.0/LeonidaUndead-v1.4.0.zip",
+     "map": [
+      [
+       "LeonidaUndead-v1.4.0/mods/ZombieMode/outils/",
+       null
+      ],
+      [
+       "LeonidaUndead-v1.4.0/mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/ZombieMode.asi"
+   ]
+  },
+  {
+   "id": "infeccao",
+   "name": "Leonida Infectada",
+   "cat": "modos",
+   "desc": "Sobrevivência zumbi no mundo aberto.",
+   "repo": "Buzzacar0/infeccao",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0",
+   "date": "2026-12-18",
+   "keys": "Menu do Kerosene (RB + seta esquerda), em Addons.",
+   "br": true,
+   "files": [
+    {
+     "name": "infeccao.zip",
+     "size": 168568,
+     "sha256": "60f57fed11ab161138902b5b21c897d9c2a85aca481da8175f4648e330c0ee5a",
+     "url": "https://github.com/Buzzacar0/infeccao/releases/download/v1.0/infeccao.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/Infeccao.asi"
+   ]
+  },
+  {
+   "id": "dia-d",
+   "name": "Dia D",
+   "cat": "modos",
+   "desc": "O desembarque da Normandia na praia de Ocean Beach.",
+   "repo": "Buzzacar0/dia-d",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0",
+   "date": "2026-12-18",
+   "keys": "Menu do Kerosene (RB + seta esquerda), em Addons.",
+   "br": true,
+   "files": [
+    {
+     "name": "dia-d.zip",
+     "size": 95967,
+     "sha256": "db8bfa81e0c39e876c671132183b676654c3af6d9f858325b3ca714fcb115b70",
+     "url": "https://github.com/Buzzacar0/dia-d/releases/download/v1.0/dia-d.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/DiaD.asi"
+   ]
+  },
+  {
+   "id": "loucuras",
+   "name": "Loucuras",
+   "cat": "modos",
+   "desc": "Cinco modos malucos: OVNI, lança-chamas, C4, abdução e meteoros.",
+   "repo": "Buzzacar0/loucuras",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0",
+   "date": "2026-12-18",
+   "keys": "Menu do Kerosene (RB + seta esquerda), em Addons.",
+   "br": true,
+   "files": [
+    {
+     "name": "loucuras.zip",
+     "size": 98004,
+     "sha256": "be3aa7f27a98344c051102c94ffd596a99b54787193839785babe2522b9b40d0",
+     "url": "https://github.com/Buzzacar0/loucuras/releases/download/v1.0/loucuras.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/Loucuras.asi"
+   ]
+  },
+  {
+   "id": "remover-mar",
+   "name": "Remover o mar",
+   "cat": "modos",
+   "desc": "Seca o oceano, alaga a cidade ou manda um tsunami.",
+   "repo": "Buzzacar0/remover-mar",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0",
+   "date": "2026-12-18",
+   "keys": "Menu do Kerosene (RB + seta esquerda), em Addons.",
+   "clash": [
+    "vi-sealevel"
+   ],
+   "br": true,
+   "files": [
+    {
+     "name": "remover-mar.zip",
+     "size": 79211,
+     "sha256": "3e10e0a04e08d6b0fbb5a72f62b3c01773364a4d0077525eb916491930b35302",
+     "url": "https://github.com/Buzzacar0/remover-mar/releases/download/v1.0/remover-mar.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/RemoverMar.asi"
+   ]
+  },
+  {
+   "id": "icones",
+   "name": "Homem-Aranha e outros",
+   "cat": "modos",
+   "desc": "Homem-Aranha com teia e física, e outros personagens.",
+   "repo": "Buzzacar0/icones",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0",
+   "date": "2026-12-18",
+   "keys": "Menu do Kerosene (RB + seta esquerda), em Addons.",
+   "br": true,
+   "files": [
+    {
+     "name": "icones.zip",
+     "size": 184167,
+     "sha256": "4ac297b613f50af03e647b04ab11cea8dfbb953631201e012a0db00b75dc1a37",
+     "url": "https://github.com/Buzzacar0/icones/releases/download/v1.0/icones.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/Icones.asi"
+   ]
+  },
+  {
+   "id": "lugares-secretos",
+   "name": "Lugares secretos",
+   "cat": "modos",
+   "desc": "Teleporte para interiores escondidos e objetos raros.",
+   "repo": "Buzzacar0/lugares-secretos",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0",
+   "date": "2026-12-18",
+   "keys": "Menu do Kerosene (RB + seta esquerda), em Addons.",
+   "br": true,
+   "files": [
+    {
+     "name": "lugares-secretos.zip",
+     "size": 125038,
+     "sha256": "0afb29e37e0fed10224aafbf0b6d747f2b0f32c560e0a4f7abff1274bb540a52",
+     "url": "https://github.com/Buzzacar0/lugares-secretos/releases/download/v1.0/lugares-secretos.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/LugaresSecretos.asi"
+   ]
+  },
+  {
+   "id": "abrir-tudo",
+   "name": "Abrir tudo",
+   "cat": "modos",
+   "desc": "Interiores, portas e armas liberados, com teleporte, em português.",
+   "repo": "Buzzacar0/abrir-tudo",
+   "stars": 0,
+   "license": "GPL-3.0",
+   "version": "v1.0",
+   "date": "2026-12-18",
+   "keys": "Menu do Kerosene (RB + seta esquerda), em Addons.",
+   "clash": [
+    "open-all-interiors"
+   ],
+   "br": true,
+   "files": [
+    {
+     "name": "abrir-tudo.zip",
+     "size": 123171,
+     "sha256": "69fb582de3f29bed1c081af14963b5857454d0d7a941cf557e9a781ab989165d",
+     "url": "https://github.com/Buzzacar0/abrir-tudo/releases/download/v1.0/abrir-tudo.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/AbrirTudo.asi"
+   ]
+  },
+  {
+   "id": "open-all-interiors",
+   "name": "Open All Interiors",
+   "cat": "modos",
+   "desc": "Abre os interiores fechados do mapa.",
+   "repo": "AvixWinner/open-all-interiors",
+   "stars": 36,
+   "license": "GPL-3.0",
+   "version": "v1",
+   "date": "2026-12-09",
+   "keys": "Menu do VISE (LB + seta direita)",
+   "clash": [
+    "abrir-tudo"
+   ],
+   "files": [
+    {
+     "name": "open-all-interiors-v1.zip",
+     "size": 68887,
+     "sha256": "bf6f4ebe4f73bd7a102a0ad9119f931e6eea29174aee8e2a65a65690a1293f0e",
+     "url": "https://github.com/AvixWinner/open-all-interiors/releases/download/v1/open-all-interiors-v1.zip",
+     "map": [
+      [
+       "open-all-interiors-v1/scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/open_access.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "vi-sealevel",
+   "name": "Nível do mar",
+   "cat": "modos",
+   "desc": "Sobe ou desce o mar: alague Leonida ou seque tudo.",
+   "repo": "IkBrian/VI-SeaLevel",
+   "stars": 2,
+   "license": "MIT",
+   "version": "v1.0.0",
+   "date": "2026-12-21",
+   "works": [
+    3,
+    3
+   ],
+   "keys": "F8 (troca nos ajustes do mod)",
+   "note": "O F8 também é do TrueKeys.",
+   "clash": [
+    "remover-mar"
+   ],
+   "files": [
+    {
+     "name": "VI-SeaLevel.dll",
+     "size": 1888256,
+     "sha256": "df42030b571aec6e90f4da91b2fb4798ed627586d86604dee748a727c2e4513e",
+     "url": "https://github.com/IkBrian/VI-SeaLevel/releases/download/v1.0.0/VI-SeaLevel.dll",
+     "map": [
+      [
+       "",
+       "mods/VI-SeaLevel.dll"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "mods/VI-SeaLevel.dll"
+   ]
+  },
+  {
+   "id": "fight-club-gta6",
+   "name": "Fight Club (simples)",
+   "cat": "modos",
+   "desc": "Clube da luta em versão enxuta.",
+   "repo": "KingofKFCJamal/Fight-Club-GTA6",
+   "stars": 5,
+   "license": "",
+   "version": "v2",
+   "date": "2026-12-20",
+   "works": [
+    1,
+    1
+   ],
+   "clash": [
+    "fight-club-vi"
+   ],
+   "files": [
+    {
+     "name": "FightClub-v2.zip",
+     "size": 230248,
+     "sha256": "8659b25219193111754c2ff0bb4a6e8dfd1958e95e1ddc2fd0b02fae8ef45ded",
+     "url": "https://github.com/KingofKFCJamal/Fight-Club-GTA6/releases/download/v2/FightClub-v2.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/FightClub.asi"
+   ]
+  },
+  {
+   "id": "fight-club-vi",
+   "name": "Fight Club VI",
+   "cat": "modos",
+   "desc": "Três clubes da luta com cartaz por noite, torcida, cinturão e temporadas.",
+   "repo": "eyedeuh/Fight-Club-VI",
+   "stars": 29,
+   "license": "",
+   "version": "v0.3.13-beta",
+   "date": "2026-12-18",
+   "clash": [
+    "fight-club-gta6"
+   ],
+   "files": [
+    {
+     "name": "FightClubVI-0.3.13-beta.zip",
+     "size": 2940215,
+     "sha256": "bf783d32514be10f0cde662bd2bf5fbdaf45daa2ba6684147600179e5ed6e726",
+     "url": "https://github.com/eyedeuh/Fight-Club-VI/releases/download/v0.3.13-beta/FightClubVI-0.3.13-beta.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/fight_club.dll"
+   ]
+  },
+  {
+   "id": "rampages-gta6",
+   "name": "Rampages",
+   "cat": "modos",
+   "desc": "As matanças clássicas: ache a caveira e bata o relógio em 25 lugares.",
+   "repo": "KingofKFCJamal/Rampages-GTA6",
+   "stars": 2,
+   "license": "",
+   "version": "1.3.1",
+   "date": "2026-12-20",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "G perto da caveira",
+   "files": [
+    {
+     "name": "Rampages-GTA6-1.3.1-V77-win64.zip",
+     "size": 564245,
+     "sha256": "94ff7bb48f67225db22d506f4da5cba748efea4e48d36ce80c5fdf6e6008783f",
+     "url": "https://github.com/KingofKFCJamal/Rampages-GTA6/releases/download/1.3.1/Rampages-GTA6-1.3.1-V77-win64.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/Rampages.asi"
+   ]
+  },
+  {
+   "id": "roll-club-gta6",
+   "name": "Roll Club",
+   "cat": "modos",
+   "desc": "Corridas e brincadeiras de cadeira de rodas.",
+   "repo": "KingofKFCJamal/Roll-Club-GTA6",
+   "stars": 1,
+   "license": "",
+   "version": "v29",
+   "date": "2026-12-20",
+   "works": [
+    1,
+    1
+   ],
+   "files": [
+    {
+     "name": "RollClub-v29-win64.zip",
+     "size": 172617,
+     "sha256": "c6c409a9b00e702e00bda60bb6eb541ec15cf19b4ce50c14244e87d539b664a6",
+     "url": "https://github.com/KingofKFCJamal/Roll-Club-GTA6/releases/download/v29/RollClub-v29-win64.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/RollClub.asi"
+   ]
+  },
+  {
+   "id": "tempo-gta6",
+   "name": "Tempo (câmera lenta)",
+   "cat": "modos",
+   "desc": "Uma pílula que deixa tudo em câmera lenta, com o coração batendo.",
+   "repo": "KingofKFCJamal/Tempo-GTA6",
+   "stars": 0,
+   "license": "GPL-3.0",
+   "version": "v1.0.0",
+   "date": "2026-12-22",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "G compra; Tab + H usa",
+   "files": [
+    {
+     "name": "Tempo-v1.0.0-win64.zip",
+     "size": 156976,
+     "sha256": "5db57486c94ebd390d37f4eefb762232414a6e36d0deb74dd7e017b9a8803f19",
+     "url": "https://github.com/KingofKFCJamal/Tempo-GTA6/releases/download/v1.0.0/Tempo-v1.0.0-win64.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/Tempo.asi"
+   ]
+  },
+  {
+   "id": "zpefm",
+   "name": "Arma da gravidade",
+   "cat": "modos",
+   "desc": "Puxe, carregue e arremesse carros, pessoas e objetos.",
+   "repo": "NickStemerdink/ZPEFM",
+   "stars": 1,
+   "license": "",
+   "version": "v1.2.2",
+   "date": "2026-12-17",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "Pela roda de armas (Tab)",
+   "files": [
+    {
+     "name": "ZPEFM-1.2.2.zip",
+     "size": 558284,
+     "sha256": "ad8f5dd461c74747f7c39f7ae3ff4b25ed2c53ca30ebc7161c40b01c57c86961",
+     "url": "https://github.com/NickStemerdink/ZPEFM/releases/download/v1.2.2/ZPEFM-1.2.2.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/ZPEFM.asi"
+   ]
+  },
+  {
+   "id": "everyonehatesyou",
+   "name": "Todo mundo te odeia",
+   "cat": "modos",
+   "desc": "Um botão e a cidade inteira vem atrás de você.",
+   "repo": "SH1V3R718/EveryoneHatesYou",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0.1",
+   "date": "2026-12-19",
+   "keys": "F9",
+   "note": "O F9 também abre o painel do Sherex.",
+   "files": [
+    {
+     "name": "EveryoneHatesYou-1.0.1.zip",
+     "size": 7134,
+     "sha256": "e469d35674158eaa67a27040a924401b51aa8b30b068ed7225e8b3ae69163a16",
+     "url": "https://github.com/SH1V3R718/EveryoneHatesYou/releases/download/v1.0.1/EveryoneHatesYou-1.0.1.zip",
+     "map": [
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/everyone_hates_you.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "superman-gta6",
+   "name": "Superman",
+   "cat": "modos",
+   "desc": "Voo, força e olhar de calor.",
+   "repo": "iDannyMZ/Superman-GTA6",
+   "stars": 2,
+   "license": "",
+   "version": "v1.0.1",
+   "date": "2026-12-22",
+   "works": [
+    1,
+    1
+   ],
+   "blocked": "Precisa de um ViceHook mais novo que o do Sherex (0.20.0); o novo derruba o jogo na abertura."
+  },
+  {
+   "id": "vice-mission-replay",
+   "name": "Repetir missões",
+   "cat": "modos",
+   "desc": "Jogue de novo as missões que já fez, do começo ou da parte preferida.",
+   "repo": "bwcon/vice-mission-replay",
+   "stars": 8,
+   "license": "GPL-3.0",
+   "version": "v1.8.0",
+   "date": "2026-12-20",
+   "works": [
+    2,
+    2
+   ],
+   "keys": "F5",
+   "note": "O F5 também abre o menu do VISE. Guarde o save antes.",
+   "files": [
+    {
+     "name": "MissionReplay-1.8.0.zip",
+     "size": 680191,
+     "sha256": "d576673b92f0296947d5a637731f911ace58f301cb025ae77754c3d7add7cff0",
+     "url": "https://github.com/bwcon/vice-mission-replay/releases/download/v1.8.0/MissionReplay-1.8.0.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/MissionReplay.asi"
+   ]
+  },
+  {
+   "id": "enrage-vi",
+   "name": "enRAGE VI",
+   "cat": "modos",
+   "desc": "Inimigos que guardam rancor, gangues e esconderijos, com app no celular.",
+   "repo": "peva3/enrage-vi",
+   "stars": 2,
+   "license": "MIT",
+   "version": "v0.1.0-alpha.6",
+   "date": "2026-12-22",
+   "note": "Versão alpha: ainda em teste pelo autor.",
+   "files": [
+    {
+     "name": "enrage-vi-v0.1.0-alpha.6.zip",
+     "size": 263183,
+     "sha256": "57ac4e9bf6c5d7851cb0c212d23afafc73f8a2c3c446aaad13b45a408b3a3ff5",
+     "url": "https://github.com/peva3/enrage-vi/releases/download/v0.1.0-alpha.6/enrage-vi-v0.1.0-alpha.6.zip",
+     "map": [
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/enrage_vi.luau",
+    "scripts/phone_kit/apps/grudge/app.json",
+    "scripts/phone_kit/apps/grudge/icon.png",
+    "scripts/phone_kit/apps/grudge/index.html"
+   ],
+   "vise": true
+  },
+  {
+   "id": "pool-plus",
+   "name": "Sinuca+",
+   "cat": "modos",
+   "desc": "Câmera por cima da mesa e bola 9 contra o computador.",
+   "repo": "jayem1427/pool-plus",
+   "stars": 3,
+   "license": "MIT",
+   "version": "v3.0.0",
+   "date": "2026-12-11",
+   "keys": "B ou R3 na mesa",
+   "files": [
+    {
+     "name": "PoolPlus-3.0.0.zip",
+     "size": 287130,
+     "sha256": "c9c0f8397811b0554faeadf7c276172e6ea898f98796626e0ee66f81f76c1f27",
+     "url": "https://github.com/jayem1427/pool-plus/releases/download/v3.0.0/PoolPlus-3.0.0.zip",
+     "map": [
+      [
+       "plugins/",
+       "plugins/"
+      ],
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/PoolPlus.asi",
+    "scripts/poolplus_hud.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "vice-restoration",
+   "name": "Vice Restoration",
+   "cat": "modos",
+   "desc": "As regras dos GTA clássicos: roubo de carro na hora, oficina que limpa a polícia, garagens e ações.",
+   "repo": "HailLucifer666/Vice-Restoration",
+   "stars": 4,
+   "license": "GPL-3.0",
+   "version": "v1.0.0",
+   "date": "2026-12-16",
+   "works": [
+    2,
+    2
+   ],
+   "keys": "Menu do Kerosene (RB + seta esquerda), em Addons.",
+   "files": [
+    {
+     "name": "ViceRestoration-v1.0.0.zip",
+     "size": 453285,
+     "sha256": "623ebdec0b14079a896711f264af3071a0892a6f04ded95812877b28a898a337",
+     "url": "https://github.com/HailLucifer666/Vice-Restoration/releases/download/v1.0.0/ViceRestoration-v1.0.0.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/GTAVI-Restoration.asi"
+   ]
+  },
+  {
+   "id": "vice-patch",
+   "name": "Vice Patch",
+   "cat": "modos",
+   "desc": "Um pacote de consertos e pequenas melhorias não oficiais.",
+   "repo": "HexAbyss/vice-patch",
+   "stars": 17,
+   "license": "MIT",
+   "version": "v1.0.0",
+   "date": "2026-12-20",
+   "works": [
+    3,
+    5
+   ],
+   "note": "No PortWatch, 2 de 4 pessoas disseram que funciona.",
+   "files": [
+    {
+     "name": "VicePatch.zip",
+     "size": 439707,
+     "sha256": "c3434177f3cfdc97964fab3b4c29352084d87eec152eb6461994de14f2181470",
+     "url": "https://github.com/HexAbyss/vice-patch/releases/download/v1.0.0/VicePatch.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/VicePatch.dll"
+   ]
+  },
+  {
+   "id": "helpme",
+   "name": "190 de verdade (HelpMe)",
+   "cat": "policia",
+   "desc": "Ligue 911 no celular: polícia, bombeiros ou ambulância vêm e resolvem.",
+   "repo": "keiranross/HelpMe",
+   "stars": 19,
+   "license": "GPL-3.0",
+   "version": "v1.1.0",
+   "date": "2026-12-19",
+   "works": [
+    2,
+    2
+   ],
+   "files": [
+    {
+     "name": "HelpMe-1.1.0.zip",
+     "size": 165289,
+     "sha256": "1bd67ba55509c2e5dbb4adff1ddaa149640eec60ee99ce4ebdc9194b80655d28",
+     "url": "https://github.com/keiranross/HelpMe/releases/download/v1.1.0/HelpMe-1.1.0.zip",
+     "map": [
+      [
+       "",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/helpme.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "sorryofficer",
+   "name": "Blitz de trânsito",
+   "cat": "policia",
+   "desc": "A polícia te para por velocidade e sinal vermelho.",
+   "repo": "keiranross/SorryOfficer",
+   "stars": 13,
+   "license": "GPL-3.0",
+   "version": "v1.3.1",
+   "date": "2026-12-20",
+   "works": [
+    1,
+    1
+   ],
+   "files": [
+    {
+     "name": "sorryofficer.luau",
+     "size": 180028,
+     "sha256": "5334f9b63d0ef4ef11836b89ca18b7af01ec395c2a5c3ca2df00a394530708a6",
+     "url": "https://github.com/keiranross/SorryOfficer/releases/download/v1.3.1/sorryofficer.luau",
+     "map": [
+      [
+       "",
+       "scripts/sorryofficer.luau"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "scripts/sorryofficer.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "mimis-police-overhall",
+   "name": "Polícia da Mimi",
+   "cat": "policia",
+   "desc": "Ajusta a polícia, com radares no mapa e painel próprio.",
+   "repo": "Mimiasfff/Mimis-police-overhall",
+   "stars": 3,
+   "license": "",
+   "version": "1.7.2",
+   "date": "2026-12-16",
+   "works": [
+    6,
+    6
+   ],
+   "keys": "F7",
+   "note": "O F7 também é do Sherex.",
+   "files": [
+    {
+     "name": "Mimi-Police-Settings-1.7.2-Update.zip",
+     "size": 673156,
+     "sha256": "0154af1a6dab7957d56371b4169986442b337052773864dbd7de7b74247f0218",
+     "url": "https://github.com/Mimiasfff/Mimis-police-overhall/releases/download/1.7.2/Mimi-Police-Settings-1.7.2-Update.zip",
+     "map": [
+      [
+       "plugins/",
+       "plugins/"
+      ],
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/MimiPoliceSettings.asi",
+    "scripts/SpeedingPolice.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "sixlablspd",
+   "name": "SixLab LSPD (policial em português)",
+   "cat": "policia",
+   "desc": "Vista a farda e patrulhe: chamados no rádio, abordagens, prisões, guincho e perseguição, com vozes em português.",
+   "repo": "dukezaummm/SixLabLSPD",
+   "stars": 0,
+   "license": "GPL-3.0",
+   "version": "v1.0.0",
+   "date": "2026-12-22",
+   "keys": "T abre o rádio, ponto abre as ferramentas e o resto no teclado numérico",
+   "keysNew": "T rádio, ponto ferramentas, U ação, I computador, J parar, K algemar, L levar, O pôr na viatura, 0 derrubar, vírgula mão no coldre, segurar Delete socorro. Na viatura: 8 abordagem, 9 radar, F2 luzes",
+   "start": "Aperte T e escolha Key Lento Police Dept, Entrar em serviço e um prefixo (setas e Enter). Antes disso o mod não faz nada. Depois, T > Ir à delegacia; farda, armas e viatura ficam em T > Serviços policiais > Serviços da delegacia. Para trabalhar, T > Pedir chamado.",
+   "note": "São 79 MB. Mod novo, ainda em teste no Sherex.",
+   "clash": [
+    "vibrant",
+    "lightbar",
+    "vicenativeels"
+   ],
+   "br": true,
+   "preset": [
+    [
+     "mods/Florinida FR.ini",
+     "Keyboard",
+     "FieldAction",
+     "85"
+    ],
+    [
+     "mods/Florinida FR.ini",
+     "Keyboard",
+     "QuickFreeze",
+     "74"
+    ],
+    [
+     "mods/Florinida FR.ini",
+     "Keyboard",
+     "QuickCuff",
+     "75"
+    ],
+    [
+     "mods/Florinida FR.ini",
+     "Keyboard",
+     "QuickDrag",
+     "76"
+    ],
+    [
+     "mods/Florinida FR.ini",
+     "Keyboard",
+     "QuickSeat",
+     "79"
+    ],
+    [
+     "mods/Florinida FR.ini",
+     "Keyboard",
+     "QuickMDT",
+     "73"
+    ],
+    [
+     "mods/Florinida FR.ini",
+     "Keyboard",
+     "QuickTackle",
+     "48"
+    ],
+    [
+     "mods/Florinida FR.ini",
+     "Keyboard",
+     "QuickReady",
+     "188"
+    ],
+    [
+     "mods/Florinida FR.ini",
+     "Keyboard",
+     "EmergencyAssist",
+     "46"
+    ],
+    [
+     "mods/Florinida FR.ini",
+     "Keyboard",
+     "QuickRadar",
+     "57"
+    ],
+    [
+     "mods/Florinida FR.ini",
+     "Keyboard",
+     "QuickStop",
+     "56"
+    ],
+    [
+     "mods/Florinida FR.ini",
+     "Keyboard",
+     "PhoneOpen",
+     "0"
+    ],
+    [
+     "mods/Florinida FR.ini",
+     "Controller",
+     "PhoneOpen",
+     "0"
+    ]
+   ],
+   "files": [
+    {
+     "name": "SixLabLSPD.zip",
+     "size": 78796653,
+     "sha256": "42c6ab814ba16d685fbe40d693a13e385c383237d45aecfb4ecea5e39244cf4f",
+     "url": "https://github.com/dukezaummm/SixLabLSPD/releases/download/v1.0.0/SixLabLSPD.zip",
+     "map": [
+      [
+       "Florinida FR.dll",
+       "mods/Florinida FR.dll"
+      ],
+      [
+       "FlorinidaHud.renderer",
+       "mods/FlorinidaHud.renderer"
+      ],
+      [
+       "Florinida FR.ini",
+       "mods/Florinida FR.ini"
+      ],
+      [
+       "Florinida FR-station.ini",
+       "mods/Florinida FR-station.ini"
+      ],
+      [
+       "Florinida FR-streets.ini",
+       "mods/Florinida FR-streets.ini"
+      ],
+      [
+       "VIbrantFR.asi",
+       "plugins/VIbrantFR.asi"
+      ]
+     ],
+     "inside": "SixLabLSPD.exe"
+    }
+   ],
+   "main": [
+    "mods/Florinida FR.dll",
+    "plugins/VIbrantFR.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "police-patrol",
+   "name": "Patrulha policial",
+   "cat": "policia",
+   "desc": "Trabalhe de policial: chamados, prisões, multas e patentes.",
+   "repo": "LaciaMemeFrame/police-patrol",
+   "stars": 1,
+   "license": "MIT",
+   "version": "v0.6.0",
+   "date": "2026-12-17",
+   "keys": "F3",
+   "note": "O F3 também é do Sherex.",
+   "files": [
+    {
+     "name": "Police-Patrol-v0.6.0.zip",
+     "size": 422818,
+     "sha256": "055c65d7458b6d47d2b1ffd215670acffcc290d9fbf9ba2dbb6fa1d7a2c25e53",
+     "url": "https://github.com/LaciaMemeFrame/police-patrol/releases/download/v0.6.0/Police-Patrol-v0.6.0.zip",
+     "map": [
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/police-patrol.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "bank-heist-mod",
+   "name": "Assalto a banco",
+   "cat": "policia",
+   "desc": "Roube os 8 cofres de Leonida com a Lucia: alarme, câmeras e furadeira.",
+   "repo": "SIEMIPIER/Bank-Heist-Mod",
+   "stars": 15,
+   "license": "MIT",
+   "version": "v1.0.3",
+   "date": "2026-12-20",
+   "works": [
+    2,
+    2
+   ],
+   "files": [
+    {
+     "name": "BankHeistMod-1.0.3.zip",
+     "size": 798177,
+     "sha256": "bf06363bb8d297efdcde6f4de05c10f25025bde9a6669c0449b40dcdc0cf3f18",
+     "url": "https://github.com/SIEMIPIER/Bank-Heist-Mod/releases/download/v1.0.3/BankHeistMod-1.0.3.zip",
+     "map": [
+      [
+       "BankHeistMod-1.0.3/bin/plugins/",
+       "plugins/"
+      ],
+      [
+       "BankHeistMod-1.0.3/bin/scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/bhm-alarm-guard.asi",
+    "scripts/bhm.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "openvault",
+   "name": "Cofre aberto",
+   "cat": "policia",
+   "desc": "A porta do cofre do banco fica aberta.",
+   "repo": "S3RAPH-1M/OpenVault",
+   "stars": 3,
+   "license": "",
+   "version": "build-6",
+   "date": "2026-12-15",
+   "works": [
+    2,
+    2
+   ],
+   "files": [
+    {
+     "name": "OpenVault-0.2.0-build6.zip",
+     "size": 187796,
+     "sha256": "67f269a96f7dfe75136b7ca88d453e7aff753c928200aa7f385b84aca748e203",
+     "url": "https://github.com/S3RAPH-1M/OpenVault/releases/download/build-6/OpenVault-0.2.0-build6.zip",
+     "map": [
+      [
+       "",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/vault-open.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "vi-copblips",
+   "name": "Polícia no radar",
+   "cat": "policia",
+   "desc": "As bolinhas vermelhas e azuis da polícia de volta no minimapa.",
+   "repo": "IkBrian/VI-CopBlips",
+   "stars": 6,
+   "license": "MIT",
+   "version": "v1.1.0",
+   "date": "2026-12-20",
+   "works": [
+    2,
+    3
+   ],
+   "files": [
+    {
+     "name": "VI-CopBlips.dll",
+     "size": 212992,
+     "sha256": "3270a26bd3a8a7187a2bb3ebb3a8b22d24a3e37222127f926455c1b93757cce5",
+     "url": "https://github.com/IkBrian/VI-CopBlips/releases/download/v1.1.0/VI-CopBlips.dll",
+     "map": [
+      [
+       "",
+       "mods/VI-CopBlips.dll"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "mods/VI-CopBlips.dll"
+   ]
+  },
+  {
+   "id": "gta6-no-honor",
+   "name": "Sempre profissional",
+   "cat": "policia",
+   "desc": "A ficha criminal de Jason e Lucia nunca cai.",
+   "repo": "noburuboer/gta6-no-honor",
+   "stars": 10,
+   "license": "MIT",
+   "version": "v1.1.0",
+   "date": "2026-12-17",
+   "works": [
+    2,
+    2
+   ],
+   "clash": [
+    "gta6-honor-editor"
+   ],
+   "files": [
+    {
+     "name": "NoHonor-1.1.0-EasySetup.zip",
+     "size": 20976,
+     "sha256": "ad5e7f765a4ef0a7ca8b89fa51f4df8c96f1cbe049d6401812c8ead8ad9e4a4b",
+     "url": "https://github.com/noburuboer/gta6-no-honor/releases/download/v1.1.0/NoHonor-1.1.0-EasySetup.zip",
+     "map": [
+      [
+       "NoHonor-1.1.0-EasySetup/scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/no_honor.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "gta6-honor-editor",
+   "name": "Editor da ficha criminal",
+   "cat": "policia",
+   "desc": "Escolha a ficha de cada um num menu.",
+   "repo": "noburuboer/gta6-honor-editor",
+   "stars": 3,
+   "license": "MIT",
+   "version": "v1.1.0",
+   "date": "2026-12-17",
+   "works": [
+    2,
+    2
+   ],
+   "keys": "Menu do VISE (LB + seta direita)",
+   "clash": [
+    "gta6-no-honor"
+   ],
+   "files": [
+    {
+     "name": "HonorEditor-1.1.0-EasySetup.zip",
+     "size": 21044,
+     "sha256": "73efb0ebb1efb6b29288653c374a3c37e9c77e3bd8eb7eed22f082b5f72a9454",
+     "url": "https://github.com/noburuboer/gta6-honor-editor/releases/download/v1.1.0/HonorEditor-1.1.0-EasySetup.zip",
+     "map": [
+      [
+       "HonorEditor-1.1.0-EasySetup/scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/honor_editor.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "gta6-criminal-profile",
+   "name": "Ficha criminal no Kerosene",
+   "cat": "policia",
+   "desc": "Muda a ficha pelo menu do Kerosene e mostra uma barra na tela.",
+   "repo": "Emichuru/gta6-criminal-profile",
+   "stars": 0,
+   "license": "",
+   "version": "v2.2.0",
+   "date": "2026-12-14",
+   "keys": "Segurar seta para baixo mostra a barra",
+   "files": [
+    {
+     "name": "CriminalProfile-2.2.0.zip",
+     "size": 249350,
+     "sha256": "7a73f3acbdfa5b6ab0ca38bb26b6e98b574cef55b432b6a02968854529260f6a",
+     "url": "https://github.com/Emichuru/gta6-criminal-profile/releases/download/v2.2.0/CriminalProfile-2.2.0.zip",
+     "map": [
+      [
+       "vicehook/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/CriminalProfile.asi"
+   ]
+  },
+  {
+   "id": "fair-profile",
+   "name": "Ficha justa",
+   "cat": "policia",
+   "desc": "Bater sem matar e brigar com motoqueiro não suja a ficha.",
+   "repo": "DarthPotato/fair-profile",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v0.4.0",
+   "date": "2026-12-20",
+   "files": [
+    {
+     "name": "fair-profile-0.4.0.zip",
+     "size": 102078,
+     "sha256": "54f60e683effcdcddbdedf4089a0f18c24e209abd11424c222340a7cfd9342f1",
+     "url": "https://github.com/DarthPotato/fair-profile/releases/download/v0.4.0/fair-profile-0.4.0.zip",
+     "map": [
+      [
+       "asi/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/FairProfile.asi"
+   ]
+  },
+  {
+   "id": "vice-wars",
+   "name": "Guerra de gangues (ViceWars)",
+   "cat": "policia",
+   "desc": "Tome a cidade quarteirão por quarteirão, com a sua gangue.",
+   "repo": "CrumbleCode/vice-wars",
+   "stars": 2,
+   "license": "MIT",
+   "version": "v1.1.0",
+   "date": "2026-12-20",
+   "keys": "Delete",
+   "files": [
+    {
+     "name": "ViceWars-1.1.0.zip",
+     "size": 1013504,
+     "sha256": "6546404e87a52ae7468db73a8ae5a957b2e4f3b5c83a0ea7c676dd28cd2894f2",
+     "url": "https://github.com/CrumbleCode/vice-wars/releases/download/v1.1.0/ViceWars-1.1.0.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/TurfWar.asi"
+   ]
+  },
+  {
+   "id": "kerosene-addons",
+   "name": "Guerra entre gangues (Ped War)",
+   "cat": "policia",
+   "desc": "Faz gangues e policiais brigarem entre si.",
+   "repo": "atatotata/kerosene-addons",
+   "stars": 0,
+   "license": "",
+   "version": "pedwar-v0.5.13-dev",
+   "date": "2026-12-22",
+   "blocked": "Precisa de um Kerosene modificado pelo autor; com o do Sherex não funciona."
+  },
+  {
+   "id": "sidemissionmarkers",
+   "name": "Missões secundárias no mapa",
+   "cat": "interface",
+   "desc": "Marca as missões secundárias, com descrição.",
+   "repo": "Peron4TheWin/SideMissionMarkers",
+   "stars": 5,
+   "license": "MIT",
+   "version": "v1.0.0",
+   "date": "2026-12-21",
+   "blocked": "Precisa de um ViceHook mais novo que o do Sherex (0.20.0); o novo derruba o jogo na abertura."
+  },
+  {
+   "id": "vi-damagereceivedmodifier",
+   "name": "Dano recebido",
+   "cat": "ferramentas",
+   "desc": "Aumenta ou diminui o dano que você leva.",
+   "repo": "Senescento/VI-DamageReceivedModifier",
+   "stars": 2,
+   "license": "MIT",
+   "version": "1.0.0",
+   "date": "2026-12-20",
+   "blocked": "Precisa de um ViceHook mais novo que o do Sherex (0.20.0); o novo derruba o jogo na abertura."
+  },
+  {
+   "id": "clerk-shop",
+   "name": "Comprar no balcão",
+   "cat": "roupas",
+   "desc": "Compre tudo da loja de roupa direto com o vendedor.",
+   "repo": "majiclama97531-creator/clerk-shop",
+   "stars": 3,
+   "license": "MIT",
+   "version": "v0.7.0",
+   "date": "2026-12-22",
+   "works": [
+    2,
+    2
+   ],
+   "blocked": "Precisa do VISE 0.9.5 ou mais novo; o Sherex usa o 0.9.1. Entra quando o VISE for atualizado."
+  },
+  {
+   "id": "nativefirstperson",
+   "name": "Primeira pessoa com FOV",
+   "cat": "camera",
+   "desc": "Botão de primeira pessoa e campo de visão de 70 a 120.",
+   "repo": "0xAuro/NativeFirstPerson",
+   "stars": 11,
+   "license": "GPL-3.0",
+   "version": "v0.4.0",
+   "date": "2026-12-21",
+   "works": [
+    5,
+    5
+   ],
+   "blocked": "Precisa do VISE 0.9.5 ou mais novo; o Sherex usa o 0.9.1. Entra quando o VISE for atualizado."
+  },
+  {
+   "id": "native-night-vision",
+   "name": "Visão noturna",
+   "cat": "visual",
+   "desc": "Visão noturna pelo menu do Kerosene.",
+   "repo": "thisfkngletters/native-night-vision",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0.0",
+   "date": "2026-12-22",
+   "blocked": "Precisa de um ViceHook mais novo que o do Sherex (0.20.0); o novo derruba o jogo na abertura."
+  },
+  {
+   "id": "modesty-gta6",
+   "name": "Censura para live (Modesty)",
+   "cat": "visual",
+   "desc": "Borra ou põe tarja na nudez do jogo, para quem faz live.",
+   "repo": "KingofKFCJamal/Modesty-GTA6",
+   "stars": 1,
+   "license": "",
+   "version": "v0.22",
+   "date": "2026-12-22",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "[ troca entre borrado, desligado e tarja; segurar ] cobre a tela toda",
+   "note": "[ e ] também trocam a música no Lafy: mude as do Lafy em Mods > Lafy Music > Teclas do Lafy.",
+   "files": [
+    {
+     "name": "Modesty-v0.22-win64.zip",
+     "size": 107696,
+     "sha256": "34ab2516b6ce5bad338633e602232a06f3d4110199621fcb9079c695341740cb",
+     "url": "https://github.com/KingofKFCJamal/Modesty-GTA6/releases/download/v0.22/Modesty-v0.22-win64.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/Modesty.asi"
+   ]
+  },
+  {
+   "id": "vicehustling",
+   "name": "VICEHUSTLING",
+   "cat": "negocios",
+   "desc": "Carreira no tráfico: compre, cozinhe, plante, entregue e compre pontos.",
+   "repo": "Sylvester404/VICEHUSTLING",
+   "stars": 46,
+   "license": "",
+   "version": "1.7.1",
+   "date": "2026-12-21",
+   "works": [
+    1,
+    1
+   ],
+   "note": "O progresso vale para todos os saves: os guarda-costas seguem você em qualquer um. O botão Resetar zera.",
+   "files": [
+    {
+     "name": "VICEHUSTLING-1.7.1.zip",
+     "size": 1402654,
+     "sha256": "9edf23c8de5bcdf195f3daa0f4d4438d416889b17a3dad953749b5e62a300fac",
+     "url": "https://github.com/Sylvester404/VICEHUSTLING/releases/download/1.7.1/VICEHUSTLING-1.7.1.zip",
+     "map": [
+      [
+       "*/bin/plugins/",
+       "plugins/"
+      ],
+      [
+       "*/bin/scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/drug-inv.asi",
+    "scripts/drug_cook.luau",
+    "scripts/drug_dealer.luau",
+    "scripts/drug_dropoff.luau",
+    "scripts/drug_grow.luau",
+    "scripts/drug_menu.luau",
+    "scripts/drug_orders.luau",
+    "scripts/drug_phone.luau",
+    "scripts/drug_plug.luau",
+    "scripts/drug_plugs.luau",
+    "scripts/drug_streets.luau",
+    "scripts/drug_tile.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "dirty-money",
+   "name": "Dirty Money",
+   "cat": "negocios",
+   "desc": "Império do crime: compre negócios, lave dinheiro e fuja da polícia.",
+   "repo": "tyeterry1-ctrl/dirty-money",
+   "stars": 7,
+   "license": "",
+   "version": "v0.42.0",
+   "date": "2026-12-22",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "E pega dinheiro, L pega da mochila",
+   "files": [
+    {
+     "name": "DirtyMoney-0.42.0.zip",
+     "size": 3440418,
+     "sha256": "5674d107dd60d9136b2789690a0967778b7818b31e0c249c72a0c3f1ebc789e9",
+     "url": "https://github.com/tyeterry1-ctrl/dirty-money/releases/download/v0.42.0/DirtyMoney-0.42.0.zip",
+     "map": [
+      [
+       "DirtyMoney-0.42.0/files/plugins/",
+       "mods/"
+      ],
+      [
+       "DirtyMoney-0.42.0/files/scripts/",
+       "mods/scripts/"
+      ],
+      [
+       "DirtyMoney-0.42.0/files/vise/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/HardmodeBag.asi",
+    "mods/HardmodeSave.asi",
+    "mods/HardmodeScreen.asi",
+    "mods/HardmodeUpdates.asi",
+    "mods/HardmodeWallet.asi",
+    "mods/ModmeeFix.asi",
+    "mods/scripts/bag_pay/main.lua",
+    "mods/scripts/hardmode_stash/main.lua",
+    "scripts/hardmode_phone.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "vice-life",
+   "name": "Vice Life",
+   "cat": "negocios",
+   "desc": "Compre imóveis e toque negócios.",
+   "repo": "lolelgta/vice-life",
+   "stars": 1,
+   "license": "GPL-3.0",
+   "version": "v0.5.0",
+   "date": "2026-12-18",
+   "keys": "H abre e fecha o seu ponto",
+   "files": [
+    {
+     "name": "ViceLife-0.5.0.zip",
+     "size": 803081,
+     "sha256": "f2a560b566c9164181d92c102d9af6a54b6b25d6e9dd5b1164edba70c6061021",
+     "url": "https://github.com/lolelgta/vice-life/releases/download/v0.5.0/ViceLife-0.5.0.zip",
+     "map": [
+      [
+       "plugins/",
+       "plugins/"
+      ],
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/vicelife_wallet.asi",
+    "plugins/vl_pointer.asi",
+    "scripts/vicelife.luau",
+    "scripts/vicelife_business.luau",
+    "scripts/vicelife_furniture.luau",
+    "scripts/vicelife_property.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "methdistribution-gta6",
+   "name": "Trailer do Journey",
+   "cat": "negocios",
+   "desc": "Venda no trailer, com mercados por região e rivais.",
+   "repo": "KingofKFCJamal/MethDistribution-GTA6",
+   "stars": 0,
+   "license": "",
+   "version": "v1.0.1",
+   "date": "2026-12-22",
+   "works": [
+    1,
+    1
+   ],
+   "note": "Tema de drogas.",
+   "files": [
+    {
+     "name": "MethDistribution-GTA6-v1.0.1.zip",
+     "size": 324391,
+     "sha256": "31482d2ace481c7339bd187661410ed6757ddd04a84f72628ae2970895141d85",
+     "url": "https://github.com/KingofKFCJamal/MethDistribution-GTA6/releases/download/v1.0.1/MethDistribution-GTA6-v1.0.1.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/MethDistribution.asi"
+   ]
+  },
+  {
+   "id": "vehicle-missions-gta6",
+   "name": "Missões de veículo",
+   "cat": "negocios",
+   "desc": "Vigilante, paramédico, táxi, entrega de comida e ônibus.",
+   "repo": "KingofKFCJamal/Vehicle-Missions-GTA6",
+   "stars": 4,
+   "license": "",
+   "version": "v1.74",
+   "date": "2026-12-20",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "Buzina e depois M",
+   "files": [
+    {
+     "name": "VehicleMissions-1.74-win64.zip",
+     "size": 428013,
+     "sha256": "29db6c7c68956690cdb87ed4d5a2cb9c9ff42d2e3006179ce14cbe204d5cb333",
+     "url": "https://github.com/KingofKFCJamal/Vehicle-Missions-GTA6/releases/download/v1.74/VehicleMissions-1.74-win64.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/VehicleMissions.asi"
+   ]
+  },
+  {
+   "id": "taxi-leonida",
+   "name": "Táxi Leonida",
+   "cat": "negocios",
+   "desc": "Trabalhe de taxista como nos GTA antigos.",
+   "repo": "v3ry/taxi-leonida",
+   "stars": 11,
+   "license": "MIT",
+   "version": "v1.8.0",
+   "date": "2026-12-19",
+   "works": [
+    2,
+    2
+   ],
+   "keys": "T começa e termina o turno",
+   "files": [
+    {
+     "name": "Taxi-Leonida-v1.8.0.zip",
+     "size": 3692863,
+     "sha256": "2fcb6b636903038784513d5b8572a6b299dcc2b228bec6b10fcaff30ebd934ee",
+     "url": "https://github.com/v3ry/taxi-leonida/releases/download/v1.8.0/Taxi-Leonida-v1.8.0.zip",
+     "map": [
+      [
+       "",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/taxi-leonida-service.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "yandaxi",
+   "name": "Yandaxi (motorista de app)",
+   "cat": "negocios",
+   "desc": "Corridas por aplicativo no celular, com nota e gorjeta.",
+   "repo": "benzobak83/Yandaxi",
+   "stars": 3,
+   "license": "MIT",
+   "version": "v0.4.6-beta.2",
+   "date": "2026-12-20",
+   "files": [
+    {
+     "name": "Yandaxi-0.4.6-beta.2.zip",
+     "size": 11568660,
+     "sha256": "cdf2005d45dbdcd818ad3b4cd7e8a263b095d18122d09558a0f9c809d260de67",
+     "url": "https://github.com/benzobak83/Yandaxi/releases/download/v0.4.6-beta.2/Yandaxi-0.4.6-beta.2.zip",
+     "map": [
+      [
+       "plugins/",
+       "plugins/"
+      ],
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/yandaxi-locale.asi",
+    "scripts/yandaxi.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "vice-sportsbook",
+   "name": "Casa de apostas",
+   "cat": "negocios",
+   "desc": "App de apostas com o dinheiro do jogo.",
+   "repo": "LajlaCode/vice-sportsbook",
+   "stars": 1,
+   "license": "MIT",
+   "version": "v2.1.3",
+   "date": "2026-12-21",
+   "works": [
+    1,
+    1
+   ],
+   "files": [
+    {
+     "name": "Vice-Sportsbook-2.1.3.zip",
+     "size": 420959,
+     "sha256": "d60885a79551379b3dbba0781e8e813e975da2318fd8e80656195f2e1d2465df",
+     "url": "https://github.com/LajlaCode/vice-sportsbook/releases/download/v2.1.3/Vice-Sportsbook-2.1.3.zip",
+     "map": [
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/vice_sportsbook.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "bettermoneytransfer",
+   "name": "Caixa eletrônico melhor",
+   "cat": "negocios",
+   "desc": "Digite o valor exato no caixa.",
+   "repo": "neocromicon/BetterMoneyTransfer",
+   "stars": 3,
+   "license": "MIT",
+   "version": "v0.2.2",
+   "date": "2026-12-09",
+   "files": [
+    {
+     "name": "BetterMoneyTransfer-v0.2.2.zip",
+     "size": 139381,
+     "sha256": "5db4f952b9e970888e057a87959892e412b7e4f1ce8fb5f933deafdb2078e393",
+     "url": "https://github.com/neocromicon/BetterMoneyTransfer/releases/download/v0.2.2/BetterMoneyTransfer-v0.2.2.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/BetterMoneyTransfer.dll"
+   ]
+  },
+  {
+   "id": "vitamins",
+   "name": "Juntar as bolsas",
+   "cat": "negocios",
+   "desc": "Junta as bolsas de dinheiro numa só.",
+   "repo": "NaveeleaL/VItamins",
+   "stars": 0,
+   "license": "MIT",
+   "version": "merge-da-bags-v1.0.1",
+   "date": "2026-12-22",
+   "files": [
+    {
+     "name": "Merge_Da_Bags_1.0.1.zip",
+     "size": 22406,
+     "sha256": "6054dd1e3f2fd206414e76e6905cc781fab236bacc641898773fe04affe3c2d3",
+     "url": "https://github.com/NaveeleaL/VItamins/releases/download/merge-da-bags-v1.0.1/Merge_Da_Bags_1.0.1.zip",
+     "map": [
+      [
+       "VISE/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/merge_da_bags.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "leonida-account",
+   "name": "Conta no banco",
+   "cat": "negocios",
+   "desc": "Guarde quanto dinheiro quiser numa conta, uma para cada um, no caixa do banco.",
+   "repo": "wnonymoux-rgb/leonida-account",
+   "stars": 5,
+   "license": "MIT",
+   "version": "0.4.6",
+   "date": "2026-12-21",
+   "works": [
+    3,
+    3
+   ],
+   "keys": "F no balcão do banco",
+   "files": [
+    {
+     "name": "Leonida-Account-0.4.6.zip",
+     "size": 41791,
+     "sha256": "3b2cb7631184843a4d7d1d88c59abe298ba5ab663ec5942a60b74d973a1acd5b",
+     "url": "https://github.com/wnonymoux-rgb/leonida-account/releases/download/0.4.6/Leonida-Account-0.4.6.zip",
+     "map": [
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/leonida_account.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "kerosene-corpse-carry",
+   "name": "Carregar qualquer corpo",
+   "cat": "policia",
+   "desc": "Devolve a opção de carregar corpos em mais situações.",
+   "repo": "Hemmer-Zsy/kerosene-corpse-carry",
+   "stars": 1,
+   "license": "",
+   "version": "v1.0",
+   "date": "2026-12-20",
+   "note": "Só para maiores.",
+   "files": [
+    {
+     "name": "Corpse-Carry-1.0.zip",
+     "size": 240027,
+     "sha256": "56029cd9858c2bb49944d380b9dbad0bb5046271e70caeb14b45e6726ce7fc12",
+     "url": "https://github.com/Hemmer-Zsy/kerosene-corpse-carry/releases/download/v1.0/Corpse-Carry-1.0.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/CorpseCarry.asi"
+   ]
+  },
+  {
+   "id": "vice-living",
+   "name": "Vice Living",
+   "cat": "casas",
+   "desc": "Casas, móveis, carros e negócios pelo celular, com 1.800 móveis.",
+   "repo": "pictoe/vice-living",
+   "stars": 17,
+   "license": "",
+   "version": "v1.17",
+   "date": "2026-12-22",
+   "works": [
+    3,
+    3
+   ],
+   "keys": "Pelo celular; E no mundo",
+   "note": "São 213 MB e quase 8 mil arquivos.",
+   "files": [
+    {
+     "name": "ViceLiving.zip",
+     "size": 212924498,
+     "sha256": "e687739037546a5f5a62e2b09a5188b3f073fe3ca26757c9188f0278c0a83879",
+     "url": "https://github.com/pictoe/vice-living/releases/download/v1.17/ViceLiving.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ],
+      [
+       "plugins/",
+       "plugins/"
+      ],
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/ViceLiving.asi",
+    "plugins/ViceLivingLink.asi",
+    "scripts/vice_living_phone.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "character-creator",
+   "name": "Criador de personagem",
+   "cat": "roupas",
+   "desc": "Monte um personagem do zero, do mesmo autor do Vice Living.",
+   "repo": "pictoe/vice-living",
+   "stars": 17,
+   "license": "",
+   "version": "v1.17",
+   "date": "2026-12-22",
+   "works": [
+    3,
+    3
+   ],
+   "files": [
+    {
+     "name": "CharacterCreator.zip",
+     "size": 967614,
+     "sha256": "80cd12d59bb551f834b21dfb4e0fbb155aa15b2b08e99f3af107abffc8f6828a",
+     "url": "https://github.com/pictoe/vice-living/releases/download/v1.17/CharacterCreator.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/CharacterCreator.asi"
+   ]
+  },
+  {
+   "id": "real-garages-vi",
+   "name": "Garagens de verdade",
+   "cat": "casas",
+   "desc": "Quatro terrenos para comprar, com vagas, oficina e registro dos veículos.",
+   "repo": "korpsicle/real-garages-vi",
+   "stars": 9,
+   "license": "MIT",
+   "version": "v0.14.0",
+   "date": "2026-12-22",
+   "works": [
+    2,
+    2
+   ],
+   "files": [
+    {
+     "name": "real-garages-vi-0.14.0.zip",
+     "size": 1113427,
+     "sha256": "11b48305b38cd7ab9cc9e3949673e4809a0e6a8ef0104d0f1af301c96b75445d",
+     "url": "https://github.com/korpsicle/real-garages-vi/releases/download/v0.14.0/real-garages-vi-0.14.0.zip",
+     "map": [
+      [
+       "plugins/",
+       "plugins/"
+      ],
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/rgvi-jammer.asi",
+    "plugins/rgvi-loadout.asi",
+    "scripts/phone_kit/apps/sunshine/app.json",
+    "scripts/phone_kit/apps/sunshine/icon.png",
+    "scripts/phone_kit/apps/sunshine/index.html",
+    "scripts/phone_kit/apps/sunshine/marv.png",
+    "scripts/phone_kit/apps/sunshine/sunshine.png",
+    "scripts/real_garages.luau",
+    "scripts/real_garages_garage.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "allgarages99",
+   "name": "Garagens com 99 vagas",
+   "cat": "casas",
+   "desc": "Todas as garagens passam a caber muito mais carros.",
+   "repo": "psd8p9czyk-lang/AllGarages99",
+   "stars": 7,
+   "license": "MIT",
+   "version": "v1.0.4",
+   "date": "2026-12-21",
+   "works": [
+    2,
+    2
+   ],
+   "note": "Se tirar o mod com a garagem cheia, os carros a mais podem sumir.",
+   "files": [
+    {
+     "name": "AllGarages99-v1.0.4.zip",
+     "size": 884023,
+     "sha256": "60374562ace0f19d87acd84b54d0ef34ca9cc3ff900a333e1bba5fd8a5c9e4dc",
+     "url": "https://github.com/psd8p9czyk-lang/AllGarages99/releases/download/v1.0.4/AllGarages99-v1.0.4.zip",
+     "map": [
+      [
+       "AllGarages99.asi",
+       "plugins/AllGarages99.asi"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/AllGarages99.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "that-rv-life",
+   "name": "Casa no trailer",
+   "cat": "casas",
+   "desc": "Transforme um trailer em casa: pintura, 400 móveis e cesta de basquete.",
+   "repo": "ItsOutlawzs/That-RV-Life",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v0.9.0",
+   "date": "2026-12-21",
+   "files": [
+    {
+     "name": "That-RV-Life-v0.9.0.zip",
+     "size": 2425749,
+     "sha256": "e6b9ddae8bc7ab6551d697cd3735fd49d8f2af8d0d8c2808cf452d406f76fce7",
+     "url": "https://github.com/ItsOutlawzs/That-RV-Life/releases/download/v0.9.0/That-RV-Life-v0.9.0.zip",
+     "map": [
+      [
+       "That-RV-Life-v0.9.0/mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/RVSafehouseMoney.asi",
+    "mods/scripts/rv-safehouse/main.lua"
+   ]
+  },
+  {
+   "id": "home-sweet-home",
+   "name": "Casa de Key Lento de volta",
+   "cat": "casas",
+   "desc": "A casa do começo do jogo volta depois do capítulo 1, com cama e baú.",
+   "repo": "sjackp/Home-Sweet-Home",
+   "stars": 3,
+   "license": "",
+   "version": "v0.4.1",
+   "date": "2026-12-22",
+   "keys": "Automático",
+   "files": [
+    {
+     "name": "HomeSweetHome-v0.4.1.zip",
+     "size": 254624,
+     "sha256": "3c35edb3590d472a9971bee641c8e9ce7bf3a65295b7775db76a31b41cb98177",
+     "url": "https://github.com/sjackp/Home-Sweet-Home/releases/download/v0.4.1/HomeSweetHome-v0.4.1.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/HomeSweetHome.dll"
+   ]
+  },
+  {
+   "id": "leonida-motels",
+   "name": "Motéis de Leonida",
+   "cat": "casas",
+   "desc": "13 quartos de motel para alugar.",
+   "repo": "sjackp/leonida-motels",
+   "stars": 6,
+   "license": "",
+   "version": "v0.7.2",
+   "date": "2026-12-22",
+   "files": [
+    {
+     "name": "Leonida-Motels-v0.7.2.zip",
+     "size": 253990,
+     "sha256": "cc131c34fa6059b4c94874ffffef9e2d2e4126610ace78132c24c94f588a46c7",
+     "url": "https://github.com/sjackp/leonida-motels/releases/download/v0.7.2/Leonida-Motels-v0.7.2.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/Motels.dll"
+   ]
+  },
+  {
+   "id": "checking-out",
+   "name": "Motel Starlet de volta",
+   "cat": "casas",
+   "desc": "O Starlet volta a ser casa depois do capítulo 2.",
+   "repo": "sjackp/checking-out",
+   "stars": 1,
+   "license": "",
+   "version": "v0.4.1",
+   "date": "2026-12-22",
+   "files": [
+    {
+     "name": "Checking-Out-v0.4.1.zip",
+     "size": 241889,
+     "sha256": "6af9269a541cad0a67c5cfaa36ef417e14cd376d22b481d12bd8a3586ab2c7f5",
+     "url": "https://github.com/sjackp/checking-out/releases/download/v0.4.1/Checking-Out-v0.4.1.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/Starlet.dll"
+   ]
+  },
+  {
+   "id": "brians-boatworks-marina",
+   "name": "Marina do Brian",
+   "cat": "casas",
+   "desc": "Compre, conserte, personalize e guarde barcos.",
+   "repo": "sjackp/brians-boatworks-marina",
+   "stars": 12,
+   "license": "",
+   "version": "v1.2.3",
+   "date": "2026-12-22",
+   "note": "Usa o elevador de barcos da marina.",
+   "files": [
+    {
+     "name": "Brians-Boatworks-and-Marina-v1.2.3.zip",
+     "size": 854430,
+     "sha256": "48efed461804fc7b9732c87250c43694e66f780a2df90ff6bf0b1ae676f6cb8b",
+     "url": "https://github.com/sjackp/brians-boatworks-marina/releases/download/v1.2.3/Brians-Boatworks-and-Marina-v1.2.3.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ],
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/BriansMarina.dll"
+   ],
+   "vise": true
+  },
+  {
+   "id": "leonida-registry",
+   "name": "Aviões e barcos seus",
+   "cat": "casas",
+   "desc": "Dois apps no celular para ter avião e barco registrados.",
+   "repo": "bradl3y21/leonida-registry",
+   "stars": 1,
+   "license": "",
+   "version": "v0.4.0",
+   "date": "2026-12-17",
+   "files": [
+    {
+     "name": "leonida-registry-0.4.0.zip",
+     "size": 4172961,
+     "sha256": "6319ea1f0de2325af0c2139f9c2cdc68c3a62a484973f4a7266a31709078b0d1",
+     "url": "https://github.com/bradl3y21/leonida-registry/releases/download/v0.4.0/leonida-registry-0.4.0.zip",
+     "map": [
+      [
+       "scripts/",
+       "scripts/"
+      ],
+      [
+       "plugins/",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/phone-kit.asi",
+    "scripts/leonida_registry.luau",
+    "scripts/phone_kit/apps/berth-control/app.json",
+    "scripts/phone_kit/apps/berth-control/icon.png",
+    "scripts/phone_kit/apps/berth-control/index.html",
+    "scripts/phone_kit/apps/wing-it/app.json",
+    "scripts/phone_kit/apps/wing-it/icon.png",
+    "scripts/phone_kit/apps/wing-it/index.html",
+    "scripts/phone_kit/apps/yachts-baby/app.json",
+    "scripts/phone_kit/apps/yachts-baby/icon.png",
+    "scripts/phone_kit/apps/yachts-baby/index.html"
+   ],
+   "vise": true
+  },
+  {
+   "id": "leonida-rebalance",
+   "name": "Keys (imóveis e veículos)",
+   "cat": "casas",
+   "desc": "Compre veículos e casas e alugue hangar pelo celular.",
+   "repo": "C1yHAX/Leonida-Rebalance",
+   "stars": 1,
+   "license": "GPL-3.0",
+   "version": "v0.3.0",
+   "date": "2026-12-15",
+   "keys": "F3",
+   "note": "O F3 também é do Sherex; dá para abrir pelo celular.",
+   "files": [
+    {
+     "name": "Leonida-Rebalance-0.3.0-Keys.zip",
+     "size": 127594,
+     "sha256": "c4e6f5d906c9f0c3a1e01fbef7a9b67c80e4e6a3d8d5d4159f74297ae65d251f",
+     "url": "https://github.com/C1yHAX/Leonida-Rebalance/releases/download/v0.3.0/Leonida-Rebalance-0.3.0-Keys.zip",
+     "map": [
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/leonida_rebalance.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "extendedshops",
+   "name": "ExtendedShops",
+   "cat": "roupas",
+   "desc": "Todos os cabelos, barbas, tatuagens, piercings e maquiagens nas lojas do jogo.",
+   "repo": "iMex6K/ExtendedShops",
+   "stars": 58,
+   "license": "",
+   "version": "v1.2.1",
+   "date": "2026-12-16",
+   "works": [
+    7,
+    7
+   ],
+   "note": "Derrubou o jogo duas vezes no nosso teste junto com o Kerosene. Se for usar, desligue o Kerosene.",
+   "clash": [
+    "kerosene"
+   ],
+   "files": [
+    {
+     "name": "ExtendedShops-1.2.1.zip",
+     "size": 14135494,
+     "sha256": "571da6c28f4f1e2d698103ffe37d6a003101527f6cec844c2b6cabad99b6cdc9",
+     "url": "https://github.com/iMex6K/ExtendedShops/releases/download/v1.2.1/ExtendedShops-1.2.1.zip",
+     "map": [
+      [
+       "ExtendedShops-1.2.1/bin/plugins/",
+       "plugins/"
+      ],
+      [
+       "ExtendedShops-1.2.1/bin/scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/ExtendedShops.asi",
+    "scripts/ExtendedShops_pause_icon.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "lucia-morph",
+   "name": "Lucia Morph",
+   "cat": "roupas",
+   "desc": "Mantém o rosto da Lucia e troca roupa e corpo, com prévia em 3D.",
+   "repo": "ssyst3mfr/lucia-morph",
+   "stars": 5,
+   "license": "GPL-3.0",
+   "version": "v0.9.0",
+   "date": "2026-12-18",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "F4",
+   "note": "O F4 também abre o Kerosene: os dois menus abrem juntos no teclado.",
+   "files": [
+    {
+     "name": "LuciaMorph-v0.9.0.zip",
+     "size": 1779397,
+     "sha256": "b476aba96a489a0cb9efeb7908aae94622993fa6a4b075eb0332c932d63334de",
+     "url": "https://github.com/ssyst3mfr/lucia-morph/releases/download/v0.9.0/LuciaMorph-v0.9.0.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/MorphMenu.asi"
+   ]
+  },
+  {
+   "id": "vicepeds",
+   "name": "VicePeds",
+   "cat": "roupas",
+   "desc": "Jogue com qualquer pessoa do jogo ou com personagens criados.",
+   "repo": "FrosttysBots/VicePeds",
+   "stars": 14,
+   "license": "MIT",
+   "version": "v1.0.6",
+   "date": "2026-12-21",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "F3",
+   "note": "O F3 também é do Sherex.",
+   "files": [
+    {
+     "name": "VicePeds-Mod-1.0.6.zip",
+     "size": 2518899,
+     "sha256": "9e2137afce0e76955024a2094b6d7ac74785e544989dea2881be4fa5b56ff1ec",
+     "url": "https://github.com/FrosttysBots/VicePeds/releases/download/v1.0.6/VicePeds-Mod-1.0.6.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/CustomCharacters.dll",
+    "mods/VicePeds.asi",
+    "mods/vicerpf_mods.dll"
+   ]
+  },
+  {
+   "id": "heavy-weight-kerosene",
+   "name": "Peso pesado",
+   "cat": "roupas",
+   "desc": "O sistema de engordar do jogo vai muito mais longe.",
+   "repo": "sweetbellly/heavy-weight-kerosene",
+   "stars": 25,
+   "license": "GPL-3.0",
+   "version": "1.1.0",
+   "date": "2026-12-22",
+   "works": [
+    3,
+    3
+   ],
+   "keys": "Menu do Kerosene (RB + seta esquerda), em Addons.",
+   "files": [
+    {
+     "name": "HeavyWeight-1.1.0.zip",
+     "size": 550563,
+     "sha256": "7b84c6cf21fd21c988f0f19805f556d8d41f3b230ae7a2d4f7c2424163ff4403",
+     "url": "https://github.com/sweetbellly/heavy-weight-kerosene/releases/download/1.1.0/HeavyWeight-1.1.0.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/HeavyWeight.asi"
+   ]
+  },
+  {
+   "id": "mirror-styles",
+   "name": "Espelho de casa completo",
+   "cat": "roupas",
+   "desc": "Cabelos, barbas e maquiagens que você comprou, de graça no espelho de casa.",
+   "repo": "Vausito/mirror-styles",
+   "stars": 6,
+   "license": "",
+   "version": "v1.0.2",
+   "date": "2026-12-22",
+   "works": [
+    2,
+    2
+   ],
+   "files": [
+    {
+     "name": "Mirror-Styles-1.0.2.zip",
+     "size": 142445,
+     "sha256": "dc6a423321be3ecb5e25116e03c74fe1cad05627abf92143aec644ef06e2d12a",
+     "url": "https://github.com/Vausito/mirror-styles/releases/download/v1.0.2/Mirror-Styles-1.0.2.zip",
+     "map": [
+      [
+       "Mirror-Styles/plugins/",
+       "plugins/"
+      ],
+      [
+       "Mirror-Styles/scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/mirror.asi",
+    "scripts/mirror_tracker.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "more-saved-outfits-and-rename",
+   "name": "Mais roupas salvas",
+   "cat": "roupas",
+   "desc": "Até 31 conjuntos por personagem, com nome.",
+   "repo": "Vausito/more-saved-outfits-and-rename",
+   "stars": 7,
+   "license": "",
+   "version": "v1.0.1",
+   "date": "2026-12-22",
+   "works": [
+    3,
+    3
+   ],
+   "files": [
+    {
+     "name": "More-Saved-Outfits-and-Rename-1.0.1.zip",
+     "size": 172280,
+     "sha256": "2599b5827ec069fdc815ea26b94085d5acef3e55a3fb12e269caa51cc42a114f",
+     "url": "https://github.com/Vausito/more-saved-outfits-and-rename/releases/download/v1.0.1/More-Saved-Outfits-and-Rename-1.0.1.zip",
+     "map": [
+      [
+       "More-Saved-Outfits-and-Rename/plugins/",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/saved_outfits.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "extended-trunk-outfits",
+   "name": "Mais roupas no porta-malas",
+   "cat": "roupas",
+   "desc": "Guarde de 5 a 200 conjuntos no carro.",
+   "repo": "Vausito/extended-trunk-outfits",
+   "stars": 8,
+   "license": "",
+   "version": "v1.1.0",
+   "date": "2026-12-22",
+   "works": [
+    2,
+    2
+   ],
+   "files": [
+    {
+     "name": "Extended-Trunk-Outfits-1.1.0.zip",
+     "size": 112226,
+     "sha256": "a440c59bd45fea4f607ecefebd350c389786a09c764de0f0cf3f9934e01fd44e",
+     "url": "https://github.com/Vausito/extended-trunk-outfits/releases/download/v1.1.0/Extended-Trunk-Outfits-1.1.0.zip",
+     "map": [
+      [
+       "Extended-Trunk-Outfits/plugins/",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/trunk_outfits.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "persistent-makeup",
+   "name": "Maquiagem que fica",
+   "cat": "roupas",
+   "desc": "A maquiagem da Lucia não sai no banho nem dormindo.",
+   "repo": "Vausito/persistent-makeup",
+   "stars": 1,
+   "license": "",
+   "version": "v1.0.0",
+   "date": "2026-12-22",
+   "works": [
+    1,
+    1
+   ],
+   "clash": [
+    "larp-makeup-keeper"
+   ],
+   "files": [
+    {
+     "name": "Persistent-Makeup-1.0.0.zip",
+     "size": 98305,
+     "sha256": "3980f96b5c6e5cf8363db7fdab1c84d91553cfdb8bb4614c4a6c18594020a6bf",
+     "url": "https://github.com/Vausito/persistent-makeup/releases/download/v1.0.0/Persistent-Makeup-1.0.0.zip",
+     "map": [
+      [
+       "Persistent-Makeup/plugins/",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/persistent_makeup.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "larp-makeup-keeper",
+   "name": "Makeup Keeper",
+   "cat": "roupas",
+   "desc": "Outra opção para a maquiagem da Lucia ficar.",
+   "repo": "432832189/larp-makeup-keeper",
+   "stars": 1,
+   "license": "MIT",
+   "version": "v1.1.1",
+   "date": "2026-12-21",
+   "clash": [
+    "persistent-makeup"
+   ],
+   "files": [
+    {
+     "name": "makeup-keeper.asi",
+     "size": 194048,
+     "sha256": "1a6f102eecadedcfe478ced8082a3b2865133bda49ed93c527756a83767bf669",
+     "url": "https://github.com/432832189/larp-makeup-keeper/releases/download/v1.1.1/makeup-keeper.asi",
+     "map": [
+      [
+       "",
+       "plugins/makeup-keeper.asi"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "plugins/makeup-keeper.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "glove-compartment",
+   "name": "Todas as luvas",
+   "cat": "roupas",
+   "desc": "Luvas escondidas e exclusivas da história no guarda-roupa.",
+   "repo": "sjackp/glove-compartment",
+   "stars": 6,
+   "license": "",
+   "version": "v2.0.1",
+   "date": "2026-12-22",
+   "files": [
+    {
+     "name": "Glove-Compartment-v2.0.1.zip",
+     "size": 329181,
+     "sha256": "a41de98c11f3abca93de7bd0722c804ded15ffaca9365cc5541d80352fbc9b0a",
+     "url": "https://github.com/sjackp/glove-compartment/releases/download/v2.0.1/Glove-Compartment-v2.0.1.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/Gloves.dll"
+   ]
+  },
+  {
+   "id": "too-much-baggage",
+   "name": "Todas as bolsas",
+   "cat": "roupas",
+   "desc": "19 bolsas para escolher no guarda-roupa.",
+   "repo": "sjackp/Too-Much-Baggage",
+   "stars": 3,
+   "license": "",
+   "version": "v2.0.1",
+   "date": "2026-12-22",
+   "files": [
+    {
+     "name": "Too-Much-Baggage-v2.0.1.zip",
+     "size": 290946,
+     "sha256": "fc538bc86d914482f78aec26e4c4cbba4e41b228ed5157fbb61694742e07c94c",
+     "url": "https://github.com/sjackp/Too-Much-Baggage/releases/download/v2.0.1/Too-Much-Baggage-v2.0.1.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/StashBag.dll"
+   ]
+  },
+  {
+   "id": "individual-accessories",
+   "name": "Acessórios separados",
+   "cat": "roupas",
+   "desc": "Tire ou ponha chapéu e óculos de um sem mexer no outro.",
+   "repo": "amatheusrrrf-wq/Individual-Accessories",
+   "stars": 1,
+   "license": "",
+   "version": "v1.1.0",
+   "date": "2026-12-22",
+   "works": [
+    2,
+    2
+   ],
+   "note": "Só no controle.",
+   "br": true,
+   "files": [
+    {
+     "name": "Individual-Accessories-v1.1.0-PT-BR.zip",
+     "size": 107321,
+     "sha256": "b34cd8c59aedde69f84567ad2235d026b754214181ed433a61075a251b4625fe",
+     "url": "https://github.com/amatheusrrrf-wq/Individual-Accessories/releases/download/v1.1.0/Individual-Accessories-v1.1.0-PT-BR.zip",
+     "map": [
+      [
+       "",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/RodaHUD.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "trainingrate",
+   "name": "Treino mais rápido",
+   "cat": "roupas",
+   "desc": "Força, fôlego e foco sobem mais rápido e não caem.",
+   "repo": "huanyu-QAQ/TrainingRate",
+   "stars": 4,
+   "license": "MIT",
+   "version": "v1.2.2",
+   "date": "2026-12-20",
+   "works": [
+    1,
+    1
+   ],
+   "note": "Vem multiplicado de fábrica; mude no TrainingRate.ini.",
+   "files": [
+    {
+     "name": "TrainingRate-VODKA-native.zip",
+     "size": 777846,
+     "sha256": "962a974b787ba1a53cb676b3500abc4b32bc721ad5ead622ba2910e2c78158a3",
+     "url": "https://github.com/huanyu-QAQ/TrainingRate/releases/download/v1.2.2/TrainingRate-VODKA-native.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/TrainingRate.asi"
+   ]
+  },
+  {
+   "id": "protagonist-swap-mod",
+   "name": "Trocar de protagonista",
+   "cat": "roupas",
+   "desc": "Jogue a história como a Vicki, a Mandy, a Roxy ou qualquer um do elenco, cada um com as suas roupas.",
+   "repo": "Sweet-Victory/protagonist-swap-mod",
+   "stars": 207,
+   "license": "GPL-3.0",
+   "version": "v3.0",
+   "date": "2026-12-22",
+   "works": [
+    12,
+    14
+   ],
+   "keys": "F5",
+   "keysNew": "0 abre o menu; no controle, RB + seta direita",
+   "note": "São 798 MB, por causa das vozes. Antes de remover, volte a Lucia e o Jason a serem eles mesmos no menu do mod e salve o jogo.",
+   "preset": [
+    [
+     "mods/protagonist-swap.ini",
+     "",
+     "menu_key",
+     "0"
+    ]
+   ],
+   "files": [
+    {
+     "name": "protagonist-swap.dll",
+     "size": 797512256,
+     "sha256": "c6d53a21a44cd004edabd076cffbdbfcdb47d9a835858c9749fdea167d987fd1",
+     "url": "https://github.com/Sweet-Victory/protagonist-swap-mod/releases/download/v3.0/protagonist-swap.dll",
+     "map": [
+      [
+       "",
+       "mods/protagonist-swap.dll"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "mods/protagonist-swap.dll"
+   ]
+  },
+  {
+   "id": "hair-control",
+   "name": "Prender o cabelo",
+   "cat": "roupas",
+   "desc": "Prenda ou solte o cabelo na hora que quiser, e ele fica como você deixou.",
+   "repo": "Vausito/hair-control",
+   "stars": 1,
+   "license": "",
+   "version": "v1.0.0",
+   "date": "2026-12-23",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "A pé: L; ou na roda, em Roupas",
+   "files": [
+    {
+     "name": "Hair-Control-1.0.0.zip",
+     "size": 369959,
+     "sha256": "8d02f1349c4d47f06c1ef588a3964391794550bf3f617d408b93d7d07c998d76",
+     "url": "https://github.com/Vausito/hair-control/releases/download/v1.0.0/Hair-Control-1.0.0.zip",
+     "map": [
+      [
+       "Hair-Control/plugins/",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/tie_up_hair.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "gta-vi-spotify-radio",
+   "name": "Spotify na rádio",
+   "cat": "radio",
+   "desc": "O seu Spotify como estação do jogo.",
+   "repo": "c4k3ss/GTA-VI-Spotify-Radio",
+   "stars": 46,
+   "license": "MIT",
+   "version": "v0.3.3",
+   "date": "2026-12-19",
+   "works": [
+    15,
+    18
+   ],
+   "keys": "Roda da rádio + B pula a música",
+   "note": "O Lafy, que já vem no Sherex, faz o mesmo: use um dos dois.",
+   "clash": [
+    "lafy",
+    "youtube-music-radio",
+    "deezer-radio"
+   ],
+   "files": [
+    {
+     "name": "vi_radio.zip",
+     "size": 513171,
+     "sha256": "5c2dad7fb0f85a396c52df0cb9ade1db6d9668092d4ff58827868a24e534faaf",
+     "url": "https://github.com/c4k3ss/GTA-VI-Spotify-Radio/releases/download/v0.3.3/vi_radio.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/vi_radio.asi"
+   ]
+  },
+  {
+   "id": "youtube-music-radio",
+   "name": "YouTube Music na rádio",
+   "cat": "radio",
+   "desc": "As suas listas do YouTube Music como estação.",
+   "repo": "Fantastic-Dave/GTA-VI-YouTube-Music-Radio",
+   "stars": 1,
+   "license": "MIT",
+   "version": "v0.4.2",
+   "date": "2026-12-20",
+   "note": "Briga com o Lafy: use um dos dois.",
+   "clash": [
+    "lafy",
+    "gta-vi-spotify-radio",
+    "deezer-radio"
+   ],
+   "files": [
+    {
+     "name": "vi_radio.zip",
+     "size": 454707,
+     "sha256": "992ae46162b32cf9a27b2b369884eda65358febc8c52532dda38a166863771fa",
+     "url": "https://github.com/Fantastic-Dave/GTA-VI-YouTube-Music-Radio/releases/download/v0.4.2/vi_radio.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/vi_radio.asi"
+   ]
+  },
+  {
+   "id": "deezer-radio",
+   "name": "Deezer na rádio",
+   "cat": "radio",
+   "desc": "O seu Deezer como estação.",
+   "repo": "Johan0o0/GTA-VI-Deezer-Radio",
+   "stars": 1,
+   "license": "MIT",
+   "version": "v0.4.0",
+   "date": "2026-12-13",
+   "note": "Briga com o Lafy: use um dos dois.",
+   "clash": [
+    "lafy",
+    "gta-vi-spotify-radio",
+    "youtube-music-radio"
+   ],
+   "files": [
+    {
+     "name": "vi_radio.zip",
+     "size": 427254,
+     "sha256": "ac12dfaf6f3fe92fb8bed89dd8cc892cf82ae3079f74e168013ad2d376d9645d",
+     "url": "https://github.com/Johan0o0/GTA-VI-Deezer-Radio/releases/download/v0.4.0/vi_radio.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/vi_radio.asi"
+   ]
+  },
+  {
+   "id": "roda-de-radio",
+   "name": "Roda de rádio (BR)",
+   "cat": "radio",
+   "desc": "Roda de rádio no estilo do GTA V, em português.",
+   "repo": "Buzzacar0/roda-de-radio",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0",
+   "date": "2026-12-18",
+   "keys": "Segurar Z",
+   "note": "O Z também é do radar no TrueKeys.",
+   "clash": [
+    "gta6-radio-wheel"
+   ],
+   "br": true,
+   "files": [
+    {
+     "name": "roda-de-radio.zip",
+     "size": 303363,
+     "sha256": "432d12a58b445e0c42a6351161faaac175eb7519e1ae36f13afe8a2dce111925",
+     "url": "https://github.com/Buzzacar0/roda-de-radio/releases/download/v1.0/roda-de-radio.zip",
+     "map": [
+      [
+       "mods/menyooStuff/",
+       null
+      ],
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/RodaDeRadio.asi"
+   ]
+  },
+  {
+   "id": "gta6-radio-wheel",
+   "name": "Radio Wheel",
+   "cat": "radio",
+   "desc": "Roda de rádio no estilo do GTA V, com músicas e podcasts.",
+   "repo": "qub3d2/gta6-radio-wheel",
+   "stars": 4,
+   "license": "MIT",
+   "version": "v0.12.0",
+   "date": "2026-12-22",
+   "works": [
+    5,
+    5
+   ],
+   "keys": "Segurar Z",
+   "keysNew": "No carro: segurar 9",
+   "clash": [
+    "roda-de-radio"
+   ],
+   "preset": [
+    [
+     "mods/RadioWheel.ini",
+     "RadioWheel",
+     "Key",
+     "9"
+    ]
+   ],
+   "files": [
+    {
+     "name": "RadioWheel-v0.12.0.zip",
+     "size": 303119,
+     "sha256": "9faf88f573e14ba8f73535178b65c3ce640d99ce2155caf05be95f2990ba7d01",
+     "url": "https://github.com/qub3d2/gta6-radio-wheel/releases/download/v0.12.0/RadioWheel-v0.12.0.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/RadioWheel.asi"
+   ]
+  },
+  {
+   "id": "gta-vi-radio-volume",
+   "name": "Volume do rádio e do fone",
+   "cat": "radio",
+   "desc": "Muda o volume do rádio sem abrir menu.",
+   "repo": "nvianin/GTA-VI-Radio-Volume",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0.3",
+   "date": "2026-12-22",
+   "keys": "Ctrl + Page Up e Ctrl + Page Down; roda da rádio + Y",
+   "clash": [
+    "gta6-vise-mods"
+   ],
+   "files": [
+    {
+     "name": "GTA-VI-Radio-Volume-v1.0.3.zip",
+     "size": 145759,
+     "sha256": "2594886862c69527eef1aace2601945421474d4c464aad31669697328298acf9",
+     "url": "https://github.com/nvianin/GTA-VI-Radio-Volume/releases/download/v1.0.3/GTA-VI-Radio-Volume-v1.0.3.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/gta_vi_radio_volume.asi"
+   ]
+  },
+  {
+   "id": "gta6-vise-mods",
+   "name": "Volume na roda da rádio",
+   "cat": "radio",
+   "desc": "Segure a roda da rádio e mude o volume para cima e para baixo.",
+   "repo": "LoronsoDev/gta6-vise-mods",
+   "stars": 2,
+   "license": "MIT",
+   "version": "v1.2.1",
+   "date": "2026-12-20",
+   "clash": [
+    "gta-vi-radio-volume"
+   ],
+   "files": [
+    {
+     "name": "LoronsoDev-RadioVolume-1.0.1.zip",
+     "size": 100672,
+     "sha256": "b34bd16768e0239507fc0b09fa8bfaa771e6ba69e03012ff822844ecfe8174ed",
+     "url": "https://github.com/LoronsoDev/gta6-vise-mods/releases/download/v1.2.1/LoronsoDev-RadioVolume-1.0.1.zip",
+     "map": [
+      [
+       "plugins/",
+       "plugins/"
+      ],
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/RadioVolume.asi",
+    "scripts/radio_volume_ui.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "auto-indicators",
+   "name": "Seta automática",
+   "cat": "carros",
+   "desc": "A seta do carro segue a rota do GPS.",
+   "repo": "LoronsoDev/gta6-vise-mods",
+   "stars": 2,
+   "license": "MIT",
+   "version": "v1.2.1",
+   "date": "2026-12-20",
+   "files": [
+    {
+     "name": "LoronsoDev-AutoIndicators-1.0.2.zip",
+     "size": 109494,
+     "sha256": "50fecab8ef9039537cdf8cf01bd1fdf8b47e31a836677a191e59865970d77321",
+     "url": "https://github.com/LoronsoDev/gta6-vise-mods/releases/download/v1.2.1/LoronsoDev-AutoIndicators-1.0.2.zip",
+     "map": [
+      [
+       "plugins/",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/AutoIndicators.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "grooveanywhere",
+   "name": "Dançar em qualquer lugar",
+   "cat": "radio",
+   "desc": "Dance com o fone, com o rádio do carro ou com caixas de som na rua.",
+   "repo": "realdegrees/GrooveAnywhere",
+   "stars": 1,
+   "license": "MIT",
+   "version": "v1.3.0",
+   "date": "2026-12-21",
+   "works": [
+    1,
+    1
+   ],
+   "files": [
+    {
+     "name": "GrooveAnywhere.asi",
+     "size": 197120,
+     "sha256": "a8007198f338f0486a225582b393d956a5b547c8510c20138e888c51af8c7bde",
+     "url": "https://github.com/realdegrees/GrooveAnywhere/releases/download/v1.3.0/GrooveAnywhere.asi",
+     "map": [
+      [
+       "",
+       "plugins/GrooveAnywhere.asi"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "plugins/GrooveAnywhere.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "keepheadphones",
+   "name": "Fone dentro do carro",
+   "cat": "radio",
+   "desc": "O fone continua no ouvido quando você entra num carro com rádio.",
+   "repo": "realdegrees/KeepHeadphones",
+   "stars": 2,
+   "license": "MIT",
+   "version": "v1.1.0",
+   "date": "2026-12-18",
+   "works": [
+    2,
+    2
+   ],
+   "files": [
+    {
+     "name": "KeepHeadphones.asi",
+     "size": 149504,
+     "sha256": "0e5abab0eaf43104f5f5dc425c3908aa05c0c8c6b1631b5bf666a731c10cdd98",
+     "url": "https://github.com/realdegrees/KeepHeadphones/releases/download/v1.1.0/KeepHeadphones.asi",
+     "map": [
+      [
+       "",
+       "plugins/KeepHeadphones.asi"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "plugins/KeepHeadphones.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "volumetiers",
+   "name": "Volume no carro e no fone",
+   "cat": "radio",
+   "desc": "O botão de volume baixo, médio e alto da roda da rádio passa a valer no carro e no fone.",
+   "repo": "realdegrees/VolumeTiers",
+   "stars": 2,
+   "license": "MIT",
+   "version": "v1.0.0",
+   "date": "2026-12-19",
+   "works": [
+    3,
+    3
+   ],
+   "clash": [
+    "gta-vi-radio-volume"
+   ],
+   "files": [
+    {
+     "name": "VolumeTiers.asi",
+     "size": 121344,
+     "sha256": "8bc811dc6a519f6e5f5131f9c4dfbddfc165152100fe4b8e09a8812ae825b1e7",
+     "url": "https://github.com/realdegrees/VolumeTiers/releases/download/v1.0.0/VolumeTiers.asi",
+     "map": [
+      [
+       "",
+       "plugins/VolumeTiers.asi"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "plugins/VolumeTiers.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "gta6-gps-hud",
+   "name": "Setas do GPS",
+   "cat": "interface",
+   "desc": "Setas da rota no estilo dos jogos novos.",
+   "repo": "garuspl/gta6-gps-hud",
+   "stars": 17,
+   "license": "",
+   "version": "v1.6.0",
+   "date": "2026-12-17",
+   "works": [
+    5,
+    5
+   ],
+   "keys": "F7",
+   "keysNew": "L liga e desliga",
+   "preset": [
+    [
+     "plugins/GpsArrows.ini",
+     "General",
+     "ToggleKey",
+     "L"
+    ]
+   ],
+   "files": [
+    {
+     "name": "GpsArrows-v1.6.0.zip",
+     "size": 185421,
+     "sha256": "744b94855167fe3f02bb11d5c9677496ea99876082082e3e1b71c7409e202f2f",
+     "url": "https://github.com/garuspl/gta6-gps-hud/releases/download/v1.6.0/GpsArrows-v1.6.0.zip",
+     "map": [
+      [
+       "plugins/",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/GpsArrows.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "x3gps",
+   "name": "x3GPS",
+   "cat": "interface",
+   "desc": "GPS melhor: rota mais curta, sem estrada quando você quer, setas no chão e zoom do minimapa.",
+   "repo": "Alexr03/x3GPS",
+   "stars": 38,
+   "license": "MIT",
+   "version": "v0.3.2",
+   "date": "2026-12-21",
+   "works": [
+    8,
+    8
+   ],
+   "keys": "Home",
+   "keysNew": "O abre o menu",
+   "preset": [
+    [
+     "mods/x3gps.ini",
+     "x3gps",
+     "open_key",
+     "79"
+    ]
+   ],
+   "files": [
+    {
+     "name": "x3GPS-v0.3.2.zip",
+     "size": 155748,
+     "sha256": "f2b1ca49905ea244f24c0a1882f06dde471fd8f7a827b37ad6ed7d8d778bf580",
+     "url": "https://github.com/Alexr03/x3GPS/releases/download/v0.3.2/x3GPS-v0.3.2.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/x3GPS.dll"
+   ]
+  },
+  {
+   "id": "vodka-evail",
+   "name": "DriveHUD do Evail",
+   "cat": "interface",
+   "desc": "Velocímetro em quatro estilos, rota no painel e setas na rua.",
+   "repo": "evaildev/vodka-evail",
+   "stars": 21,
+   "license": "GPL-3.0",
+   "version": "v2.1.1",
+   "date": "2026-12-22",
+   "works": [
+    8,
+    9
+   ],
+   "keys": "F3",
+   "note": "O F3 também é do Sherex.",
+   "files": [
+    {
+     "name": "evail-drivehud-v2.1.1.zip",
+     "size": 720519,
+     "sha256": "582cf418da459caa64ad020e2c7eae4f8ee0cc1f665fcd7bf76709d1e54e5b91",
+     "url": "https://github.com/evaildev/vodka-evail/releases/download/v2.1.1/evail-drivehud-v2.1.1.zip",
+     "map": [
+      [
+       "*/files/drivehud.dll",
+       "mods/drivehud.dll"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/drivehud.dll"
+   ]
+  },
+  {
+   "id": "gta-vi-minimap-speedometer",
+   "name": "Velocímetro no minimapa",
+   "cat": "interface",
+   "desc": "Velocidade com a letra do próprio jogo; no avião vira altímetro.",
+   "repo": "nvianin/GTA-VI-Minimap-Speedometer",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0.3",
+   "date": "2026-12-22",
+   "files": [
+    {
+     "name": "GTA-VI-Minimap-Speedometer-v1.0.3.zip",
+     "size": 167338,
+     "sha256": "78c4c000234c9530c9149a9a20aea6cf0736be11385a17f8905a41ed983b732d",
+     "url": "https://github.com/nvianin/GTA-VI-Minimap-Speedometer/releases/download/v1.0.3/GTA-VI-Minimap-Speedometer-v1.0.3.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/gtavi_minimap_speedometer.asi"
+   ]
+  },
+  {
+   "id": "leonida-map-tracker",
+   "name": "Colecionáveis no mapa",
+   "cat": "interface",
+   "desc": "Colecionáveis e progresso no mapa e no minimapa, marcados sozinhos.",
+   "repo": "dimouch-design/Leonida-Map-Tracker",
+   "stars": 37,
+   "license": "MIT",
+   "version": "v1.37",
+   "date": "2026-12-22",
+   "works": [
+    5,
+    5
+   ],
+   "keys": "N, O, C, G e U no mapa",
+   "files": [
+    {
+     "name": "Leonida-Map-Tracker-1.37.zip",
+     "size": 4918981,
+     "sha256": "bb942f4dc9f21c17720ddbd9fafc7d34539ee8ced48a377d54ab49e67b5c8e91",
+     "url": "https://github.com/dimouch-design/Leonida-Map-Tracker/releases/download/v1.37/Leonida-Map-Tracker-1.37.zip",
+     "map": [
+      [
+       "*/mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/LeonidaNativeMap.asi"
+   ]
+  },
+  {
+   "id": "completionistvi",
+   "name": "CompletionistVI (100%)",
+   "cat": "interface",
+   "desc": "O que falta para 100%, onde está e a rota.",
+   "repo": "bigFloofster/completionistVI",
+   "stars": 6,
+   "license": "MIT",
+   "version": "v1.6.0",
+   "date": "2026-12-20",
+   "works": [
+    2,
+    2
+   ],
+   "keys": "F3; no controle, R3 + seta para baixo",
+   "note": "O F3 também é do Sherex: use pelo controle.",
+   "files": [
+    {
+     "name": "CompletionistVI-v1.6.0.zip",
+     "size": 363003,
+     "sha256": "91df14749d6fc90509387cf65788bed1bde0ea1b7e1dbfabe6e3fc2c5af892c8",
+     "url": "https://github.com/bigFloofster/completionistVI/releases/download/v1.6.0/CompletionistVI-v1.6.0.zip",
+     "map": [
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/completionist.luau",
+    "scripts/completionist_import.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "map-reveal",
+   "name": "Mapa revelado",
+   "cat": "interface",
+   "desc": "Tira a névoa do mapa e mostra os lugares.",
+   "repo": "nilszh/map-reveal",
+   "stars": 2,
+   "license": "MIT",
+   "version": "v1.0",
+   "date": "2026-12-18",
+   "keys": "Menu do VISE (LB + seta direita)",
+   "files": [
+    {
+     "name": "Map-Reveal-v1.0.zip",
+     "size": 1025169,
+     "sha256": "01501cb4a7846034aa84c5a19765fef5dff36c595a39ad666e8aa4bf627a8caa",
+     "url": "https://github.com/nilszh/map-reveal/releases/download/v1.0/Map-Reveal-v1.0.zip",
+     "map": [
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/map-reveal.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "vice-hud-meters",
+   "name": "Medidores na tela",
+   "cat": "interface",
+   "desc": "Relação do casal e ficha criminal na tela, com menu para mudar.",
+   "repo": "bwcon/vice-hud-meters",
+   "stars": 10,
+   "license": "GPL-3.0",
+   "version": "v1.2.0",
+   "date": "2026-12-20",
+   "works": [
+    3,
+    3
+   ],
+   "keys": "F12",
+   "keysNew": "I abre o menu",
+   "preset": [
+    [
+     "mods/HudMeters/HudMeters.ini",
+     "HudMeters",
+     "key",
+     "I"
+    ]
+   ],
+   "files": [
+    {
+     "name": "HudMeters-1.2.0.zip",
+     "size": 1644650,
+     "sha256": "abff63aa67e68c734c44452fac4dae40140ca19562b86e6c8ec6f0ba8bcb6937",
+     "url": "https://github.com/bwcon/vice-hud-meters/releases/download/v1.2.0/HudMeters-1.2.0.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/HudMeters.asi"
+   ]
+  },
+  {
+   "id": "status-hud",
+   "name": "Status HUD",
+   "cat": "interface",
+   "desc": "Ficha criminal e relação, com menu para editar e travar.",
+   "repo": "nilszh/status-hud",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0",
+   "date": "2026-12-20",
+   "keys": "F12 (troca em Menu key)",
+   "files": [
+    {
+     "name": "Status-HUD-v1.0.zip",
+     "size": 944503,
+     "sha256": "5e6956ca5178a525746d9a464df585901d53dd0e3faf6a93040a7ecdc75153db",
+     "url": "https://github.com/nilszh/status-hud/releases/download/v1.0/Status-HUD-v1.0.zip",
+     "map": [
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/status-hud.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "gta-vi-better-vitals",
+   "name": "Vida no estilo GTA V",
+   "cat": "interface",
+   "desc": "Vida, fôlego e foco com animação e batida do coração.",
+   "repo": "SalimLabz/GTA-VI-Better-Vitals",
+   "stars": 1,
+   "license": "GPL-3.0",
+   "version": "v2.0.0",
+   "date": "2026-12-21",
+   "keys": "Page Up",
+   "note": "O Page Up também troca a fonte do Lafy.",
+   "files": [
+    {
+     "name": "GTA-VI-Better-Vitals-2.0.0-Windows.zip",
+     "size": 590366,
+     "sha256": "1e7ac969b62a896286e605767702d51679f22c60603b69f615a80eb1cb194eef",
+     "url": "https://github.com/SalimLabz/GTA-VI-Better-Vitals/releases/download/v2.0.0/GTA-VI-Better-Vitals-2.0.0-Windows.zip",
+     "map": [
+      [
+       "payload/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/BetterVitals.asi"
+   ]
+  },
+  {
+   "id": "keepmyhud",
+   "name": "Painel sempre visível",
+   "cat": "interface",
+   "desc": "Segura o painel original na tela, item por item.",
+   "repo": "neocromicon/KeepMyHUD",
+   "stars": 1,
+   "license": "MIT",
+   "version": "v1.0.1",
+   "date": "2026-12-14",
+   "keys": "Ctrl + F7 e Ctrl + F8",
+   "keysNew": "Ctrl + K abre os ajustes, Ctrl + L liga e desliga",
+   "preset": [
+    [
+     "mods/KeepMyHUD.ini",
+     "General",
+     "MenuKey",
+     "Ctrl+K"
+    ],
+    [
+     "mods/KeepMyHUD.ini",
+     "General",
+     "ToggleKey",
+     "Ctrl+L"
+    ]
+   ],
+   "files": [
+    {
+     "name": "KeepMyHUD-1.0.1-windows-x64.zip",
+     "size": 215638,
+     "sha256": "da4a7030d6e9afbf64e85ec6258048fc118fdf817cd87803e53274db0a2d128f",
+     "url": "https://github.com/neocromicon/KeepMyHUD/releases/download/v1.0.1/KeepMyHUD-1.0.1-windows-x64.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/KeepMyHUD.dll"
+   ]
+  },
+  {
+   "id": "street-names",
+   "name": "Nome da rua",
+   "cat": "interface",
+   "desc": "Mostra a rua em que você está, como no GTA V.",
+   "repo": "DarthPotato/street-names",
+   "stars": 1,
+   "license": "MIT",
+   "version": "v0.7.0",
+   "date": "2026-12-20",
+   "files": [
+    {
+     "name": "street-names-0.7.0.zip",
+     "size": 104733,
+     "sha256": "a1ed2ce7047a486dab6df8b59b4ba7bf92b47d94ff9284d0de27fe175a8af634",
+     "url": "https://github.com/DarthPotato/street-names/releases/download/v0.7.0/street-names-0.7.0.zip",
+     "map": [
+      [
+       "asi/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/StreetNames.asi"
+   ]
+  },
+  {
+   "id": "meritline",
+   "name": "Conquistas (Meritline)",
+   "cat": "interface",
+   "desc": "Conquistas do jogo aparecendo na tela, em português.",
+   "repo": "iamdopamine/Meritline",
+   "stars": 74,
+   "license": "",
+   "version": "v1.7.0",
+   "date": "2026-12-18",
+   "works": [
+    48,
+    50
+   ],
+   "keys": "F11",
+   "note": "O F11 também é do TrueKeys.",
+   "clash": [
+    "sumonoir-achievements"
+   ],
+   "files": [
+    {
+     "name": "Achievements.dll",
+     "size": 22119424,
+     "sha256": "c427442ee025c72097449f17ba18a1e033beaed2bb46117d1950f33fcb03933d",
+     "url": "https://github.com/iamdopamine/Meritline/releases/download/v1.7.0/Achievements.dll",
+     "map": [
+      [
+       "",
+       "mods/Achievements.dll"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "mods/Achievements.dll"
+   ]
+  },
+  {
+   "id": "sumonoir-achievements",
+   "name": "Conquistas (SumoNoir)",
+   "cat": "interface",
+   "desc": "Avisos de conquista, lista e caminho para 100%.",
+   "repo": "Sumo1433/SumoNoir-Achievements",
+   "stars": 49,
+   "license": "",
+   "version": "v3.2.1",
+   "date": "2026-12-21",
+   "works": [
+    21,
+    31
+   ],
+   "clash": [
+    "meritline"
+   ],
+   "files": [
+    {
+     "name": "SumoNoir-Achievements-3.2.1.zip",
+     "size": 2223222,
+     "sha256": "9b4b2c937ef1bf7c9746c147a6390e70aee90b0f613344a60c8c79852fa7a361",
+     "url": "https://github.com/Sumo1433/SumoNoir-Achievements/releases/download/v3.2.1/SumoNoir-Achievements-3.2.1.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/Achievements.dll"
+   ]
+  },
+  {
+   "id": "gta-vi-rpc",
+   "name": "Discord: onde você está",
+   "cat": "interface",
+   "desc": "Mostra no Discord o bairro, a rua e a hora do jogo.",
+   "repo": "c4k3ss/GTA-VI-RPC",
+   "stars": 4,
+   "license": "MIT",
+   "version": "v0.4.1",
+   "date": "2026-12-19",
+   "works": [
+    1,
+    1
+   ],
+   "files": [
+    {
+     "name": "vi_rpc.zip",
+     "size": 268439,
+     "sha256": "0f3d0ca5de5334a2faa7aa1caf876b8a1baeb99ed16ef1b8441db95b6932dc51",
+     "url": "https://github.com/c4k3ss/GTA-VI-RPC/releases/download/v0.4.1/vi_rpc.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/vi_rpc.asi"
+   ]
+  },
+  {
+   "id": "removestore",
+   "name": "Sem a loja no menu",
+   "cat": "interface",
+   "desc": "Tira o botão da loja do menu de pausa.",
+   "repo": "Parkeriscoo/RemoveStore",
+   "stars": 3,
+   "license": "",
+   "version": "release",
+   "date": "2026-12-21",
+   "works": [
+    1,
+    1
+   ],
+   "files": [
+    {
+     "name": "RemoveStore.dll",
+     "size": 184320,
+     "sha256": "948072143ca6cf400ffe9e4bc9ab34852cfd10d7ccd3d422cd403a33009c7cf4",
+     "url": "https://github.com/Parkeriscoo/RemoveStore/releases/download/release/RemoveStore.dll",
+     "map": [
+      [
+       "",
+       "mods/RemoveStore.dll"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "mods/RemoveStore.dll"
+   ]
+  },
+  {
+   "id": "local-achievements",
+   "name": "Conquistas, 100% e mapa",
+   "cat": "interface",
+   "desc": "Conquistas na tela, lista do 100% que se marca sozinha e mapa do que falta, em português.",
+   "repo": "Kindeeer/local-achievements",
+   "stars": 17,
+   "license": "GPL-3.0",
+   "version": "v4.1.0",
+   "date": "2026-12-20",
+   "works": [
+    7,
+    7
+   ],
+   "keys": "F7",
+   "keysNew": "Ctrl + J, ou o botão Xbox / PS do controle",
+   "note": "As fotos dos lugares (705 MB) não vêm junto: estão na página do autor.",
+   "clash": [
+    "meritline",
+    "sumonoir-achievements"
+   ],
+   "preset": [
+    [
+     "mods/Local-interactives/local_achievements.txt",
+     "[achievements.ini]",
+     "key",
+     "Ctrl+J"
+    ]
+   ],
+   "files": [
+    {
+     "name": "local-achievements-4.1.0.zip",
+     "size": 22967962,
+     "sha256": "6890756bb70a3f0efd373ba92d0d094cfe96edb1f7ce4e3412b9bf65e63e1240",
+     "url": "https://github.com/Kindeeer/local-achievements/releases/download/v4.1.0/local-achievements-4.1.0.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/local_achievements.dll"
+   ]
+  },
+  {
+   "id": "bsvi",
+   "name": "Papel de parede e toque do celular",
+   "cat": "interface",
+   "desc": "As suas fotos, GIFs e músicas no celular do jogo, em português.",
+   "repo": "Nagatito/bsvi",
+   "stars": 5,
+   "license": "GPL-3.0",
+   "version": "v0.4.0",
+   "date": "2026-12-18",
+   "works": [
+    4,
+    5
+   ],
+   "start": "Ponha as imagens em mods\\BSVI\\Wallpapers e as músicas em mods\\BSVI\\Ringtones; escolha no app BSVI do celular.",
+   "files": [
+    {
+     "name": "BetterSettings.dll",
+     "size": 27952128,
+     "sha256": "72e2c6667482ffce428eead38aa7867349d01386d0848827be2a23c0ff82916d",
+     "url": "https://github.com/Nagatito/bsvi/releases/download/v0.4.0/BetterSettings.dll",
+     "map": [
+      [
+       "",
+       "mods/BetterSettings.dll"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "mods/BetterSettings.dll"
+   ]
+  },
+  {
+   "id": "simplecameravi",
+   "name": "Câmera livre",
+   "cat": "camera",
+   "desc": "Câmera livre com zoom, rolagem e sequência de quadros.",
+   "repo": "crxhvrd/simplecameraVI",
+   "stars": 7,
+   "license": "MIT",
+   "version": "v0.5.1",
+   "date": "2026-12-16",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "F1; no controle, RB + seta direita",
+   "keysNew": "U abre o menu",
+   "preset": [
+    [
+     "plugins/SimpleCamera.ini",
+     "Keys",
+     "MenuKey",
+     "85"
+    ]
+   ],
+   "files": [
+    {
+     "name": "SimpleCamera_0.5.1.zip",
+     "size": 866412,
+     "sha256": "7c4f72c40d23cc600d6afac9d3ad64f3074632f8847c2343d8d1d4bf45b63e91",
+     "url": "https://github.com/crxhvrd/simplecameraVI/releases/download/v0.5.1/SimpleCamera_0.5.1.zip",
+     "map": [
+      [
+       "VISE/",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/SimpleCamera.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "vice-city-fpv",
+   "name": "Drone FPV",
+   "cat": "camera",
+   "desc": "Drone de corrida de verdade em Vice City, com as provas do jogo.",
+   "repo": "bwcon/vice-city-fpv",
+   "stars": 4,
+   "license": "GPL-3.0",
+   "version": "v1.1.0",
+   "date": "2026-12-20",
+   "works": [
+    2,
+    2
+   ],
+   "keys": "F1 e F3",
+   "note": "O F3 também é do Sherex.",
+   "files": [
+    {
+     "name": "ViceCityFPV-1.1.0.zip",
+     "size": 31514277,
+     "sha256": "80b87cc7ff32efc09204c4c7196cf1703de7c5cb931e73248778e6a801f7e230",
+     "url": "https://github.com/bwcon/vice-city-fpv/releases/download/v1.1.0/ViceCityFPV-1.1.0.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/ViceCityFPV.asi"
+   ]
+  },
+  {
+   "id": "fp-drivecam",
+   "name": "Câmera viva em primeira pessoa",
+   "cat": "camera",
+   "desc": "A câmera de dentro do carro reage a curva, freada e buraco.",
+   "repo": "reqlay/fp-drivecam",
+   "stars": 7,
+   "license": "MIT",
+   "version": "v0.6.3",
+   "date": "2026-12-22",
+   "files": [
+    {
+     "name": "fp_drivecam.dll",
+     "size": 338432,
+     "sha256": "cf7395202cf005eb28953e67298e04211b70c992219dc92201e2110ff3b61c6c",
+     "url": "https://github.com/reqlay/fp-drivecam/releases/download/v0.6.3/fp_drivecam.dll",
+     "map": [
+      [
+       "",
+       "mods/fp_drivecam.dll"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "mods/fp_drivecam.dll"
+   ]
+  },
+  {
+   "id": "cinecam",
+   "name": "CineCam",
+   "cat": "camera",
+   "desc": "Controle total da câmera do carro, com setas 3D do GPS.",
+   "repo": "etaif725/CineCam",
+   "stars": 1,
+   "license": "MIT",
+   "version": "v2.0.0",
+   "date": "2026-12-21",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "F2 e F3",
+   "note": "O F3 também é do Sherex.",
+   "files": [
+    {
+     "name": "CineCam-2.0.0.zip",
+     "size": 6554416,
+     "sha256": "3a8a2e80cfbdf1dac53690c9da815f84175fbac6301ea5cb931d5db9aeac6a6d",
+     "url": "https://github.com/etaif725/CineCam/releases/download/v2.0.0/CineCam-2.0.0.zip",
+     "map": [
+      [
+       "CineCam-2.0.0/src/scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/vicecam.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "galleryexporter",
+   "name": "Exportar fotos",
+   "cat": "camera",
+   "desc": "Salva no PC as fotos da galeria do celular do jogo.",
+   "repo": "kzolka/GalleryExporter",
+   "stars": 4,
+   "license": "",
+   "version": "v1",
+   "date": "2026-12-17",
+   "works": [
+    1,
+    1
+   ],
+   "files": [
+    {
+     "name": "GalleryExporter.zip",
+     "size": 33008,
+     "sha256": "d2e9d80a9e6a8ff92693fa0daf55854ea7918d79de65d1e5dbc213cb074a9c8c",
+     "url": "https://github.com/kzolka/GalleryExporter/releases/download/v1/GalleryExporter.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/GalleryExporter.dll"
+   ]
+  },
+  {
+   "id": "gameplay-tools-mod",
+   "name": "Luz no carro e meditação",
+   "cat": "camera",
+   "desc": "Luz de preenchimento no carro, meditação rápida e carro de app pelo mapa.",
+   "repo": "Rxdey/gameplay-tools-mod",
+   "stars": 0,
+   "license": "",
+   "version": "v0.2.0",
+   "date": "2026-12-22",
+   "keys": "Ctrl + 8; T no mapa",
+   "files": [
+    {
+     "name": "gameplay-tools.zip",
+     "size": 126896,
+     "sha256": "b32068305946a8967d504bfd66ec6d5c92dd566e31aac40f7a20bfefbbe59548",
+     "url": "https://github.com/Rxdey/gameplay-tools-mod/releases/download/v0.2.0/gameplay-tools.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/gameplay-tools.asi"
+   ]
+  },
+  {
+   "id": "tamed",
+   "name": "TAMED (bichos)",
+   "cat": "vida",
+   "desc": "Cachorro, gato ou pantera do seu lado, com ordens na roda de armas.",
+   "repo": "eyedeuh/TAMED",
+   "stars": 10,
+   "license": "",
+   "version": "0.7.44-beta",
+   "date": "2026-12-20",
+   "clash": [
+    "petmenu",
+    "companion-pets-k9",
+    "companion-pets"
+   ],
+   "files": [
+    {
+     "name": "TAMED-0.7.44-beta.zip",
+     "size": 1853698,
+     "sha256": "aebdc1912b6c8b80ee585c5be1450e9451361b86d0c0e997eefb10ec5318b93c",
+     "url": "https://github.com/eyedeuh/TAMED/releases/download/0.7.44-beta/TAMED-0.7.44-beta.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/TAMED.asi"
+   ]
+  },
+  {
+   "id": "petmenu",
+   "name": "Menu de bichos",
+   "cat": "vida",
+   "desc": "Quantos bichos quiser, com nome e ordens.",
+   "repo": "donsmods-gta6/petmenu",
+   "stars": 9,
+   "license": "",
+   "version": "v3.1",
+   "date": "2026-12-18",
+   "works": [
+    5,
+    5
+   ],
+   "keys": "F4",
+   "keysNew": "J abre o menu",
+   "clash": [
+    "tamed",
+    "companion-pets-k9",
+    "companion-pets"
+   ],
+   "preset": [
+    [
+     "mods/PetMenu.ini",
+     "PetMenu",
+     "menu_key",
+     "J"
+    ]
+   ],
+   "files": [
+    {
+     "name": "PetMenu.asi",
+     "size": 286720,
+     "sha256": "6f1a678e4ceff21fad0c3a757375cac08c27f4c8aa19783cc2dd9dfd68383ba2",
+     "url": "https://github.com/donsmods-gta6/petmenu/releases/download/v3.1/PetMenu.asi",
+     "map": [
+      [
+       "",
+       "mods/PetMenu.asi"
+      ]
+     ],
+     "single": true
+    },
+    {
+     "name": "PetMenu.ini",
+     "size": 2268,
+     "sha256": "65fdab19504ca758645d3f0be1778aa908bd6b704d58ce6efaaa85e514a89995",
+     "url": "https://github.com/donsmods-gta6/petmenu/releases/download/v3.1/PetMenu.ini",
+     "map": [
+      [
+       "",
+       "mods/PetMenu.ini"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "mods/PetMenu.asi"
+   ]
+  },
+  {
+   "id": "companion-pets-k9",
+   "name": "Cão policial",
+   "cat": "vida",
+   "desc": "Cachorro que derruba suspeito, fareja droga e anda no carro.",
+   "repo": "alborlin/gta6-companion-pets",
+   "stars": 6,
+   "license": "MIT",
+   "version": "v1.3.0",
+   "date": "2026-12-18",
+   "works": [
+    4,
+    4
+   ],
+   "keys": "F6 e teclado numérico",
+   "note": "Só funciona com teclado numérico.",
+   "clash": [
+    "tamed",
+    "petmenu",
+    "companion-pets"
+   ],
+   "files": [
+    {
+     "name": "companion-pets-k9-v1.3.0.zip",
+     "size": 561361,
+     "sha256": "d8b383463ea647d8dcd21c5930dedaccbdc2313f39322c5a4a5e632a4ce12e2d",
+     "url": "https://github.com/alborlin/gta6-companion-pets/releases/download/v1.3.0/companion-pets-k9-v1.3.0.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/companion-pets.dll"
+   ]
+  },
+  {
+   "id": "companion-pets",
+   "name": "Companion Pets",
+   "cat": "vida",
+   "desc": "Cachorro, gato ou jacaré de companhia.",
+   "repo": "kadiratesdev/gta6-companion-pets",
+   "stars": 1,
+   "license": "MIT",
+   "version": "v1.0.4",
+   "date": "2026-12-14",
+   "keys": "F6 e teclado numérico",
+   "note": "Só funciona com teclado numérico.",
+   "clash": [
+    "tamed",
+    "petmenu",
+    "companion-pets-k9"
+   ],
+   "files": [
+    {
+     "name": "companion-pets-v1.0.4.zip",
+     "size": 271024,
+     "sha256": "82e2c8e21c05c5056b540115708141dab1834877672ad0e89280bfa54c4b4c0d",
+     "url": "https://github.com/kadiratesdev/gta6-companion-pets/releases/download/v1.0.4/companion-pets-v1.0.4.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/companion-pets.dll"
+   ]
+  },
+  {
+   "id": "ofhorse",
+   "name": "Cavalos",
+   "cat": "vida",
+   "desc": "Chame um cavalo, monte, trote e galope.",
+   "repo": "keiranross/Ofhorse",
+   "stars": 4,
+   "license": "GPL-3.0",
+   "version": "v1.0.0",
+   "date": "2026-12-19",
+   "keys": "H chama",
+   "files": [
+    {
+     "name": "Ofhorse-1.0.0.zip",
+     "size": 7741882,
+     "sha256": "81bf6a2e79a08070976c5a4a581ee97b4ae2efca32f98280f107d2c7caa3f4ff",
+     "url": "https://github.com/keiranross/Ofhorse/releases/download/v1.0.0/Ofhorse-1.0.0.zip",
+     "map": [
+      [
+       "scripts/",
+       "scripts/"
+      ],
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/horseride.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "gta6-easyfishing",
+   "name": "Pesca fácil",
+   "cat": "vida",
+   "desc": "A linha não arrebenta e o peixe não foge.",
+   "repo": "Koma431/GTA6-EasyFishing",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0.0",
+   "date": "2026-12-13",
+   "keys": "F6",
+   "keysNew": "Ponto (.) liga e desliga",
+   "preset": [
+    [
+     "mods/EasyFishing.ini",
+     "EasyFishing",
+     "ToggleKey",
+     "0xBE"
+    ]
+   ],
+   "files": [
+    {
+     "name": "EasyFishing-v1.0.0.zip",
+     "size": 84860,
+     "sha256": "e4b5acd146ab82e319068ea6c009e2575e0ce07dc685f5ff9c29dda82163e48d",
+     "url": "https://github.com/Koma431/GTA6-EasyFishing/releases/download/v1.0.0/EasyFishing-v1.0.0.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/EasyFishing.asi"
+   ]
+  },
+  {
+   "id": "dynamic-weather-seasons",
+   "name": "Clima e estações",
+   "cat": "vida",
+   "desc": "Clima que muda sozinho e estações do ano, com menu em português.",
+   "repo": "kGierek/dynamic-weather-seasons",
+   "stars": 2,
+   "license": "GPL-3.0",
+   "version": "0.8.3",
+   "date": "2026-12-22",
+   "keys": "F12; no controle, segurar RB + seta esquerda",
+   "files": [
+    {
+     "name": "DynamicWeatherSeasons-0.8.3.zip",
+     "size": 760853,
+     "sha256": "020985edc481a829a069514aa94f7c8c680facb715de7869712b39f22ca9644a",
+     "url": "https://github.com/kGierek/dynamic-weather-seasons/releases/download/0.8.3/DynamicWeatherSeasons-0.8.3.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/DynamicWeatherSeasons.asi"
+   ]
+  },
+  {
+   "id": "make-way",
+   "name": "Abram caminho",
+   "cat": "vida",
+   "desc": "O trânsito sai da frente quando a sua sirene está ligada.",
+   "repo": "nilszh/make-way",
+   "stars": 3,
+   "license": "MIT",
+   "version": "v1.0",
+   "date": "2026-12-18",
+   "files": [
+    {
+     "name": "Make-Way-v1.0.zip",
+     "size": 789151,
+     "sha256": "091d3fdedc47e823bb2aeafc5d6f44b7be0d052c6ff4b6c2d45e3e348b8d81e4",
+     "url": "https://github.com/nilszh/make-way/releases/download/v1.0/Make-Way-v1.0.zip",
+     "map": [
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/siren-yield.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "leonida-voices",
+   "name": "Conversar com o povo (voz)",
+   "cat": "vida",
+   "desc": "Fale no microfone e as pessoas respondem.",
+   "repo": "ssyst3mfr/leonida-voices",
+   "stars": 16,
+   "license": "",
+   "version": "v1.4.0",
+   "date": "2026-12-19",
+   "works": [
+    1,
+    1
+   ],
+   "blocked": "Precisa instalar um programa de voz e uma conta de IA à parte. Não dá para instalar com um clique."
+  },
+  {
+   "id": "vicenet",
+   "name": "ViceNet (IA nas pessoas)",
+   "cat": "vida",
+   "desc": "Pessoas que conversam, lembram e reagem.",
+   "repo": "trevaun23/ViceNET",
+   "stars": 63,
+   "license": "MIT",
+   "version": "2.2.3",
+   "date": "2026-12-22",
+   "works": [
+    0,
+    6
+   ],
+   "blocked": "Precisa instalar um programa de voz e uma conta de IA à parte. Não dá para instalar com um clique."
+  },
+  {
+   "id": "gta6-no-relationship",
+   "name": "Casal sempre bem",
+   "cat": "vida",
+   "desc": "Nada que você faça piora a relação do Jason com a Lucia.",
+   "repo": "noburuboer/gta6-no-relationship",
+   "stars": 2,
+   "license": "MIT",
+   "version": "v1.0.0",
+   "date": "2026-12-20",
+   "works": [
+    20,
+    20
+   ],
+   "clash": [
+    "gta6-relationship-editor"
+   ],
+   "files": [
+    {
+     "name": "NoRelationship-1.0.0.zip",
+     "size": 10234,
+     "sha256": "102aa7beec6a27cd2a5c429832040f3410d95c76393a633e7040148c3a344442",
+     "url": "https://github.com/noburuboer/gta6-no-relationship/releases/download/v1.0.0/NoRelationship-1.0.0.zip",
+     "map": [
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/no_relationship.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "gta6-relationship-editor",
+   "name": "Editor da relação do casal",
+   "cat": "vida",
+   "desc": "Escolha num menu como está a relação do Jason com a Lucia.",
+   "repo": "noburuboer/gta6-relationship-editor",
+   "stars": 1,
+   "license": "MIT",
+   "version": "v1.0.0",
+   "date": "2026-12-20",
+   "works": [
+    20,
+    20
+   ],
+   "keys": "Menu do VISE (LB + seta direita)",
+   "clash": [
+    "gta6-no-relationship"
+   ],
+   "files": [
+    {
+     "name": "RelationshipEditor-1.0.0.zip",
+     "size": 10444,
+     "sha256": "c9be25fe4f7253899404529fe6d5a21ff791cbed449eb92021820e8e64516eca",
+     "url": "https://github.com/noburuboer/gta6-relationship-editor/releases/download/v1.0.0/RelationshipEditor-1.0.0.zip",
+     "map": [
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "scripts/relationship_editor.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "gta6-load-where-saved",
+   "name": "Carregar onde salvou",
+   "cat": "conforto",
+   "desc": "Salve em qualquer lugar e volte bem ali, com carro, armas, hora e clima.",
+   "repo": "utachiwana/gta6-load-where-saved",
+   "stars": 3,
+   "license": "MIT",
+   "version": "v1.1.0",
+   "date": "2026-12-21",
+   "clash": [
+    "saved-spot"
+   ],
+   "files": [
+    {
+     "name": "load-where-saved-v1.1.0.zip",
+     "size": 92507,
+     "sha256": "7e2cf6e1d6f5a8e0a69c0f4dcd9adeb023851e25cf9257de5090bd72ee26a9a7",
+     "url": "https://github.com/utachiwana/gta6-load-where-saved/releases/download/v1.1.0/load-where-saved-v1.1.0.zip",
+     "map": [
+      [
+       "plugins/",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/load-where-saved.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "saved-spot",
+   "name": "Volta onde salvou (simples)",
+   "cat": "conforto",
+   "desc": "Põe você no lugar exato do último save.",
+   "repo": "xRunePT/saved-spot",
+   "stars": 1,
+   "license": "MIT",
+   "version": "1.0",
+   "date": "2026-12-19",
+   "clash": [
+    "gta6-load-where-saved"
+   ],
+   "files": [
+    {
+     "name": "saved_spot.luau",
+     "size": 46000,
+     "sha256": "371da48df020cf62f861fa58ec9255011a58ff4c8d5469f3f972c17279da2b11",
+     "url": "https://github.com/xRunePT/saved-spot/releases/download/1.0/saved_spot.luau",
+     "map": [
+      [
+       "",
+       "scripts/saved_spot.luau"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "scripts/saved_spot.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "rotating-quicksave",
+   "name": "Save rápido e automático",
+   "cat": "conforto",
+   "desc": "Um save sozinho a cada 5 minutos, com histórico de 5.",
+   "repo": "JiggsNephron/rotating-quicksave",
+   "stars": 3,
+   "license": "GPL-3.0",
+   "version": "v0.1.9",
+   "date": "2026-12-15",
+   "works": [
+    3,
+    3
+   ],
+   "keys": "F6",
+   "keysNew": "Salva sozinho a cada 5 minutos (a tecla do mod só aceita F: F6)",
+   "preset": [
+    [
+     "mods/quicksave_ring.ini",
+     "quicksave",
+     "autosave",
+     "on"
+    ]
+   ],
+   "files": [
+    {
+     "name": "rotating-quicksave-v0.1.9-win64.zip",
+     "size": 377383,
+     "sha256": "d7f963a92993c1d2567d517c78e39c29f511b57d3f784fcba76eaee5d36739ca",
+     "url": "https://github.com/JiggsNephron/rotating-quicksave/releases/download/v0.1.9/rotating-quicksave-v0.1.9-win64.zip",
+     "map": [
+      [
+       "quicksave_ring.dll",
+       "mods/quicksave_ring.dll"
+      ],
+      [
+       "quicksave_ring.ini",
+       "mods/quicksave_ring.ini"
+      ],
+      [
+       "quicksave_ring.wav",
+       "mods/quicksave_ring.wav"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/quicksave_ring.dll"
+   ]
+  },
+  {
+   "id": "more-save-slots",
+   "name": "Mais vagas de save",
+   "cat": "conforto",
+   "desc": "Mais páginas nos menus de salvar e carregar.",
+   "repo": "PorlocK-BR/More-Save-Slots",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0.0",
+   "date": "2026-12-19",
+   "br": true,
+   "files": [
+    {
+     "name": "MoreSaveSlots-v1.0.0-Windows.zip",
+     "size": 215819,
+     "sha256": "6dffe03f1eb2552523776dceae978c8dfe38ccedc1e7f04f4df7479c6c20ee29",
+     "url": "https://github.com/PorlocK-BR/More-Save-Slots/releases/download/v1.0.0/MoreSaveSlots-v1.0.0-Windows.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ],
+      [
+       "plugins/",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/MoreSaveSlots.dll",
+    "plugins/MoreSaveSlotsUI.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "safeexit",
+   "name": "Sair com segurança",
+   "cat": "conforto",
+   "desc": "O Alt + F4 abre um menu para salvar antes de sair.",
+   "repo": "hamzahadu/SafeExit",
+   "stars": 8,
+   "license": "MIT",
+   "version": "v1.0.1",
+   "date": "2026-12-16",
+   "works": [
+    2,
+    4
+   ],
+   "note": "No PortWatch só 1 de 3 pessoas disse que funciona.",
+   "files": [
+    {
+     "name": "SafeExit.dll",
+     "size": 361472,
+     "sha256": "0af4e57530efc3c1d81fe7ede9195ec9e04de77cf966f4088191eae614e8e34f",
+     "url": "https://github.com/hamzahadu/SafeExit/releases/download/v1.0.1/SafeExit.dll",
+     "map": [
+      [
+       "",
+       "mods/SafeExit.dll"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "mods/SafeExit.dll"
+   ]
+  },
+  {
+   "id": "gta6-mods",
+   "name": "NightShift (5 em 1)",
+   "cat": "conforto",
+   "desc": "Guarda os autosaves, marca segredos no mapa, limpa procurado e nocauteia sem matar.",
+   "repo": "wuruoye/GTA6-Mods",
+   "stars": 2,
+   "license": "MIT",
+   "version": "v1.0.0",
+   "date": "2026-12-13",
+   "keys": "Menu do Kerosene (RB + seta esquerda), em Addons.",
+   "files": [
+    {
+     "name": "GTA6-Mods-NightShift-Bundle-v1.0.0-win64.zip",
+     "size": 825684,
+     "sha256": "57e11e6754a4e6dcba802e488d4068074d2182313daffe7e517d744d386058e4",
+     "url": "https://github.com/wuruoye/GTA6-Mods/releases/download/v1.0.0/GTA6-Mods-NightShift-Bundle-v1.0.0-win64.zip",
+     "map": [
+      [
+       "plugins/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/AlwaysNonLethal.asi",
+    "mods/AutosaveRing.asi",
+    "mods/HiddenMapBlips.asi",
+    "mods/SaveStudio.asi",
+    "mods/WantedManager.asi"
+   ]
+  },
+  {
+   "id": "pronerestored-vi",
+   "name": "Deitar no chão",
+   "cat": "conforto",
+   "desc": "Deite e atire deitado.",
+   "repo": "ItsReaperGirl/ProneRestored-VI",
+   "stars": 7,
+   "license": "GPL-3.0",
+   "version": "v0.1.0",
+   "date": "2026-12-21",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "Z",
+   "keysNew": "A pé: vírgula (,) deita",
+   "preset": [
+    [
+     "plugins/ProneRestored.ini",
+     "Keys",
+     "Prone",
+     "0xBC"
+    ]
+   ],
+   "files": [
+    {
+     "name": "ProneRestored-0.1.0.zip",
+     "size": 120207,
+     "sha256": "06b65a24971872b3542445f488b5c052cbac8a9c54dff5fb3a717dcdf2dcf240",
+     "url": "https://github.com/ItsReaperGirl/ProneRestored-VI/releases/download/v0.1.0/ProneRestored-0.1.0.zip",
+     "map": [
+      [
+       "",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/ProneRestored.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "runanywhere",
+   "name": "Correr em qualquer lugar",
+   "cat": "conforto",
+   "desc": "Corra onde o jogo obriga a andar.",
+   "repo": "SkyJinXX/RunAnywhere",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0.1",
+   "date": "2026-12-16",
+   "keys": "F6",
+   "keysNew": "] liga e desliga",
+   "preset": [
+    [
+     "mods/RunAnywhere.ini",
+     "RunAnywhere",
+     "key",
+     "221"
+    ]
+   ],
+   "files": [
+    {
+     "name": "RunAnywhere-1.0.1.zip",
+     "size": 115020,
+     "sha256": "90f886cc2d315090328c3bd6a40dda7991badec4f9fb48ce116ceea0e9094b10",
+     "url": "https://github.com/SkyJinXX/RunAnywhere/releases/download/v1.0.1/RunAnywhere-1.0.1.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/RunAnywhere.asi"
+   ]
+  },
+  {
+   "id": "deeppockets",
+   "name": "Bolsos fundos",
+   "cat": "conforto",
+   "desc": "Tudo o que você tem numa tela: armas, roupas, itens e conjuntos.",
+   "repo": "tv7/DeepPockets",
+   "stars": 3,
+   "license": "MIT",
+   "version": "v1.7.0",
+   "date": "2026-12-19",
+   "keys": "N",
+   "files": [
+    {
+     "name": "DeepPockets-1.7.0.zip",
+     "size": 1748356,
+     "sha256": "460c016ebe12fabecf48a7c78a9be5f6d6ca3bf19a82640a614877d530569201",
+     "url": "https://github.com/tv7/DeepPockets/releases/download/v1.7.0/DeepPockets-1.7.0.zip",
+     "map": [
+      [
+       "DeepPockets-1.7.0/mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/DeepPockets.asi"
+   ]
+  },
+  {
+   "id": "gun-locker",
+   "name": "Arsenal em qualquer lugar",
+   "cat": "conforto",
+   "desc": "O armário de armas inteiro à mão, com atalhos.",
+   "repo": "shuwarida/gun-locker",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0.0",
+   "date": "2026-12-20",
+   "keys": "B abre; 1 a 0 sacam",
+   "files": [
+    {
+     "name": "gun-locker-1.0.0.zip",
+     "size": 196656,
+     "sha256": "627b1cd40ae823a5757ea61e901e54d127c185b239cf7683ccf2e5b169d9a4b3",
+     "url": "https://github.com/shuwarida/gun-locker/releases/download/v1.0.0/gun-locker-1.0.0.zip",
+     "map": [
+      [
+       "plugins/",
+       "plugins/"
+      ],
+      [
+       "scripts/",
+       "scripts/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/gun-locker.asi",
+    "scripts/gun_locker.luau"
+   ],
+   "vise": true
+  },
+  {
+   "id": "unannoyance-vi",
+   "name": "Menos chatice",
+   "cat": "conforto",
+   "desc": "Ajusta dia e noite, testemunhas, recuperação e busca da polícia.",
+   "repo": "RasyiidWho/unannoyance-vi",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v0.1.0",
+   "date": "2026-12-21",
+   "note": "Vem com tudo desligado: ligue no unannoyance.default.ini.",
+   "files": [
+    {
+     "name": "unannoyance-v0.1.0.zip",
+     "size": 712045,
+     "sha256": "9aa39e208686bc158493ec6a87acaf9e104034e4ec7b3d3274ddc536ae71e7cc",
+     "url": "https://github.com/RasyiidWho/unannoyance-vi/releases/download/v0.1.0/unannoyance-v0.1.0.zip",
+     "map": [
+      [
+       "",
+       "plugins/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "plugins/unannoyance.asi"
+   ],
+   "vise": true
+  },
+  {
+   "id": "steady-time-vi",
+   "name": "Relógio constante",
+   "cat": "conforto",
+   "desc": "A hora do jogo anda sempre no mesmo passo.",
+   "repo": "dydrmr/steady-time-vi",
+   "stars": 0,
+   "license": "GPL-3.0",
+   "version": "v1.0.0",
+   "date": "2026-12-22",
+   "files": [
+    {
+     "name": "SteadyTime-1.0.0.zip",
+     "size": 128810,
+     "sha256": "3de7fc80059e82b5ec08572539f4d833b16af5b9d8a97ecf07a3b50906e7df75",
+     "url": "https://github.com/dydrmr/steady-time-vi/releases/download/v1.0.0/SteadyTime-1.0.0.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/SteadyTime.asi"
+   ]
+  },
+  {
+   "id": "dualsense-ps5",
+   "name": "DualSense como no PS5",
+   "cat": "conforto",
+   "desc": "Vibração, alto-falante e luzes do controle do PS5, por cabo ou Bluetooth.",
+   "repo": "StuartVoid/dualsense-ps5-compatibility",
+   "stars": 37,
+   "license": "GPL-3.0",
+   "version": "v1.2.3",
+   "date": "2026-12-22",
+   "works": [
+    3,
+    3
+   ],
+   "note": "Só para quem joga com o controle do PS5.",
+   "files": [
+    {
+     "name": "dualsense-ps5.dll",
+     "size": 833024,
+     "sha256": "fc78516afdca86f932506defcd3cb4428c2ca80e0c2f47f34f0cdddbe037529b",
+     "url": "https://github.com/StuartVoid/dualsense-ps5-compatibility/releases/download/v1.2.3/dualsense-ps5.dll",
+     "map": [
+      [
+       "",
+       "mods/dualsense-ps5.dll"
+      ]
+     ],
+     "single": true
+    },
+    {
+     "name": "dualsense-ps5.ini",
+     "size": 5283,
+     "sha256": "b7a2fdb1c2b6d8275895538eb5207e0ff3c1c67493034c20ff4908dec7898733",
+     "url": "https://github.com/StuartVoid/dualsense-ps5-compatibility/releases/download/v1.2.3/dualsense-ps5.ini",
+     "map": [
+      [
+       "",
+       "mods/dualsense-ps5.ini"
+      ]
+     ],
+     "single": true
+    }
+   ],
+   "main": [
+    "mods/dualsense-ps5.dll"
+   ]
+  },
+  {
+   "id": "editor-de-mapas",
+   "name": "Editor de mapas (BR)",
+   "cat": "ferramentas",
+   "desc": "Coloque objetos, veículos e pessoas com câmera livre, em português.",
+   "repo": "Buzzacar0/editor-de-mapas",
+   "stars": 0,
+   "license": "MIT",
+   "version": "v1.0",
+   "date": "2026-12-18",
+   "keys": "F1 (troca nos ajustes)",
+   "clash": [
+    "imzmapeditor"
+   ],
+   "br": true,
+   "files": [
+    {
+     "name": "editor-de-mapas.zip",
+     "size": 529476,
+     "sha256": "899ef6cf8f13aa1a8fe7f784f137b03ac94797b5d173161f7c773232ba7e028c",
+     "url": "https://github.com/Buzzacar0/editor-de-mapas/releases/download/v1.0/editor-de-mapas.zip",
+     "map": [
+      [
+       "mods/",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/EditorDeMapas.asi"
+   ]
+  },
+  {
+   "id": "imzmapeditor",
+   "name": "IMZ Map Editor",
+   "cat": "ferramentas",
+   "desc": "O editor de mapas original, em inglês.",
+   "repo": "TheImZguy/IMZMapEditor",
+   "stars": 6,
+   "license": "MIT",
+   "version": "v1.0.2",
+   "date": "2026-12-10",
+   "works": [
+    1,
+    1
+   ],
+   "keys": "F1 (troca nos ajustes)",
+   "clash": [
+    "editor-de-mapas"
+   ],
+   "files": [
+    {
+     "name": "IMZMapEditor-v1.0.2.zip",
+     "size": 530461,
+     "sha256": "af7c5bb0e35dcda178db5151721158d3e5fc57b175d43af65a232249b40fffca",
+     "url": "https://github.com/TheImZguy/IMZMapEditor/releases/download/v1.0.2/IMZMapEditor-v1.0.2.zip",
+     "map": [
+      [
+       "",
+       "mods/"
+      ]
+     ]
+    }
+   ],
+   "main": [
+    "mods/IMZMapEditor.asi"
+   ]
+  }
+ ],
+ "packs": {
+  "jason-house": {
+   "name": "Chapter 1 - Jason House.zip",
+   "size": 283092,
+   "sha256": "1b36fc7855f8a4429cc8fbe0da952e5031c3bed8e61a2ad4ad4bfd30aaaf17d7",
+   "url": "https://raw.githubusercontent.com/isaac-btw/AmericasLauncher/9979657bd7d9046566deabe03ee2cba6ac1fcf92/saves/Chapter%201%20-%20Jason%20House.zip"
+  },
+  "ch1": {
+   "name": "Chapter 1 - Missions 1-19.zip",
+   "size": 4921755,
+   "sha256": "d1d36618773af9e412388ebb05defb5aad838e79dc9eb01fe3eb69d263bbe6d9",
+   "url": "https://raw.githubusercontent.com/isaac-btw/AmericasLauncher/9979657bd7d9046566deabe03ee2cba6ac1fcf92/saves/Chapter%201%20-%20Missions%201-19.zip"
+  },
+  "both": {
+   "name": "Chapter 2 - Can control both characters.zip",
+   "size": 2795356,
+   "sha256": "ff47a469754a1d21fc4c8a1dc2daef9d466741f38bef5550bb50130d6eb0d99a",
+   "url": "https://raw.githubusercontent.com/isaac-btw/AmericasLauncher/9979657bd7d9046566deabe03ee2cba6ac1fcf92/saves/Chapter%202%20-%20Can%20control%20both%20characters.zip"
+  },
+  "ch2": {
+   "name": "Chapter 2 - Missions 1-10.zip",
+   "size": 6310554,
+   "sha256": "27d572e5be2c87516644dd6e501ff48fdc3cbfb70fb2a6045ffa68c169f6cf5a",
+   "url": "https://raw.githubusercontent.com/isaac-btw/AmericasLauncher/9979657bd7d9046566deabe03ee2cba6ac1fcf92/saves/Chapter%202%20-%20Missions%201-10.zip"
+  },
+  "ch3s": {
+   "name": "Chapter 3 - Start.zip",
+   "size": 2802074,
+   "sha256": "b5a0cd6b0b6f1ab7dc5e31284ba4bb10812c3a3fe109d51bd5b005a05f393580",
+   "url": "https://raw.githubusercontent.com/isaac-btw/AmericasLauncher/9979657bd7d9046566deabe03ee2cba6ac1fcf92/saves/Chapter%203%20-%20Start.zip"
+  },
+  "ch3": {
+   "name": "Chapter 3 - Missions 1-5.zip",
+   "size": 7054963,
+   "sha256": "4201a38d1e0b2422fd4631a7622750c0f101de3298aef86cd5d410bc987c09ed",
+   "url": "https://raw.githubusercontent.com/isaac-btw/AmericasLauncher/9979657bd7d9046566deabe03ee2cba6ac1fcf92/saves/Chapter%203%20-%20Missions%201-5.zip"
+  },
+  "p70": {
+   "name": "%70 Story.zip",
+   "size": 1528138,
+   "sha256": "99fac601ab9a3c9beb24e23d5391688f2bd4938e9856b9cb1247464ecc980731",
+   "url": "https://raw.githubusercontent.com/isaac-btw/AmericasLauncher/9979657bd7d9046566deabe03ee2cba6ac1fcf92/saves/%2570%20Story.zip"
+  },
+  "p100": {
+   "name": "%100 Story.zip",
+   "size": 3670082,
+   "sha256": "5fa2330dedb66d5d8b688d80cae3367f8ccefce47bc3f048476cde118b4dc842",
+   "url": "https://raw.githubusercontent.com/isaac-btw/AmericasLauncher/9979657bd7d9046566deabe03ee2cba6ac1fcf92/saves/%25100%20Story.zip"
+  },
+  "modded": {
+   "name": "Modded Starter - Maxed Everything!!!!.zip",
+   "size": 570616,
+   "sha256": "b923bb4fd02f6858606c6b2ac9c32ce276469045c4627a072c307d3a4cb06692",
+   "url": "https://raw.githubusercontent.com/isaac-btw/AmericasLauncher/9979657bd7d9046566deabe03ee2cba6ac1fcf92/saves/Modded%20Starter%20-%20Maxed%20Everything%21%21%21%21.zip"
+  }
+ },
+ "saves": [
+  {
+   "id": "prisao",
+   "pack": "jason-house",
+   "slot": "0015",
+   "chapter": 1,
+   "name": "Depois da prisão, com o Jason em casa",
+   "mission": 1,
+   "percent": 1,
+   "next": "Vem a seguir: Gone Fishing."
+  },
+  {
+   "id": "gone-fishing",
+   "pack": "ch1",
+   "slot": "0002",
+   "chapter": 1,
+   "name": "Depois de Gone Fishing",
+   "mission": 2,
+   "percent": 2,
+   "next": "Vem a seguir: Gear Up."
+  },
+  {
+   "id": "pipework",
+   "pack": "ch1",
+   "slot": "0005",
+   "chapter": 1,
+   "name": "Depois de Pipework",
+   "mission": 7,
+   "percent": 8,
+   "next": ""
+  },
+  {
+   "id": "coming-home",
+   "pack": "ch1",
+   "slot": "0007",
+   "chapter": 1,
+   "name": "Depois de Coming Home",
+   "mission": 11,
+   "percent": 12,
+   "next": ""
+  },
+  {
+   "id": "iate",
+   "pack": "ch1",
+   "slot": "0010",
+   "chapter": 1,
+   "name": "Antes do iate com o Mattia (Day Release)",
+   "mission": 15,
+   "percent": 16,
+   "next": "Vem a seguir: a ida a Vice City e o iate."
+  },
+  {
+   "id": "day-release",
+   "pack": "ch1",
+   "slot": "0011",
+   "chapter": 1,
+   "name": "Depois do iate (Day Release)",
+   "mission": 16,
+   "percent": 18,
+   "next": ""
+  },
+  {
+   "id": "don-gone",
+   "pack": "ch1",
+   "slot": "0012",
+   "chapter": 1,
+   "name": "Depois de Don Gone",
+   "mission": 18,
+   "percent": 20,
+   "next": "Vem a seguir: Recalibration."
+  },
+  {
+   "id": "hospital",
+   "pack": "ch1",
+   "slot": "0013",
+   "chapter": 1,
+   "name": "Antes do hospital",
+   "mission": 19,
+   "percent": 21,
+   "next": "Vem a seguir, sem pausa: Tourist Trap, Home Sweet Home e o hospital (Discharge Time)."
+  },
+  {
+   "id": "cap2-comeco",
+   "pack": "ch2",
+   "slot": "0014",
+   "chapter": 2,
+   "name": "Começo do capítulo 2",
+   "mission": 23,
+   "percent": 25,
+   "next": "Depois de What’s in the Bag?."
+  },
+  {
+   "id": "moses",
+   "pack": "ch2",
+   "slot": "0000",
+   "chapter": 2,
+   "name": "Depois de Moses",
+   "mission": 27,
+   "percent": 30,
+   "next": ""
+  },
+  {
+   "id": "slam-dunk",
+   "pack": "ch2",
+   "slot": "0003",
+   "chapter": 2,
+   "name": "Depois de Slam Dunk",
+   "mission": 29,
+   "percent": 32,
+   "next": "Meio do capítulo 2."
+  },
+  {
+   "id": "dois",
+   "pack": "both",
+   "slot": "0001",
+   "chapter": 2,
+   "name": "Com os dois personagens livres",
+   "mission": 31,
+   "percent": 34,
+   "next": "Depois de Coffee Break: dá para trocar entre Jason e Lucia."
+  },
+  {
+   "id": "cap2-fim",
+   "pack": "ch2",
+   "slot": "0008",
+   "chapter": 2,
+   "name": "Fim do capítulo 2",
+   "mission": 32,
+   "percent": 35,
+   "next": "Vem a seguir: Checking Out, que fecha o capítulo."
+  },
+  {
+   "id": "cap3-comeco",
+   "pack": "ch3s",
+   "slot": "0015",
+   "chapter": 3,
+   "name": "Começo do capítulo 3",
+   "mission": 34,
+   "percent": 37,
+   "next": "Depois de Welcome to Vice City."
+  },
+  {
+   "id": "dubious",
+   "pack": "ch3",
+   "slot": "0010",
+   "chapter": 3,
+   "name": "Depois de Dubious Provenance",
+   "mission": 37,
+   "percent": 41,
+   "next": ""
+  },
+  {
+   "id": "mami",
+   "pack": "ch3",
+   "slot": "0014",
+   "chapter": 3,
+   "name": "Depois de Mami Knows Best",
+   "mission": 38,
+   "percent": 42,
+   "next": ""
+  },
+  {
+   "id": "boobie",
+   "pack": "ch3",
+   "slot": "0011",
+   "chapter": 3,
+   "name": "Metade do capítulo 3",
+   "mission": 44,
+   "percent": 48,
+   "next": "Depois de Boobie Time."
+  },
+  {
+   "id": "cap4",
+   "pack": "p70",
+   "slot": "0015",
+   "chapter": 4,
+   "name": "Começo do capítulo 4",
+   "mission": 62,
+   "percent": 68,
+   "next": "Depois de Company Cars. O autor chama de 70%."
+  },
+  {
+   "id": "final",
+   "pack": "p100",
+   "slot": "0015",
+   "chapter": 5,
+   "name": "História terminada",
+   "mission": 91,
+   "percent": 100,
+   "next": "Mundo livre depois do final (The End of the Road)."
+  },
+  {
+   "id": "tudo-no-maximo",
+   "pack": "modded",
+   "slot": "0000",
+   "chapter": 0,
+   "name": "Começo com tudo no máximo",
+   "mission": 2,
+   "percent": 2,
+   "next": "Save modificado: dinheiro, armas e atributos no máximo logo no início."
+  }
+ ],
+ "savesRepo": "isaac-btw/AmericasLauncher"
+}

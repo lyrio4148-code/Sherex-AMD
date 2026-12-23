@@ -17,6 +17,8 @@ mod pieces;
 mod rain;
 mod record_room;
 mod run;
+#[cfg(windows)]
+mod scripthook_host;
 mod shader;
 mod subrender;
 mod shader_manifest;

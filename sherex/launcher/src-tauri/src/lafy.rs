@@ -7,6 +7,7 @@
 //! line, `Name=link` names one; its `#` lines stay) and `state.ini` (`custom_source`, which the
 //! plugin writes itself as the player switches sources).
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -46,6 +47,96 @@ pub struct LafySettings {
     pub spotify: bool,
     pub spotify_launch: bool,
     pub youtube_auto_download: bool,
+    /// The sound (Sherex): the volume 0..100, the extra volume and the equalizer in dB, the paredão
+    /// (0..10, in the car; `paredao_always`: also on the portable speakers), how loud (0..100) and how
+    /// far (metres) the open trunk lets the sound out for the street, the remote control and whether
+    /// the button names follow what you play with (`auto`) or stay `keyboard` / `controller`. The
+    /// remote changes the first ones in the game too: the plugin writes them back to `radio.ini`.
+    pub volume: i32,
+    pub boost: i32,
+    pub eq_bass: i32,
+    pub eq_mid: i32,
+    pub eq_treble: i32,
+    pub paredao: i32,
+    pub paredao_always: bool,
+    pub street_volume: i32,
+    pub street_range: i32,
+    /// How much the paredão is felt (0..10) and what shakes with it.
+    pub shake: i32,
+    pub shake_car: bool,
+    pub shake_camera: bool,
+    pub shake_pad: bool,
+    /// How much the bass blows the hair near the car (0..20), whether the scene's wind takes part, and
+    /// how much it pulls the clothes (0..20).
+    pub wind: i32,
+    pub wind_scene: bool,
+    pub wind_clothes: i32,
+    /// How much the place you are in echoes the car's sound (0..10).
+    pub echo: i32,
+    /// The neighbours call the police: 0 never, 1 patient .. 3 short of patience.
+    pub police: i32,
+    /// People in the street who like the sound come and dance: 0 nobody .. 3 many.
+    pub crowd: i32,
+    /// The speakers in the open trunk: 0 none, 1 what fits, 2..13 one model; and whether they are turned around.
+    pub speaker_box: i32,
+    pub speaker_turn: bool,
+    pub remote: bool,
+    pub key_icons: String,
+    /// The keys, by their names in `radio.ini` ([`KEYS`]); empty: none.
+    pub keys: BTreeMap<String, String>,
+}
+
+/// The keys the launcher shows, and what each one is when nobody chose. Up to 146 they were others, which
+/// many keyboards don't have; the plugin (`renew_ini_keys`) and [`keys_of`] change those the same way.
+const KEYS: [(&str, &str); 16] = [
+    ("key_remote", "Y"),
+    ("key_windows", "\\"),
+    ("key_trunk", "DELETE"),
+    ("key_pause", ";"),
+    ("key_prev_track", "["),
+    ("key_next_track", "]"),
+    ("key_vol_down", "-"),
+    ("key_vol_up", "="),
+    ("key_next_source", "/"),
+    ("key_prev_source", ""),
+    ("key_card_up", "I"),
+    ("key_card_down", "K"),
+    ("key_card_prev", "J"),
+    ("key_card_next", "L"),
+    ("key_card_pause", "U"),
+    ("key_card_radio", "O"),
+];
+const RENEWED: [(&str, &str); 7] = [
+    ("key_pause", "PAUSE"),
+    ("key_next_track", "END"),
+    ("key_prev_track", "HOME"),
+    ("key_vol_up", "]"),
+    ("key_vol_down", "["),
+    ("key_next_source", "PGDN"),
+    ("key_prev_source", "PGUP"),
+];
+
+fn default_key(key: &str) -> &'static str {
+    KEYS.iter().find(|(k, _)| *k == key).map_or("", |(_, v)| v)
+}
+
+/// The keys an ini holds. One from before they could be chosen (no `keys_v`) gives the new defaults in the
+/// place of the old ones nobody changed.
+fn keys_of(ini: &str) -> BTreeMap<String, String> {
+    let old = ini_get(ini, "keys_v").is_none();
+    KEYS.iter()
+        .map(|(key, default)| {
+            let value = ini_get(ini, key).unwrap_or_else(|| (*default).to_owned());
+            let untouched = old && RENEWED.iter().any(|(k, was)| k == key && value.eq_ignore_ascii_case(was));
+            ((*key).to_owned(), if untouched { (*default).to_owned() } else { value })
+        })
+        .collect()
+}
+
+/// A key as `radio.ini` takes it: one letter, digit or sign, a name, or `0x` and its number. Nothing that
+/// would break the file's line.
+fn key_ok(value: &str) -> bool {
+    value.len() <= 10 && value.chars().all(|c| c.is_ascii_graphic()) && (value.len() < 2 || value.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
 fn data_dir(root: &Path) -> PathBuf {
@@ -94,6 +185,20 @@ fn ini_set(text: &str, key: &str, value: &str) -> String {
 
 fn flag(text: &str, key: &str, default: bool) -> bool {
     ini_get(text, key).map_or(default, |v| v.trim() != "0")
+}
+
+/// A number of the ini within `low..=high`, or `default` where it isn't one.
+fn number(text: &str, key: &str, default: i32, low: i32, high: i32) -> i32 {
+    let read = ini_get(text, key).and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite());
+    read.map_or(default, |v| v.round() as i32).clamp(low, high)
+}
+
+fn icons_of(value: &str) -> &'static str {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "keyboard" => "keyboard",
+        "controller" => "controller",
+        _ => "auto",
+    }
 }
 
 /// The links of a `youtube.txt` (its lines that are neither empty nor `#`).
@@ -168,6 +273,30 @@ pub fn load(root: &Path) -> Result<LafySettings> {
         spotify: flag(&ini, "spotify", true),
         spotify_launch: flag(&ini, "spotify_launch", true),
         youtube_auto_download: flag(&ini, "youtube_auto_download", true),
+        volume: number(&ini, "volume", 90, 0, 100),
+        boost: number(&ini, "music_boost", 6, 0, 15),
+        eq_bass: number(&ini, "eq_bass", 0, -12, 12),
+        eq_mid: number(&ini, "eq_mid", 0, -12, 12),
+        eq_treble: number(&ini, "eq_treble", 0, -12, 12),
+        paredao: number(&ini, "paredao", 7, 0, 10),
+        paredao_always: flag(&ini, "paredao_always", false),
+        street_volume: number(&ini, "street_volume", 65, 0, 100),
+        street_range: number(&ini, "street_range", 120, 20, 300),
+        shake: number(&ini, "shake", 6, 0, 10),
+        shake_car: flag(&ini, "shake_car", true),
+        shake_camera: flag(&ini, "shake_camera", true),
+        shake_pad: flag(&ini, "shake_pad", true),
+        wind: number(&ini, "wind", 8, 0, 20),
+        wind_scene: flag(&ini, "wind_scene", true),
+        wind_clothes: number(&ini, "wind_clothes", 10, 0, 20),
+        echo: number(&ini, "echo", 6, 0, 10),
+        police: number(&ini, "police", 2, 0, 3),
+        crowd: number(&ini, "crowd", 2, 0, 3),
+        speaker_box: number(&ini, "speaker_box", 1, 0, 13),
+        speaker_turn: flag(&ini, "speaker_turn", false),
+        remote: flag(&ini, "remote", true),
+        key_icons: icons_of(&ini_get(&ini, "key_icons").unwrap_or_default()).to_owned(),
+        keys: keys_of(&ini),
     })
 }
 
@@ -186,6 +315,44 @@ pub fn save(root: &Path, s: &LafySettings) -> Result<LafySettings> {
     ini = ini_set(&ini, "spotify", if s.spotify { "1" } else { "0" });
     ini = ini_set(&ini, "spotify_launch", if s.spotify_launch { "1" } else { "0" });
     ini = ini_set(&ini, "youtube_auto_download", if s.youtube_auto_download { "1" } else { "0" });
+    for (key, value, low, high) in [
+        ("volume", s.volume, 0, 100),
+        ("music_boost", s.boost, 0, 15),
+        ("eq_bass", s.eq_bass, -12, 12),
+        ("eq_mid", s.eq_mid, -12, 12),
+        ("eq_treble", s.eq_treble, -12, 12),
+        ("paredao", s.paredao, 0, 10),
+        ("street_volume", s.street_volume, 0, 100),
+        ("street_range", s.street_range, 20, 300),
+        ("shake", s.shake, 0, 10),
+        ("wind", s.wind, 0, 20),
+        ("wind_clothes", s.wind_clothes, 0, 20),
+        ("echo", s.echo, 0, 10),
+        ("police", s.police, 0, 3),
+        ("crowd", s.crowd, 0, 3),
+        ("speaker_box", s.speaker_box, 0, 13),
+    ] {
+        ini = ini_set(&ini, key, &value.clamp(low, high).to_string());
+    }
+    ini = ini_set(&ini, "paredao_always", if s.paredao_always { "1" } else { "0" });
+    for (key, on) in [
+        ("shake_car", s.shake_car),
+        ("shake_camera", s.shake_camera),
+        ("shake_pad", s.shake_pad),
+        ("wind_scene", s.wind_scene),
+        ("speaker_turn", s.speaker_turn),
+    ] {
+        ini = ini_set(&ini, key, if on { "1" } else { "0" });
+    }
+    ini = ini_set(&ini, "remote", if s.remote { "1" } else { "0" });
+    ini = ini_set(&ini, "key_icons", icons_of(&s.key_icons));
+    let had = keys_of(&ini);
+    for (key, _) in KEYS {
+        let chosen = s.keys.get(key).map(|v| v.trim()).filter(|v| key_ok(v));
+        let value = chosen.or(had.get(key).map(String::as_str)).unwrap_or(default_key(key)).to_owned();
+        ini = ini_set(&ini, key, &value);
+    }
+    ini = ini_set(&ini, "keys_v", "2");
     fs::write(&ini_path, ini).context("gravar o radio.ini")?;
     let yt_path = dir.join("youtube.txt");
     let old = fs::read_to_string(&yt_path).unwrap_or_default();
@@ -268,14 +435,56 @@ mod tests {
         s.start = "Local Music".into();
         s.spotify = false;
         s.youtube_auto_download = false;
+        assert_eq!((s.volume, s.boost, s.eq_bass, s.paredao), (90, 6, 0, 7));
+        assert!(s.remote && !s.paredao_always && s.key_icons == "auto");
+        assert_eq!((s.street_volume, s.street_range), (65, 120));
+        (s.street_volume, s.street_range) = (80, 999);
+        assert_eq!((s.shake, s.shake_car, s.shake_camera, s.shake_pad), (6, true, true, true));
+        (s.shake, s.shake_camera) = (12, false);
+        assert_eq!((s.wind, s.wind_scene, s.speaker_box, s.speaker_turn), (8, true, 1, false));
+        (s.wind, s.wind_scene, s.speaker_box, s.speaker_turn) = (-3, false, 99, true);
+        (s.volume, s.eq_bass, s.eq_treble, s.paredao) = (75, 8, -40, 10);
+        (s.remote, s.paredao_always) = (false, true);
+        s.key_icons = "keyboard".into();
+        assert_eq!((s.wind_clothes, s.echo, s.police, s.crowd), (10, 6, 2, 2));
+        (s.wind_clothes, s.echo, s.police, s.crowd) = (99, 0, 7, 3);
+        assert_eq!(s.keys["key_pause"], ";");
+        s.keys.insert("key_pause".into(), "0x13".into());
+        s.keys.insert("key_windows".into(), "a\r\nvolume=0".into());
         let after = save(root, &s).unwrap();
         assert!(after.installed);
         assert_eq!(after.music_dir, s.music_dir);
         assert_eq!(after.links, "Rock=https://x");
         assert_eq!(after.start, "Local Music");
         assert!(!after.spotify && !after.youtube_auto_download && after.spotify_launch);
+        assert_eq!((after.volume, after.eq_bass, after.eq_treble, after.paredao), (75, 8, -12, 10));
+        assert_eq!((after.street_volume, after.street_range), (80, 300));
+        assert_eq!((after.shake, after.shake_car, after.shake_camera, after.shake_pad), (10, true, false, true));
+        assert_eq!((after.wind, after.wind_scene, after.speaker_box, after.speaker_turn), (0, false, 13, true));
+        assert!(!after.remote && after.paredao_always && after.key_icons == "keyboard");
+        assert_eq!((after.wind_clothes, after.echo, after.police, after.crowd), (20, 0, 3, 3));
+        assert_eq!(after.keys["key_trunk"], "DELETE");
+        assert_eq!((after.keys["key_pause"].as_str(), after.keys["key_windows"].as_str()), ("0x13", "\\"));
         assert!(root.join("minhas").is_dir());
         // The package's own files are not touched.
         assert_eq!(fs::read_to_string(defaults.join("youtube.txt")).unwrap(), "# links\r\n");
+    }
+
+    #[test]
+    fn keys_from_before_become_the_new_ones() {
+        // The user's file of 22/12: nobody changed a key. And the signs that look like the file's own marks.
+        let old = "key_pause=PAUSE\r\nkey_next_track=END\r\nkey_prev_track=HOME\r\nkey_vol_up=]\r\nkey_vol_down=[\r\nkey_next_source=PGDN\r\nkey_prev_source=PGUP\r\n";
+        let k = keys_of(old);
+        let of = |n: &str| k[n].as_str();
+        assert_eq!((of("key_pause"), of("key_next_track"), of("key_prev_track")), (";", "]", "["));
+        assert_eq!((of("key_vol_up"), of("key_vol_down"), of("key_next_source"), of("key_prev_source")), ("=", "-", "/", ""));
+        let mine = keys_of("key_pause=P\r\nkey_vol_up=]\r\n");
+        assert_eq!((mine["key_pause"].as_str(), mine["key_vol_up"].as_str()), ("P", "="));
+        // Once renewed, an old name is a choice.
+        let chosen = keys_of("keys_v=2\r\nkey_pause=PAUSE\r\nkey_vol_up==\r\nkey_next_source=;\r\n");
+        assert_eq!((chosen["key_pause"].as_str(), chosen["key_vol_up"].as_str(), chosen["key_next_source"].as_str()), ("PAUSE", "=", ";"));
+        let back = ini_set("key_vol_up==\r\n", "key_vol_up", ";");
+        assert_eq!((back.as_str(), ini_get(&back, "key_vol_up").as_deref()), ("key_vol_up=;\r\n", Some(";")));
+        assert!(key_ok("") && key_ok("=") && key_ok("0xBA") && !key_ok("a b") && !key_ok("==") && !key_ok("á"));
     }
 }

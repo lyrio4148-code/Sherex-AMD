@@ -455,6 +455,11 @@ fn safe_name(label: &str) -> String {
 /// Copies the saves in `saves` into the library, unless the very same saves
 /// are already there. The new entry's folder, if one was made.
 fn store(base: &Path, saves: &Path, label: &str) -> Result<Option<PathBuf>> {
+    Ok(keep(base, saves, label)?.filter(|(_, new)| *new).map(|(entry, _)| entry))
+}
+
+/// [`store`], with the entry these saves have in the library, new or not.
+fn keep(base: &Path, saves: &Path, label: &str) -> Result<Option<(PathBuf, bool)>> {
     let found = containers(saves);
     if found.is_empty() {
         return Ok(None);
@@ -463,7 +468,7 @@ fn store(base: &Path, saves: &Path, label: &str) -> Result<Option<PathBuf>> {
     let library = base.join(LIBRARY);
     for entry in fs::read_dir(&library).into_iter().flatten().flatten() {
         if fs::read_to_string(entry.path().join("fingerprint.txt")).is_ok_and(|f| f.trim() == print) {
-            return Ok(None);
+            return Ok(Some((entry.path(), false)));
         }
     }
     let stamp = crate::logshare::local_stamp();
@@ -477,7 +482,60 @@ fn store(base: &Path, saves: &Path, label: &str) -> Result<Option<PathBuf>> {
     write(&found, &entry.join(TITLE).join("saves"))?;
     fs::write(entry.join("fingerprint.txt"), &print)?;
     fs::write(entry.join("origem.txt"), format!("{}\r\n", saves.display()))?;
-    Ok(Some(entry))
+    Ok(Some((entry, true)))
+}
+
+/// In the library: the name of the entry that is the player's own save, the one "Voltar para o meu save" brings back.
+const MINE: &str = "meu-save.txt";
+/// In the library: the story save in use (its id in the store); no file: the player's own save is in use.
+const BORROWED: &str = "save-da-loja.txt";
+
+/// Sherex AMD 3.0.28: the first card of the save store.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mine {
+    /// The save in use.
+    pub current: Option<Source>,
+    /// The kept copy of the player's own save.
+    pub kept: Option<Source>,
+    /// The story save in use, by its id in the store.
+    pub borrowed: Option<String>,
+}
+
+fn kept_entry(base: &Path) -> Option<PathBuf> {
+    let library = base.join(LIBRARY);
+    let name = fs::read_to_string(library.join(MINE)).ok()?;
+    let entry = library.join(name.trim());
+    (!name.trim().is_empty() && !name.contains(['/', '\\']) && entry.is_dir()).then_some(entry)
+}
+
+fn borrowed(base: &Path) -> Option<String> {
+    fs::read_to_string(base.join(LIBRARY).join(BORROWED)).ok().map(|id| id.trim().to_owned())
+}
+
+pub fn mine(data_dir: &Path, base: &Path) -> Mine {
+    let kept = kept_entry(base).and_then(|entry| {
+        let label = entry.file_name()?.to_string_lossy().into_owned();
+        summary(&entry.join(TITLE).join("saves"), label, "library")
+    });
+    Mine { current: summary(&current_saves(data_dir), "Sherex".into(), "current"), kept, borrowed: borrowed(base) }
+}
+
+/// Keeps the save in use in the library as the player's own.
+pub fn keep_mine(data_dir: &Path, base: &Path) -> Result<Mine> {
+    let Some((entry, _)) = keep(base, &current_saves(data_dir), "meu save")? else {
+        bail!("ainda não há save do jogo para guardar");
+    };
+    let library = base.join(LIBRARY);
+    fs::write(library.join(MINE), entry.file_name().unwrap_or_default().to_string_lossy().as_bytes())?;
+    let _ = fs::remove_file(library.join(BORROWED));
+    Ok(mine(data_dir, base))
+}
+
+/// The player's own save back in use; the one it replaces goes to the library.
+pub fn back_to_mine(data_dir: &Path, base: &Path) -> Result<Used> {
+    let entry = kept_entry(base).context("não há um backup do seu save guardado")?;
+    use_save(&entry.join(TITLE).join("saves"), data_dir, base)
 }
 
 #[derive(Debug, Serialize)]
@@ -515,14 +573,45 @@ pub struct Used {
 /// Puts the saves in `source` (a `saves` folder) in place of the current
 /// ones, which go to the library first.
 pub fn use_save(source: &Path, data_dir: &Path, base: &Path) -> Result<Used> {
-    let current = current_saves(data_dir);
-    if same(source, &current) {
+    if same(source, &current_saves(data_dir)) {
         bail!("This is already the save in use.");
     }
     let found = containers(source);
     if found.is_empty() {
         bail!("No game saves in {}", source.display());
     }
+    let used = swap(found, data_dir, base)?;
+    // Chosen by the player among their saves: from here on this one is theirs.
+    let _ = fs::remove_file(base.join(LIBRARY).join(BORROWED));
+    Ok(used)
+}
+
+/// The profile's settings (camera, controls, sound): the player's own, never a downloaded save's.
+const PROFILE: &str = "SettingsProfileSettings";
+
+/// Sherex AMD 3.0.28: a point of the story from the store: only the save `slot` (`SARC0015`) and the player's record of
+/// the pack in `source` go in place of the current save (which goes to the library first), and the settings of the
+/// current profile stay.
+pub fn use_point(source: &Path, slot: &str, id: &str, data_dir: &Path, base: &Path) -> Result<Used> {
+    let mut found = containers(source);
+    found.retain(|c| c.name == slot || c.name == "Player");
+    if !found.iter().any(|c| c.name == slot) {
+        bail!("o pacote baixado não tem o save esperado ({slot})");
+    }
+    found.extend(containers(&current_saves(data_dir)).into_iter().filter(|c| c.name == PROFILE));
+    // The player's own save is kept as such even when they never pressed the button; a story save in use is not theirs.
+    if borrowed(base).is_none() && summary(&current_saves(data_dir), String::new(), "current").is_some_and(|s| s.slots > 0) {
+        keep_mine(data_dir, base).context("Keeping your save in the library")?;
+    }
+    let used = swap(found, data_dir, base)?;
+    fs::create_dir_all(base.join(LIBRARY))?;
+    fs::write(base.join(LIBRARY).join(BORROWED), id)?;
+    Ok(used)
+}
+
+/// `found` in place of the current saves, kept in the library first.
+fn swap(found: Vec<Container>, data_dir: &Path, base: &Path) -> Result<Used> {
+    let current = current_saves(data_dir);
     let backup = store(base, &current, "antes da troca").context("Keeping the current save in the library")?;
 
     let title = data_dir.join(TITLE);
@@ -613,6 +702,44 @@ mod tests {
         assert_eq!(fs::read(story.join("0")).unwrap(), b"story");
         assert_eq!(parse_manifest(&fs::read(story.join(MANIFEST)).unwrap()).unwrap(), ["SARC0001", "", "data", "meta"]);
         assert!(root.join(container_folder("Player")).join("v1").join("0").is_file());
+    }
+
+    #[test]
+    fn a_point_of_the_story_keeps_the_players_settings_and_save() {
+        let temp = tempfile::tempdir().unwrap();
+        let (data, base, pack) = (temp.path().join("sherex"), temp.path().join("launcher"), temp.path().join("pack"));
+        let put = |saves: &Path, name: &str, text: &[u8]| {
+            version(&saves.join(USER).join(SCID).join(container_folder(name)), 3, name, &[("data", text)]);
+        };
+        let mine = current_saves(&data);
+        put(&mine, "SARC0015", b"mine");
+        put(&mine, PROFILE, b"my keys");
+        for (name, text) in [("SARC0010", "yacht"), ("SARC0011", "after"), ("Player", "p"), (PROFILE, "theirs")] {
+            put(&pack.join("Saves"), name, text.as_bytes());
+        }
+        assert!(use_point(&pack, "SARC0042", "x", &data, &base).is_err());
+        assert_eq!(containers(&mine).len(), 2, "nothing moved");
+        let used = use_point(&pack, "SARC0010", "iate", &data, &base).unwrap();
+        assert_eq!((used.containers, used.slots), (3, 1));
+        let now = containers(&mine);
+        let text = |name: &str| fs::read(&now.iter().find(|c| c.name == name).unwrap().blobs[0].1).unwrap();
+        assert_eq!((text("SARC0010"), text(PROFILE)), (b"yacht".to_vec(), b"my keys".to_vec()));
+        assert!(used.backup.is_none(), "kept as the player's own before the swap");
+        assert_eq!(super::mine(&data, &base).borrowed.as_deref(), Some("iate"));
+
+        // Another point: what comes back is still the player's save, not the first point's.
+        use_point(&pack, "SARC0011", "depois", &data, &base).unwrap();
+        back_to_mine(&data, &base).unwrap();
+        let now = containers(&mine);
+        assert_eq!(fs::read(&now.iter().find(|c| c.name == "SARC0015").unwrap().blobs[0].1).unwrap(), b"mine");
+        assert!(!now.iter().any(|c| c.name == "SARC0010"));
+        let card = super::mine(&data, &base);
+        assert!(card.borrowed.is_none() && card.kept.is_some_and(|k| k.slots == 1));
+
+        // The button: the save as it is now becomes the one to come back to.
+        put(&mine, "SARC0002", b"later");
+        assert_eq!(keep_mine(&data, &base).unwrap().kept.unwrap().slots, 2);
+        assert!(keep_mine(&temp.path().join("nothing"), &base).is_err());
     }
 
     #[test]

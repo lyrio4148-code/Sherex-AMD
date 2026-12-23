@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::{CStr, c_char, c_void};
 use std::os::windows::fs::FileExt;
 use std::os::windows::io::FromRawHandle;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -40,6 +40,7 @@ mod inflate_cache;
 mod scratch;
 mod stats;
 mod store;
+mod trocas;
 
 use scratch::Scratch;
 use stats::{Phase, Served, Stamp};
@@ -162,7 +163,9 @@ extern "system" fn open_file(_: Factory, path: *const u16, iid: *const Guid, out
     // SAFETY: a handle we just opened and nobody else owns.
     let file = unsafe { std::fs::File::from_raw_handle(handle) };
     let id = store::FileId::of(&name, &file);
-    let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), File::new(file, id));
+    let mut state = File::new(file, id);
+    state.troca = trocas::do_arquivo(&name);
+    let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), state);
     put(out, file)
 }
 
@@ -312,6 +315,8 @@ struct File {
     /// What the decoded-result store knows it by (`None`: its size and
     /// time could not be read; nothing of it is stored).
     id: Option<store::FileId>,
+    /// Sherex (21/12): the pieces of this file a swap pack replaces ([`trocas`]; `None`: none).
+    troca: Option<&'static trocas::Pedacos>,
 }
 
 impl File {
@@ -326,6 +331,7 @@ impl File {
             readers: Mutex::new(Vec::new()),
             no_readers: AtomicBool::new(false),
             id,
+            troca: None,
         }
     }
 
@@ -755,6 +761,8 @@ fn scheduler() -> Option<&'static Scheduler> {
             ecores,
             explicit.is_some(),
         );
+        // An A/B of the helpers starts the most it asks for; the others sleep (`READERS`).
+        let burst = AB.get_or_init(ab_asked).as_ref().map_or(burst, |ab| ab.readers[0].max(ab.readers[1]).saturating_sub(workers));
         let mut slot = 0;
         let (started, burst_started) = spawn_workers(workers, burst, |i, helper| {
             let name = if helper { format!("dstorage burst {i}") } else { format!("dstorage {i}") };
@@ -780,10 +788,66 @@ fn scheduler() -> Option<&'static Scheduler> {
             burst = burst_started,
             "dstorage: workers"
         );
+        READERS.store(started + burst_started, Relaxed);
         #[cfg(feature = "diagnostics")]
         larp_gpu::on_report(stats::report);
+        #[cfg(not(feature = "diagnostics"))]
+        if stats::enabled() {
+            larp_gpu::on_every_report(stats::release_report);
+        }
         Some(scheduler)
     })
+}
+
+/// Readers at work now: every one started, or an A/B's (`SHEREX_AB_READERS`).
+static READERS: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+fn readers_now() -> usize {
+    READERS.load(Relaxed)
+}
+
+/// Sherex (test 142): `SHEREX_AB_READERS=4,6`: the readers in turns inside one session, primaries and
+/// helpers together, changed every `SHEREX_AB_MINUTES` (3), with the counts printed at each change: two
+/// sessions never load the same places. Only the helpers change (below normal priority, asleep unless
+/// reads wait), so the primaries keep the engine's own count.
+struct ReadersAb {
+    readers: [usize; 2],
+    every: Duration,
+    since: Mutex<Option<Instant>>,
+}
+
+static AB: OnceLock<Option<ReadersAb>> = OnceLock::new();
+
+fn ab_asked() -> Option<ReadersAb> {
+    let (readers, every) = ab_parsed(
+        std::env::var("SHEREX_AB_READERS").ok().as_deref(),
+        std::env::var("SHEREX_AB_MINUTES").ok().as_deref(),
+    )?;
+    stats::enabled().then_some(ReadersAb { readers, every, since: Mutex::new(None) })
+}
+
+fn ab_parsed(readers: Option<&str>, minutes: Option<&str>) -> Option<([usize; 2], Duration)> {
+    let (a, b) = readers?.split_once(',')?;
+    let count = |n: &str| n.trim().parse::<usize>().ok().filter(|n| (1..=16).contains(n));
+    let minutes = minutes.and_then(|m| m.trim().parse::<u64>().ok()).filter(|m| *m != 0).unwrap_or(3);
+    Some(([count(a)?, count(b)?], Duration::from_secs(minutes * 60)))
+}
+
+/// With each report: whether the counts so far are to be printed because the readers just changed.
+fn ab_tick() -> bool {
+    let Some(ab) = AB.get().and_then(Option::as_ref) else { return false };
+    let mut since = ab.since.lock().unwrap_or_else(|e| e.into_inner());
+    if since.is_some_and(|at| at.elapsed() < ab.every) {
+        return false;
+    }
+    let next = if since.is_some() && readers_now() == ab.readers[0] { ab.readers[1] } else { ab.readers[0] };
+    *since = Some(Instant::now());
+    READERS.store(next, Relaxed);
+    if let Some(scheduler) = scheduler() {
+        scheduler.work.notify_all();
+    }
+    tracing::info!(readers = next, "A/B (Sherex 142): disk readers now {next}");
+    true
 }
 
 impl Scheduler {
@@ -913,6 +977,11 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
     let _ = set_worker_priority(base, burst);
     let mut lanes = scheduler.lock();
     loop {
+        // An A/B's helper out of its turn sleeps; every Submit wakes all (`READERS`).
+        if burst && reader >= readers_now() && current == base {
+            lanes = scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
+            continue;
+        }
         let mut job = match lanes.start_for(burst, guard, &scheduler.work) {
             Some(job) => job,
             None => {
@@ -1713,6 +1782,22 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
     if request.source.is_null() || request.destination.is_null() {
         return Err(fail(E_INVALIDARG, "no source or destination"));
     }
+    // Sherex (21/12): a piece a swap pack replaces (`trocas`, the PengVIn's UNOPACK1 packs, matched by the
+    // request's offset and final size like the PengVIn's read hook) comes from the pack: nothing is read or decoded.
+    if let Some(file) = request.file_source() {
+        // SAFETY: a file object we created; the title keeps it open until the request completes.
+        let troca = unsafe { &*file }.state.troca;
+        if let Some(bytes) = troca.and_then(|p| p.get(&(request.offset, request.destination_size))) {
+            let served = write_decoded(request, into, None, |out| {
+                out.copy_from_slice(bytes);
+                Ok(bytes.len())
+            });
+            if served.is_ok() {
+                trocas::trocado(request.offset, request.destination_size);
+            }
+            return served;
+        }
+    }
     let bc = ((options & BCPACK) >> 1) as u8;
     let size = request.destination_size as usize;
     if options & (ZLIB | BCPACK) == 0 {
@@ -2224,6 +2309,102 @@ pub(crate) fn module() -> HleModule {
 #[cfg(test)]
 mod queue_tests {
     use super::*;
+
+    /// The title's own calls, with real reads: every read of both turns of an A/B lands and its status entry
+    /// is written, no more readers run than the turn's, and all of the larger turn's do.
+    #[test]
+    fn an_ab_of_readers_serves_every_read_in_both_turns() {
+        const CHILD: &str = "SHEREX_TEST_AB_READERS";
+        if std::env::var_os(CHILD).is_none() {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+                .env(CHILD, "1")
+                .env("SHEREX_DSTORAGE_STATS", "1")
+                .env("SHEREX_AB_READERS", "3,6")
+                .env_remove("LARP_DSTORAGE_WORKERS")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed;"),
+                "{stdout}{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        const READ: usize = 256 << 10;
+        const READS: usize = 1500;
+        let path = std::env::temp_dir().join(format!("sherex-ab-{}.bin", std::process::id()));
+        let bytes: Vec<u8> = (0..READ * 64).map(|i| (i / READ) as u8 ^ (i % 251) as u8).collect();
+        std::fs::write(&path, &bytes).unwrap();
+        let handle = std::fs::File::open(&path).unwrap();
+        let id = store::FileId::of(&path.to_string_lossy(), &handle).unwrap();
+        let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), File::new(handle, Some(id)));
+        let factory = std::ptr::null();
+        let iid = std::ptr::null();
+        let (mut queue, mut array): (*mut c_void, *mut c_void) = (std::ptr::null_mut(), std::ptr::null_mut());
+        let desc = QueueDesc { source_type: 0, capacity: 4159, priority: 0, name: std::ptr::null(), unknown: 1 };
+        assert_eq!(create_queue(factory, &desc, iid, (&raw mut queue).cast()), S_OK);
+        assert_eq!(create_status_array(factory, 1, std::ptr::null(), iid, (&raw mut array).cast()), S_OK);
+        let (queue, array): (QueueRef, Array) = (queue.cast(), array.cast());
+        let mut out = vec![0u8; READ * 64];
+        let mut most = [0; 2];
+        for (turn, most) in most.iter_mut().enumerate() {
+            // The first look starts the first turn, the second is made due.
+            if turn == 1 {
+                *AB.get().unwrap().as_ref().unwrap().since.lock().unwrap() =
+                    Instant::now().checked_sub(Duration::from_secs(181));
+            }
+            if turn == 0 {
+                assert!(stats::release_line().is_none(), "nothing was read yet");
+            } else {
+                // The change of readers prints the turn that ends.
+                let line = stats::release_line().expect("the first turn's counts");
+                println!("{line}");
+                assert!(line.contains("readers=3 ") && line.contains(&format!("requests={READS} mb=393 ")), "{line}");
+                assert!(line.contains(&format!("({READS}) ready=median")) && line.contains(" failed=0 "), "{line}");
+            }
+            assert!(!ab_tick(), "the turn was not taken");
+            out.fill(0);
+            for i in 0..READS {
+                let at = i % 64 * READ;
+                let request = Request {
+                    source: file.cast_const().cast(),
+                    offset: at as u64,
+                    destination: out[at..].as_mut_ptr().cast(),
+                    ..test_req(READ as u32, 0)
+                };
+                enqueue_request(queue, &request);
+            }
+            enqueue_status(queue, array, 0);
+            submit(queue);
+            let since = Instant::now();
+            while !is_complete(array, 0) {
+                let running = scheduler().unwrap().lock().lanes.values().map(|l| l.running.len()).sum::<usize>();
+                *most = running.max(*most);
+                assert!(since.elapsed() < Duration::from_secs(20), "reads left waiting in turn {turn}");
+                std::thread::yield_now();
+            }
+            assert_eq!(status_result(array, 0), S_OK);
+            assert!(out == bytes, "turn {turn}: other bytes than the file's");
+        }
+        close(queue);
+        release::<File>(file.cast());
+        std::fs::remove_file(&path).unwrap();
+        let workers = scheduler().unwrap().lock().primary_workers;
+        assert_eq!(most, [workers.max(3), workers.max(6)], "most readers at once in each turn");
+    }
+
+    #[test]
+    fn an_ab_of_readers_needs_two_counts_and_defaults_to_three_minutes() {
+        let three = Duration::from_secs(180);
+        assert_eq!(ab_parsed(Some("4, 6"), None), Some(([4, 6], three)));
+        assert_eq!(ab_parsed(Some("4,6"), Some("5")), Some(([4, 6], Duration::from_secs(300))));
+        assert_eq!(ab_parsed(Some("4,6"), Some("0")), Some(([4, 6], three)));
+        for bad in [None, Some(""), Some("4"), Some("4,x"), Some("0,4"), Some("4,99")] {
+            assert_eq!(ab_parsed(bad, None), None, "{bad:?}");
+        }
+    }
 
     #[test]
     fn worker_priority_defaults_to_normal() {
@@ -3452,6 +3633,36 @@ mod queue_tests {
             }
             mips::landed(into, expected.is_ok());
         }
+        release::<File>(file.cast());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_swapped_piece_comes_from_the_pack_not_the_file() {
+        let path = std::env::temp_dir().join(format!("larp-dstorage-troca-{}.bin", std::process::id()));
+        std::fs::write(&path, b"0123456789abcdef").unwrap();
+        let mut state = File::new(std::fs::File::open(&path).unwrap(), None);
+        let mut pieces = trocas::Pedacos::new();
+        pieces.insert((4, 4), b"UNO!".to_vec().into_boxed_slice());
+        state.troca = Some(Box::leak(Box::new(pieces)));
+        let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), state);
+        let mut out = [0u8; 4];
+        // A zlib request the pack replaces: nothing is read or inflated (the file is not zlib at all).
+        let swapped = Request {
+            destination: out.as_mut_ptr().cast(),
+            source: file.cast_const(),
+            offset: 4,
+            ..test_req(4, ZLIB)
+        };
+        assert!(matches!(execute(&swapped, Some(&Destination::Title)), Ok(Served::Decoded)));
+        assert_eq!(&out, b"UNO!");
+        // Another offset, or the same offset with another size: the usual read.
+        let plain = Request { offset: 8, options: 0, ..swapped };
+        assert!(matches!(execute(&plain, Some(&Destination::Title)), Ok(Served::Plain)));
+        assert_eq!(&out, b"89ab");
+        let other_size = Request { offset: 4, options: 0, destination_size: 3, source_size: 3, ..swapped };
+        assert!(matches!(execute(&other_size, Some(&Destination::Title)), Ok(Served::Plain)));
+        assert_eq!(&out, b"456b");
         release::<File>(file.cast());
         std::fs::remove_file(path).unwrap();
     }

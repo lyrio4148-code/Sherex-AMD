@@ -1,4 +1,4 @@
-//! Intel XeSS frame generation (`LARP_XESS_FG=<2..4>`, the multiplier: 2x to 4x, within what the card offers) from
+//! Intel XeSS frame generation (`LARP_XESS_FG=<2..6>`, the multiplier: 2x to 6x, within what the card offers) from
 //! Intel's `libxess_fg.dll` and `libxell.dll` in `LARP_XESS_PATH`. Unlike [`crate::dlssfg`], whose own pacer shows
 //! the frames it generates, XeSS FG is a swap chain: Intel's proxy is made in place of ours ([`swap_chain`]) and
 //! generates and paces the frames itself at each present. It needs Intel's latency library (XeLL) beside it, whose
@@ -162,18 +162,19 @@ struct Api {
 static API: OnceLock<Result<Api, String>> = OnceLock::new();
 static VERSION: OnceLock<String> = OnceLock::new();
 
+/// Sherex: a multiplier as `LARP_XESS_FG` gives it (2 to 6, with or without an `x`); anything else is
+/// off. Past 2x on an AMD or NVIDIA card it takes [`crate::streamline::load_optiscaler`]'s plugin; what
+/// Intel's library then offers is still the most that is used ([`build`]).
+fn parse_asked(value: &str) -> u32 {
+    value.trim().trim_end_matches(['x', 'X']).parse().ok().filter(|n| (2..=6).contains(n)).unwrap_or(0)
+}
+
 /// The multiplier asked for (`LARP_XESS_FG` or `settings.ini` `frame_generator = xess`:
-/// 2 to 4; anything else: off).
+/// 2 to 6; anything else: off).
 fn asked() -> u32 {
     static ASKED: OnceLock<u32> = OnceLock::new();
     *ASKED.get_or_init(|| match std::env::var("LARP_XESS_FG") {
-        Ok(v) if !v.trim().is_empty() => v
-            .trim()
-            .trim_end_matches(['x', 'X'])
-            .parse()
-            .ok()
-            .filter(|n| (2..=4).contains(n))
-            .unwrap_or(0),
+        Ok(v) if !v.trim().is_empty() => parse_asked(&v),
         _ => crate::dlssfg::asked_xess_multiplier(),
     })
 }
@@ -784,6 +785,13 @@ mod tests {
         for id in [0, 1, u32::MAX, 0] {
             assert!(claim_sleep(&mut slept, id));
             assert!(!claim_sleep(&mut slept, id));
+        }
+    }
+
+    #[test]
+    fn two_to_six_times_can_be_asked_for() {
+        for (text, asked) in [("2", 2), ("3x", 3), ("4X", 4), (" 5x ", 5), ("6", 6), ("1", 0), ("7", 0), ("off", 0)] {
+            assert_eq!(parse_asked(text), asked, "{text}");
         }
     }
 

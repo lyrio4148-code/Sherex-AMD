@@ -1,0 +1,24 @@
+SHEREXXX 3.0.28
+===============
+
+COMO COMEÇAR
+  1. Extraia a pasta inteira (não abra de dentro do zip).
+  2. Abra o sherex-launcher.exe.
+  3. Na primeira vez ele pede a pasta do seu jogo e baixa o que faltar com um clique.
+  4. Aperte Jogar. A primeira abertura demora mais: o jogo prepara as imagens da sua placa.
+
+O QUE JÁ VEM JUNTO
+  Kerosene (menu de mods) e Lafy Music (as suas músicas na rádio do carro). Ligue e desligue em Mods.
+
+O RESTO ESTÁ NA LOJA
+  Em Mods > Loja: carros, marcas reais, polícia, zumbis, casas, co-op local e muito mais. Um clique baixa e
+  instala; outro desliga. Em Saves dá para guardar o seu save e baixar saves de outros pontos da história.
+
+AS TECLAS estão no arquivo TECLAS-DOS-MODS.txt.
+
+DEU PROBLEMA?
+  Mods > Instalados > Resetar todos os mods deixa tudo como recém-instalado (o seu save fica).
+  Se a placa de vídeo travar, reinicie o PC antes de abrir o jogo de novo.
+
+O Motor Sherex é feito a partir da VODKA (GPL-3.0). Licenças e créditos na pasta licencas.
+Projeto de fãs, sem ligação com a Rockstar Games nem com a Take-Two. Você precisa ter o seu próprio jogo.

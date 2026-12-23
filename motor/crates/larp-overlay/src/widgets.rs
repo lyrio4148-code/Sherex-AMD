@@ -4,7 +4,7 @@ use crate::canvas::Canvas;
 use crate::geometry::{Point, Rect};
 use crate::text::{self, Face, TextStyle};
 use crate::theme::{Rgb, Theme};
-use crate::{KeyHint, Vram};
+use crate::{KeyHint, Paint, Size, Vram};
 
 const CONTROL_RADIUS: f32 = 7.0;
 const BORDER: f32 = 1.0;
@@ -18,57 +18,23 @@ fn centered(canvas: &mut Canvas, rect: Rect, label: &str, style: TextStyle, colo
     canvas.text(Point::new(x, y), &label, style, colour);
 }
 
-/// The VODKA mark, a rounded square `size` wide.
+/// Sherex AMD's mark, a rounded square `size` wide with an S (it took the place of VODKA's mark; VODKA keeps its
+/// credit in the panels' version text).
 pub fn logo(canvas: &mut Canvas, theme: &Theme, at: Point, size: f32) {
-    // Keep the two closed paths in the original SVG's coordinates.
-    enum Edge {
-        Line(i16, i16),
-        Quad(i16, i16, i16, i16),
-    }
-    use Edge::{Line, Quad};
-    const SQUARE: &[Edge] = &[
-        Line(588, 630), Quad(588, 545, 673, 545), Line(863, 545), Quad(948, 545, 948, 630),
-        Line(948, 823), Quad(948, 908, 863, 908), Line(673, 908), Quad(588, 908, 588, 823),
-    ];
-    const GLYPH: &[Edge] = &[
-        Line(622, 644), Quad(615, 621, 636, 621), Line(690, 621), Quad(708, 621, 715, 640),
-        Line(766, 780), Line(825, 655), Quad(852, 585, 916, 612), Quad(929, 619, 922, 632),
-        Quad(858, 618, 835, 671), Quad(882, 637, 907, 666), Quad(868, 655, 814, 716),
-        Quad(865, 681, 893, 696), Quad(853, 696, 798, 766), Quad(830, 734, 875, 732),
-        Line(818, 841), Quad(807, 861, 790, 861), Line(749, 861), Quad(721, 861, 708, 831),
-    ];
-    const STEPS: usize = 8;
+    logo_in(canvas, theme, &[], at, size);
+}
+
+/// The mark with its square in the colours of `wave` (empty: the accent).
+pub(crate) fn logo_in(canvas: &mut Canvas, theme: &Theme, wave: &[Rgb], at: Point, size: f32) {
     if !size.is_finite() || size <= 0.0 {
         return;
     }
-    // viewBox="588 545 360 363", centred in a square viewport.
-    let scale = size / 363.0;
-    let point = |x, y| Point::new(at.x + (f32::from(x) - 586.5) * scale, at.y + (f32::from(y) - 545.0) * scale);
-    let mut points = Vec::with_capacity(GLYPH.len() * STEPS);
-    for (path, colour) in [(SQUARE, theme.accent), (GLYPH, theme.on_accent)] {
-        points.clear();
-        let mut start = at;
-        for edge in path {
-            match *edge {
-                Line(x, y) => {
-                    start = point(x, y);
-                    points.push(start);
-                }
-                Quad(cx, cy, x, y) => {
-                    let control = point(cx, cy);
-                    let end = point(x, y);
-                    for i in 1..=STEPS {
-                        let t = i as f32 / STEPS as f32;
-                        let u = 1.0 - t;
-                        let quad = |a, b, c| u * u * a + 2.0 * u * t * b + t * t * c;
-                        points.push(Point::new(quad(start.x, control.x, end.x), quad(start.y, control.y, end.y)));
-                    }
-                    start = end;
-                }
-            }
-        }
-        canvas.polygon(&points, colour);
-    }
+    let square = Rect::new(at.x, at.y, size, size);
+    canvas.shaded(wave, |canvas| canvas.rounded(square, size * 0.24, theme.accent));
+    let style = TextStyle::new(Face::ItalicBlack, (size * 0.82).max(6.0));
+    let x = square.center().x - text::measure("S", style) / 2.0;
+    let y = text::baseline(square.center().y, style);
+    canvas.text(Point::new(x, y), "S", style, theme.on_accent);
 }
 
 const CAP_STYLE: TextStyle = TextStyle::new(Face::SemiBold, 12.0);
@@ -142,9 +108,44 @@ pub fn key_hint_width(hint: &KeyHint) -> f32 {
 const SLAB_RADIUS: f32 = 5.0;
 const SLAB_HIGHLIGHT: f32 = 0.24;
 
-/// A leaning accent slab, the mark of what is chosen.
-pub fn accent_slab(canvas: &mut Canvas, theme: &Theme, rect: Rect) {
-    canvas.slab(rect, SLAB_RADIUS, theme.accent.mix(WHITE, SLAB_HIGHLIGHT), theme.accent);
+/// A leaning accent slab, the mark of what is chosen, in the colours of `wave` (empty: the accent). The colour of what
+/// is written on it.
+pub(crate) fn accent_slab(canvas: &mut Canvas, theme: &Theme, wave: &[Rgb], rect: Rect) -> Rgb {
+    let top = theme.accent.mix(WHITE, SLAB_HIGHLIGHT);
+    canvas.shaded(wave, |canvas| canvas.slab(rect, SLAB_RADIUS, top, theme.accent));
+    on_accent(canvas, theme, wave, rect.center())
+}
+
+/// Ink for the accent as it is at `at`: a wave can be light at one end of the panel and dark at the other.
+fn on_accent(canvas: &Canvas, theme: &Theme, wave: &[Rgb], at: Point) -> Rgb {
+    canvas.wave_at(wave, at).map_or(theme.on_accent, |accent| theme.on_accent.readable_on(accent))
+}
+
+/// The launcher's glow at the corners (`.app-frame` in sherexxx.css), on the bare background; `reach` is how far it
+/// goes, 1 for a panel the size of F9.
+pub(crate) fn lights(canvas: &mut Canvas, paint: &Paint, size: Size, reach: f32) {
+    let (near, far) = paint.ends();
+    let (w, h) = (size.width, size.height);
+    for (x, y, across, down, colour, share) in [
+        (0.0, 0.0, 230.0, 120.0, near, 1.0),
+        (w, 0.0, 190.0, 90.0, far, 0.8),
+        (0.0, h, 230.0, 150.0, near, 0.9),
+        (w, h, 210.0, 110.0, far, 0.8),
+    ] {
+        canvas.glow(Point::new(x, y), Size::new(across * reach, down * reach), colour, paint.glow * share);
+    }
+}
+
+/// The line around a panel: in the moving colours, or with a touch of the accent where only the glow is on.
+pub(crate) fn border(canvas: &mut Canvas, paint: &Paint, size: Size) {
+    let t = &paint.theme;
+    let (width, colour) = match (paint.wave.is_empty(), paint.glow > 0.0) {
+        (false, _) => (2.0, t.accent),
+        (true, true) => (1.0, t.line.mix(t.accent, 0.35 + paint.glow)),
+        (true, false) => (1.0, t.line),
+    };
+    let edge = Rect::new(0.0, 0.0, size.width, size.height);
+    canvas.shaded(&paint.wave, |canvas| canvas.outline(edge, paint.radius, width, colour));
 }
 
 const STEP_ARROW: f32 = 34.0;
@@ -189,7 +190,7 @@ pub struct Stepper<'a> {
     pub selected: bool,
 }
 
-pub fn stepper(canvas: &mut Canvas, theme: &Theme, rect: Rect, stepper: &Stepper) {
+pub(crate) fn stepper(canvas: &mut Canvas, theme: &Theme, wave: &[Rgb], rect: Rect, stepper: &Stepper) {
     let parts = stepper_parts(rect);
     let bg = if stepper.selected { theme.bg } else { theme.surface };
     canvas.rounded(rect, CONTROL_RADIUS, bg);
@@ -226,8 +227,11 @@ pub fn stepper(canvas: &mut Canvas, theme: &Theme, rect: Rect, stepper: &Stepper
         canvas.clipped(parts.value, |canvas| {
             for i in 0..count {
                 let pip = Rect::new(start + i as f32 * pitch, y, PIP_WIDTH, PIP_HEIGHT);
-                let colour = if i == index { theme.accent } else { theme.line_strong };
-                canvas.rounded(pip, PIP_HEIGHT / 2.0, colour);
+                if i == index {
+                    canvas.shaded(wave, |canvas| canvas.rounded(pip, PIP_HEIGHT / 2.0, theme.accent));
+                } else {
+                    canvas.rounded(pip, PIP_HEIGHT / 2.0, theme.line_strong);
+                }
             }
         });
     }
@@ -235,12 +239,18 @@ pub fn stepper(canvas: &mut Canvas, theme: &Theme, rect: Rect, stepper: &Stepper
 
 const SWITCH_INSET: f32 = 3.0;
 
-pub fn switch(canvas: &mut Canvas, theme: &Theme, rect: Rect, on: bool) {
+pub(crate) fn switch(canvas: &mut Canvas, theme: &Theme, wave: &[Rgb], rect: Rect, on: bool) {
     let end = rect.height.min(rect.width).max(0.0) / 2.0;
     let x = if on { rect.right() - end } else { rect.x + end };
-    canvas.rounded(rect, end, if on { theme.accent } else { theme.line_strong });
     let knob = Point::new(x, rect.center().y);
-    canvas.circle(knob, (end - SWITCH_INSET).max(0.0), if on { theme.on_accent } else { WHITE });
+    let ink = if on {
+        canvas.shaded(wave, |canvas| canvas.rounded(rect, end, theme.accent));
+        on_accent(canvas, theme, wave, knob)
+    } else {
+        canvas.rounded(rect, end, theme.line_strong);
+        WHITE
+    };
+    canvas.circle(knob, (end - SWITCH_INSET).max(0.0), ink);
 }
 
 const THUMB_RADIUS: f32 = 9.0;
@@ -257,7 +267,7 @@ fn slider_travel(rect: Rect) -> (f32, f32) {
 }
 
 /// A slider's track in `rect`, its knob at `fraction` (0 to 1).
-pub fn slider(canvas: &mut Canvas, theme: &Theme, rect: Rect, fraction: f32) {
+pub(crate) fn slider(canvas: &mut Canvas, theme: &Theme, wave: &[Rgb], rect: Rect, fraction: f32) {
     let (start, travel) = slider_travel(rect);
     let middle = rect.center().y;
     let x = start + travel * unit(fraction);
@@ -265,7 +275,7 @@ pub fn slider(canvas: &mut Canvas, theme: &Theme, rect: Rect, fraction: f32) {
     let track = Rect::new(rect.x, middle - height / 2.0, rect.width, height);
     canvas.rounded(track, height / 2.0, theme.line_strong);
     let filled = Rect { width: x - rect.x, ..track };
-    canvas.rounded(filled, height / 2.0, theme.accent);
+    canvas.shaded(wave, |canvas| canvas.rounded(filled, height / 2.0, theme.accent));
     canvas.circle(Point::new(x, middle), THUMB_RADIUS.min(rect.width.min(rect.height).max(0.0) / 2.0), theme.fg);
 }
 
@@ -327,9 +337,15 @@ const METER_RADIUS: f32 = 2.5;
 
 /// A thin bar filled to `fraction`.
 pub fn meter(canvas: &mut Canvas, theme: &Theme, rect: Rect, fraction: f32, accent: bool) {
+    meter_in(canvas, theme, &[], rect, fraction, accent);
+}
+
+/// The bar filled in the colours of `wave` (empty: the accent, or the text's colour).
+pub(crate) fn meter_in(canvas: &mut Canvas, theme: &Theme, wave: &[Rgb], rect: Rect, fraction: f32, accent: bool) {
     canvas.rounded(rect, METER_RADIUS, theme.line_strong);
     let filled = Rect { width: rect.width * unit(fraction), ..rect };
-    canvas.rounded(filled, METER_RADIUS, if accent { theme.accent } else { theme.fg });
+    let colour = if accent { theme.accent } else { theme.fg };
+    canvas.shaded(wave, |canvas| canvas.rounded(filled, METER_RADIUS, colour));
 }
 
 const SEGMENT_RADIUS: f32 = 3.0;
@@ -342,6 +358,11 @@ const MARK_RADIUS: f32 = 2.0;
 /// The card's memory: its pools as segments from bright to dim, and a mark
 /// at the target.
 pub fn vram_bar(canvas: &mut Canvas, theme: &Theme, rect: Rect, vram: &Vram) {
+    vram_bar_in(canvas, theme, &[], rect, vram);
+}
+
+/// The bar with its target's mark in the colours of `wave` (empty: the accent).
+pub(crate) fn vram_bar_in(canvas: &mut Canvas, theme: &Theme, wave: &[Rgb], rect: Rect, vram: &Vram) {
     if !(rect.width >= MARK_WIDTH && rect.height > 0.0) {
         return;
     }
@@ -386,7 +407,7 @@ pub fn vram_bar(canvas: &mut Canvas, theme: &Theme, rect: Rect, vram: &Vram) {
     span(canvas, x.max(used), rect.right(), theme.line_strong);
     if limit > 0 {
         let marker = Rect::new(mark, rect.y - MARK_EXTRA, MARK_WIDTH, rect.height + 2.0 * MARK_EXTRA);
-        canvas.rounded(marker, MARK_RADIUS, theme.accent);
+        canvas.shaded(wave, |canvas| canvas.rounded(marker, MARK_RADIUS, theme.accent));
     }
 }
 

@@ -1,0 +1,828 @@
+diff --git a/src/games/gta6/gta6_profile.cpp b/src/games/gta6/gta6_profile.cpp
+--- a/src/games/gta6/gta6_profile.cpp
++++ b/src/games/gta6/gta6_profile.cpp
+@@ -37,6 +37,11 @@
+ // Engine functions are bound by signature through core/engine_call.h; RAGE
+ // handlers will join them once the VM's native dispatch is found.
+ #include "core/engine_call.h"
++#include "core/overlay_d3d12.h"
++#include "coop_camera_view.h"
++#include <cmath>
++#include <cstddef>
++#include <cstring>
+ #include "core/game_profile.h"
+ #include "core/log.h"
+ #include "core/pattern.h"
+@@ -1035,6 +1040,7 @@ std::uint64_t NowUs() {
+ // thread if the menu was opened on another worker. Keep regular menu ticks alive.
+ constexpr std::uint32_t kMainStory = 0x5B5EEFFEu;
+ std::atomic<bool> g_wantStoryTick{false};
++std::atomic<std::uint64_t> g_wantStoryUntilUs{0};
+ 
+ bool IsMainStoryTick() {
+     __try {
+@@ -1044,6 +1050,37 @@ bool IsMainStoryTick() {
+     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+ }
+ 
++#include "coop_camera_bridge.inl"
++
++std::atomic<std::uint64_t> g_wantPedRemovalUntilUs{0};
++
++bool HasCoopPedRemovalContext() {
++    if (!t_tickThread || !g_heaps.imageBase) return false;
++    __try {
++        // Build 1794606036: DELETE_PED compares this script mission owner;
++        // SET_ENTITY_AS_MISSION_ENTITY dereferences it during a transfer.
++        return reinterpret_cast<const void* (*)()>(g_heaps.imageBase + 0x0A54D90)() != nullptr;
++    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
++}
++
++std::int32_t RequestCoopPedRemovalContext() {
++    if (HasCoopPedRemovalContext()) {
++        g_wantPedRemovalUntilUs.store(0, std::memory_order_relaxed);
++        return 1;
++    }
++    g_wantPedRemovalUntilUs.store(NowUs() + 500000, std::memory_order_relaxed);
++    return 0;
++}
++
++bool IsCoopPedRemovalTick(std::uint64_t nowUs) {
++    // TickAfterScriptCall serializes this check across script workers.
++    static std::uint64_t nextTickUs = 0;
++    if (nowUs >= g_wantPedRemovalUntilUs.load(std::memory_order_relaxed) ||
++        nowUs < nextTickUs || !HasCoopPedRemovalContext()) return false;
++    nextTickUs = nowUs + 15000;
++    return true;
++}
++
+ bool IsStoryObject(std::uintptr_t object, std::uint32_t program, std::uint32_t typeIndex) {
+     if (!object) return false;
+     const auto type = *reinterpret_cast<const std::uintptr_t*>(object);
+@@ -1090,9 +1127,12 @@ void TickAfterScriptCall() {
+     static std::atomic_flag busy = ATOMIC_FLAG_INIT;
+     if (busy.test_and_set(std::memory_order_acquire)) return;
+     struct Release { ~Release() { busy.clear(std::memory_order_release); } } release;
+-    const bool storyTick = g_wantStoryTick.load(std::memory_order_relaxed) && IsMainStoryTick() &&
+-                           g_wantStoryTick.exchange(false, std::memory_order_relaxed);
+-    if (!g_vi.gate.Allow(GetCurrentThreadId(), NowUs()) && !storyTick) return;
++    const std::uint64_t nowUs = NowUs();
++    const bool storyTick = IsMainStoryTick() &&
++                           ((g_wantStoryTick.load(std::memory_order_relaxed) &&
++                             g_wantStoryTick.exchange(false, std::memory_order_relaxed)) ||
++                            nowUs < g_wantStoryUntilUs.load(std::memory_order_relaxed));
++    if (!g_vi.gate.Allow(GetCurrentThreadId(), nowUs) && !storyTick && !IsCoopPedRemovalTick(nowUs)) return;
+     std::uint64_t n = ticks.fetch_add(1, std::memory_order_relaxed);
+     if (n == 0) SHVI_LOG("gta6: first tick (after script_call, thread %lu)", GetCurrentThreadId());
+     // T1.4 runtime check: script_call rate per tick (async continuations resume through it).
+@@ -1269,6 +1309,7 @@ public:
+         return true;
+     }
+     void RemoveTick() override {
++        coop_camera::Disable();
+         if (g_link.target) MH_DisableHook(g_link.target);
+         if (g_call.target) MH_DisableHook(g_call.target);
+         g_vi.tick = nullptr;
+@@ -1341,6 +1382,9 @@ public:
+         if (logged.fetch_add(1) < 16)
+             SHVI_LOG("gta6: script_function_call program 0x%08X (%p) offset 0x%X argc %u retc %u on thread %p", program,
+                      reinterpret_cast<void*>(prog), offset, argc, retc, t_tickThread);
++        if (!IsMainStoryTick()) {
++            g_wantStoryUntilUs.store(NowUs() + 3000000ull, std::memory_order_relaxed);
++        }
+         int heap = -2;
+         if (g_heaps.imageBase) {
+             HeapProbe hp{};
+@@ -1488,6 +1532,10 @@ private:
+         };
+         NativeBindReport rep = BindNativeTable(t, build_, exe.image.begin, exe.image.size, readId, engine_);
+         if (build_ == 1794606036u && g_call.original) {
++            engine_.Bind<std::int32_t()>(EngineHash("VI_COOP_OVERLAY_READY"), &overlay::IsDrawing);
++            coop_camera::Bind(engine_, exe.image.begin, exe.image.size);
++            engine_.Bind<std::int32_t()>(EngineHash("VI_COOP_REQUEST_PED_REMOVAL_CONTEXT"),
++                                         &RequestCoopPedRemovalContext);
+             engine_.Bind<std::uint64_t()>(EngineHash("VI_GET_JASON_VEHICLE_SERVICE"), &JasonVehicleService);
+             engine_.Bind<std::uint32_t(std::uintptr_t)>(EngineHash("VI_GET_JASON_VEHICLE_ITEM_SERIAL"), &JasonVehicleItemSerial);
+         }
+diff --git a/samples/trainer/trainer.hpp b/samples/trainer/trainer.hpp
+--- a/samples/trainer/trainer.hpp
++++ b/samples/trainer/trainer.hpp
+@@ -223,10 +223,15 @@
+     bool showStatus = true;
+     bool pinTask = false;            // run-22 experiment, autorun step settings.pintask
+     bool runBlocked = false;         // run features marked blocked anyway: for tests and for retrying them in a run, not in the menu
++    bool requireSpawnTaskResult = false;
+ };
+ 
+ class Trainer {
+ public:
++    bool SpawnPending() const { return watch_.active || retry_.active; }
++    bool SpawnUncertain() const { return uncertain_; }
++    bool SpawnPinLost() const { return uncertain_ && !watch_.pin; }
++    Ref ConfirmedSpawn() const { return confirmedSpawn_; }
+     using Exists = std::function<bool(const char*)>;
+     using Clock = std::function<std::uint32_t()>;
+ 
+@@ -693,7 +698,7 @@
+         char m[160];
+         std::snprintf(m, sizeof(m), "trainer: %s 0x%llX -> status %d, task 0x%llX", what, static_cast<unsigned long long>(model), rc, static_cast<unsigned long long>(task));
+         Log(m);
+-        if (rc == SHVI_OK && task) DumpTask(task, "at return");
++        if (!settings.requireSpawnTaskResult && rc == SHVI_OK && task) DumpTask(task, "at return");
+     }
+     static void BumpWord(std::uint64_t at) { guarded::Bump16(static_cast<std::uintptr_t>(at)); }
+     static bool ReadWordsAt(std::uint64_t at, std::uint64_t* q, int n) {
+@@ -769,6 +774,8 @@
+         return guarded::Copy(out, static_cast<std::uintptr_t>(task) + 0x28, sizeof(Ref));
+     }
+     SpawnWatch watch_;
++    bool uncertain_ = false;
++    Ref confirmedSpawn_{};
+     Ref lastSpawned_{};
+     Ref lastCharacter_{};
+     int CountModelNear(std::uint32_t kind, ModelKey model, const Vec3& pos, float radius) {
+@@ -814,7 +821,43 @@
+             ++watch_.newLogged;
+         }
+     }
++    bool ReadPinnedSpawn(Ref& made, bool& terminal) const {
++        // Read status and result together. An unreadable result is not an empty Ref.
++        std::uint64_t words[7]{};
++        if (!watch_.pin || !ReadWordsAt(watch_.task, words, 7)) return false;
++        terminal = ((words[2] >> 16) & 0xFF) == 5;
++        made = Ref{words[5], words[6]};
++        return true;
++    }
++    void CheckPinnedSpawn() {
++        if (!watch_.active || !watch_.pin || retry_.active ||
++            static_cast<std::int32_t>(ctx_.nowMs - watch_.next) < 0) return;
++        watch_.next = ctx_.nowMs + 1000;
++        Ref made{};
++        bool terminal = false;
++        if (!ReadPinnedSpawn(made, terminal)) {
++            if (!uncertain_) Log("trainer: spawn task unreadable; keeping pin and slot");
++            uncertain_ = true;
++            return;
++        }
++        uncertain_ = false;
++        const bool exists = Valid(made) && A::DOES_ENTITY_EXIST(made);
++        if (Valid(made) && !shvi::api()->native_call_succeeded()) {
++            uncertain_ = true; // Dispatch failure cannot prove absence, even on a terminal task.
++            return;
++        }
++        if (exists) {
++            confirmedSpawn_ = lastSpawned_ = made;
++            Log("trainer: spawn confirmed by pinned task");
++        } else if (!terminal) {
++            return; // Neither elapsed time nor nearby actors establish failure.
++        } else {
++            Log("trainer: terminal spawn task has no live entity");
++        }
++        EndWatch();
++    }
+     void CheckSpawnWatch() {
++        if (settings.requireSpawnTaskResult) return CheckPinnedSpawn();
+         LogNewEntities();
+         if (watch_.active && watch_.task && watch_.changes < 14) {  // every tick: log the task whenever it changes
+             std::uint64_t q[12] = {};
+@@ -845,6 +888,7 @@
+                           static_cast<unsigned long long>(made.lo), static_cast<unsigned long long>(made.hi), static_cast<unsigned long long>(mdl), at.x, at.y, at.z);
+             Log(m);
+             lastSpawned_ = made;
++            confirmedSpawn_ = made;
+             EndWatch();
+             return;
+         }
+@@ -868,6 +912,11 @@
+         }
+     }
+     void SpawnPed(const Ctx& c, ModelKey model) {
++        if (settings.requireSpawnTaskResult) {
++            if (uncertain_ || (watch_.active && !retry_.active)) return;
++            confirmedSpawn_ = {};
++            uncertain_ = false;
++        }
+         if (!model) { Log("trainer: no model selected"); return; }
+         Vec3 p = Ahead(c);
+         StartSpawnWatch(SHVI_ENTITY_PED, model, p);
+@@ -882,6 +931,31 @@
+         int rc = callScript_(kNativeModule, kCreatePedWrapper, a, 13, &task, 1);
+         LogScriptCall("ped creation", model, rc, task);
+         watch_.task = rc == SHVI_OK ? task : 0;
++        if (settings.requireSpawnTaskResult) {
++            // Only retry refusals known to precede execution. A script fault may
++            // have dispatched work before returning SHVI_E_INVALID_ARG.
++            if (!task && (rc == SHVI_E_NOT_READY || rc == SHVI_E_BLOCKED || rc == SHVI_E_UNSUPPORTED)) {
++                ScheduleRetry(true, model);
++                return;
++            }
++            PinWatchedTask();
++            // Preserve the fast, bounded retry for immediate engine gate refusals.
++            Ref made{};
++            bool terminal = false;
++            if (ReadPinnedSpawn(made, terminal) && terminal && !Valid(made)) {
++                EndWatch();
++                ScheduleRetry(true, model);
++                return;
++            }
++            retry_.active = false;
++            if (!watch_.pin) {
++                watch_.task = 0; // Never inspect or re-pin a weak reference on a later tick.
++                uncertain_ = true;
++                Log("trainer: no retained spawn task; slot reserved until game restart");
++                EndWatch();
++            }
++            return;
++        }
+         if (FailedAtOnce(watch_.task)) { ScheduleRetry(true, model); return; }
+         retry_.active = false;
+         PinWatchedTask();
+diff --git a/src/games/gta6/coop_camera_bridge.inl b/src/games/gta6/coop_camera_bridge.inl
+new file mode 100644
+--- /dev/null
++++ b/src/games/gta6/coop_camera_bridge.inl
+@@ -0,0 +1,380 @@
++// Included by the ScriptHook VI GTA VI profile for build 1794606036.
++namespace coop_camera {
++constexpr std::uintptr_t kApplyViewRva = 0x874E80;
++constexpr std::uintptr_t kPublishCallRva = 0x4A24896;
++constexpr std::uintptr_t kBuildFrameRva = 0xA81940;
++constexpr std::uintptr_t kPrepareSceneRva = 0x11C68F0;
++constexpr std::uintptr_t kPrepareSceneCallRva = 0xA81AE1;
++constexpr std::uintptr_t kBuildFrustumRva = 0x11C6CA0;
++constexpr std::uintptr_t kBuildFrustumCallRva = 0x11C6C34;
++constexpr std::uintptr_t kSceneLensScaleRva = 0xAE6EC0;
++constexpr std::uintptr_t kMainViewportOwnerRva = 0xA94D9F0;
++constexpr std::uintptr_t kPublishSceneCameraRva = 0xF51CB0;
++constexpr std::uintptr_t kPublishSceneCameraCallRva = 0xC6CB20;
++constexpr std::uintptr_t kCopySceneCameraCallRva = 0xF5202A;
++constexpr std::uintptr_t kPlayerControlCamHelperRva = 0x8012970;
++constexpr std::uintptr_t kUpdatePlayerControlCamRva = 0xA81FA0;
++constexpr std::uintptr_t kUpdatePlayerControlCamSceneLoadRva = 0xA82204;
++constexpr std::uintptr_t kSceneHeadingRva = 0xA951450;
++constexpr std::uintptr_t kScenePitchRva = 0xA02CFF8;
++constexpr std::uint64_t kMaxFramesWithoutRequest = 30;
++constexpr std::uint64_t kMaxFramesWithoutApplication = 6;
++
++struct alignas(16) EngineCameraPose {
++    float axes[3][4];
++    gta6::ecs::PackedPosition position;
++};
++struct alignas(16) EngineCameraInput {
++    EngineCameraPose pose;
++    std::byte lensFields[0x10];
++    float fovDegrees;
++    std::byte extraFields[0x5C];
++};
++static_assert(offsetof(EngineCameraPose, position) == 0x30);
++static_assert(sizeof(EngineCameraPose) == 0x40);
++static_assert(offsetof(EngineCameraInput, fovDegrees) == 0x50);
++static_assert(sizeof(EngineCameraInput) == 0xB0);
++
++struct alignas(16) RenderVector {
++    float lane[4];
++};
++struct alignas(16) FrustumTransform {
++    RenderVector right, up, backward, origin;
++};
++
++using BuildFrame = void (*)();
++using PrepareScene = void (*)(const EngineCameraPose*, float, float, const RenderVector*);
++using BuildFrustum = void (*)(void*, const FrustumTransform*, const RenderVector*, const RenderVector*,
++                              const RenderVector*, const RenderVector*);
++using ApplyView = void (*)(void*, const EngineCameraInput*);
++using PublishSceneCamera = void (*)(const EngineCameraInput*);
++using UpdatePlayerControlCam = void (*)(void*);
++BuildFrame originalBuildFrame = nullptr;
++PrepareScene originalPrepareScene = nullptr;
++BuildFrustum originalBuildFrustum = nullptr;
++ApplyView originalApply = nullptr;
++PublishSceneCamera originalPublishSceneCamera = nullptr;
++UpdatePlayerControlCam originalUpdatePlayerControlCam = nullptr;
++std::uintptr_t imageBase = 0;
++
++SRWLOCK viewLock = SRWLOCK_INIT;
++CoopCameraView requestedView{};
++bool hasRequestedView = false;
++std::uint64_t gameplayFrame = 0;
++std::uint64_t requestedOnFrame = 0;
++std::uint64_t generation = 0;
++CoopCameraView sceneView{};
++bool hasSceneView = false;
++CoopCameraView appliedView{};
++bool hasAppliedView = false;
++std::uint64_t appliedOnFrame = 0;
++std::atomic<bool> observedPublication{false};
++std::atomic<bool> observedFrustumUpdate{false};
++std::atomic<bool> observedSceneUpdate{false};
++std::atomic<bool> observedControlHeadingOverride{false};
++
++struct FrameView {
++    CoopCameraView view;
++    std::uint64_t generation;
++    std::uint64_t frameNumber;
++};
++thread_local const FrameView* currentFrame = nullptr;
++
++void ClearView() {
++    hasRequestedView = false;
++    hasSceneView = false;
++    hasAppliedView = false;
++    ++generation;
++}
++
++bool HasRecentApplication() {
++    return hasAppliedView && gameplayFrame - appliedOnFrame <= kMaxFramesWithoutApplication;
++}
++
++std::int32_t Publish(const CoopCameraView* view, CoopCameraView* rendered) {
++    if (view) {
++        for (const auto& row : view->pose) {
++            for (float value : row) {
++                if (!std::isfinite(value)) return SHVI_E_INVALID_ARG;
++            }
++        }
++        const auto& position = view->pose[3];
++        if (std::abs(position[0]) >= 1000000.0f || std::abs(position[1]) >= 1000000.0f ||
++            !(view->fovDegrees >= 30.0f && view->fovDegrees <= 90.0f)) return SHVI_E_INVALID_ARG;
++    }
++
++    AcquireSRWLockExclusive(&viewLock);
++    if (view) {
++        requestedView = *view;
++        hasRequestedView = true;
++        requestedOnFrame = gameplayFrame;
++    } else {
++        ClearView();
++    }
++    const bool recentlyApplied = HasRecentApplication();
++    if (recentlyApplied && rendered) *rendered = appliedView;
++    ReleaseSRWLockExclusive(&viewLock);
++    if (!view) return SHVI_OK;
++    return recentlyApplied ? kCoopViewApplied : SHVI_E_NOT_READY;
++}
++
++void SetPose(EngineCameraPose& pose, const CoopCameraView& view) {
++    std::memcpy(pose.axes, view.pose, sizeof(pose.axes));
++    const auto& position = view.pose[3];
++    pose.position = gta6::ecs::Encode({position[0], position[1], position[2]});
++}
++
++void PublishGameplaySceneCamera(const EngineCameraInput* input) {
++    if (!input ||
++        reinterpret_cast<std::uintptr_t>(_ReturnAddress()) != imageBase + kPublishSceneCameraCallRva + 5) {
++        originalPublishSceneCamera(input);
++        return;
++    }
++
++    CoopCameraView view{};
++    AcquireSRWLockShared(&viewLock);
++    const bool haveView = hasRequestedView;
++    const auto requestGeneration = generation;
++    if (haveView) view = requestedView;
++    ReleaseSRWLockShared(&viewLock);
++    if (!haveView) {
++        originalPublishSceneCamera(input);
++        return;
++    }
++
++    // Both locomotion and the scene read the result of this game's update.
++    // Supply the shared pose before it derives heading and camera history.
++    EngineCameraInput adjusted = *input;
++    SetPose(adjusted.pose, view);
++    adjusted.fovDegrees = view.fovDegrees;
++    originalPublishSceneCamera(&adjusted);
++
++    AcquireSRWLockExclusive(&viewLock);
++    if (generation == requestGeneration) {
++        sceneView = view;
++        hasSceneView = true;
++    }
++    ReleaseSRWLockExclusive(&viewLock);
++    if (!observedSceneUpdate.exchange(true, std::memory_order_relaxed)) {
++        SHVI_LOG("coop camera: scene camera and player heading published from the shared pose");
++    }
++}
++
++void UpdateGameplayControlCamera(void* helper) {
++    originalUpdatePlayerControlCam(helper);
++    if (!helper ||
++        helper != *reinterpret_cast<void* const*>(imageBase + kPlayerControlCamHelperRva)) {
++        return;
++    }
++
++    AcquireSRWLockShared(&viewLock);
++    const bool active = hasSceneView;
++    ReleaseSRWLockShared(&viewLock);
++    if (!active) return;
++
++    // When an internal override slot (0..7) activates in CPlayerControlCameraHelper,
++    // it replaces the player's movement heading with a latched or native-camera angle
++    // instead of the published scene heading. Keep locomotion locked to the shared pose.
++    const float heading = *reinterpret_cast<const float*>(imageBase + kSceneHeadingRva);
++    const float pitch = *reinterpret_cast<const float*>(imageBase + kScenePitchRva);
++    if (!std::isfinite(heading) || !std::isfinite(pitch)) return;
++
++    auto* bytes = static_cast<std::byte*>(helper);
++    const auto activeSlot = *reinterpret_cast<const std::int32_t*>(bytes + 0x5C);
++    if (activeSlot >= 0 && activeSlot <= 7 &&
++        !observedControlHeadingOverride.exchange(true, std::memory_order_relaxed)) {
++        SHVI_LOG("coop camera: overrode player control heading slot %d with shared scene heading", activeSlot);
++    }
++    *reinterpret_cast<float*>(bytes + 0x68) = heading;
++    *reinterpret_cast<float*>(bytes + 0x6C) = pitch;
++    *reinterpret_cast<float*>(bytes + 0x70) = heading;
++    *reinterpret_cast<float*>(bytes + 0x74) = pitch;
++    *reinterpret_cast<float*>(bytes + 0x78) = heading;
++    *reinterpret_cast<float*>(bytes + 0x7C) = pitch;
++}
++
++void BuildGameplayFrame() {
++    FrameView frame{};
++    AcquireSRWLockExclusive(&viewLock);
++    ++gameplayFrame;
++    if (hasRequestedView && gameplayFrame - requestedOnFrame > kMaxFramesWithoutRequest) {
++        ClearView();
++    }
++    const bool haveView = hasSceneView;
++    if (haveView) frame = {sceneView, generation, gameplayFrame};
++    ReleaseSRWLockExclusive(&viewLock);
++
++    // Keep one pose per frame even when the script publishes a new one mid-frame.
++    const auto* previousFrame = currentFrame;
++    currentFrame = haveView ? &frame : nullptr;
++    originalBuildFrame();
++    currentFrame = previousFrame;
++}
++
++void PrepareGameplayScene(const EngineCameraPose* pose, float fov, float lensScale, const RenderVector* focus) {
++    if (!currentFrame ||
++        reinterpret_cast<std::uintptr_t>(_ReturnAddress()) != imageBase + kPrepareSceneCallRva + 5) {
++        originalPrepareScene(pose, fov, lensScale, focus);
++        return;
++    }
++    EngineCameraPose adjusted{};
++    SetPose(adjusted, currentFrame->view);
++    const float sharedFov = currentFrame->view.fovDegrees;
++    if (lensScale != 1.0f) {
++        const auto sceneLensScale = reinterpret_cast<float (*)(float)>(imageBase + kSceneLensScaleRva);
++        lensScale = sceneLensScale(sharedFov);
++    }
++    originalPrepareScene(&adjusted, sharedFov, lensScale, focus);
++}
++
++void BuildGameplayFrustum(void* output, const FrustumTransform* transform, const RenderVector* horizontal,
++                          const RenderVector* vertical, const RenderVector* nearPlane, const RenderVector* options) {
++    if (!currentFrame ||
++        reinterpret_cast<std::uintptr_t>(_ReturnAddress()) != imageBase + kBuildFrustumCallRva + 5 ||
++        !(vertical->lane[0] > 0.0f) || !std::isfinite(horizontal->lane[0]) ||
++        !std::isfinite(vertical->lane[0])) {
++        originalBuildFrustum(output, transform, horizontal, vertical, nearPlane, options);
++        return;
++    }
++
++    // This pass takes a different transform layout: right, up, -forward and world origin.
++    FrustumTransform adjusted = *transform;
++    const auto& view = currentFrame->view;
++    for (int n = 0; n < 3; ++n) {
++        adjusted.right.lane[n] = view.pose[0][n];
++        adjusted.up.lane[n] = view.pose[2][n];
++        adjusted.backward.lane[n] = -view.pose[1][n];
++        adjusted.origin.lane[n] = view.pose[3][n];
++    }
++    // The original pass uses 70% of the vertical angle and folds an extra
++    // horizontal scale into its aspect ratio. Preserve both adjustments.
++    constexpr float kFrustumDegreesToRadians = 0.00610865233f;
++    const float tanHalfFov = std::tan(view.fovDegrees * kFrustumDegreesToRadians);
++    const float horizontalScale = horizontal->lane[0] / vertical->lane[0];
++    const float tanHalfHorizontalFov = horizontalScale * tanHalfFov;
++    const RenderVector sharedVertical{{tanHalfFov, tanHalfFov, tanHalfFov, tanHalfFov}};
++    const RenderVector sharedHorizontal{{tanHalfHorizontalFov, tanHalfHorizontalFov,
++                                         tanHalfHorizontalFov, tanHalfHorizontalFov}};
++    originalBuildFrustum(output, &adjusted, &sharedHorizontal, &sharedVertical, nearPlane, options);
++    if (!observedFrustumUpdate.exchange(true, std::memory_order_relaxed)) {
++        SHVI_LOG("coop camera: scene frustum synchronized with the shared view");
++    }
++}
++
++void ApplyGameplayView(void* owner, const EngineCameraInput* input) {
++    if (!owner || !input ||
++        reinterpret_cast<std::uintptr_t>(_ReturnAddress()) != imageBase + kPublishCallRva + 5 ||
++        owner != *reinterpret_cast<void* const*>(imageBase + kMainViewportOwnerRva)) {
++        originalApply(owner, input);
++        return;
++    }
++
++    if (!observedPublication.exchange(true, std::memory_order_relaxed)) {
++        SHVI_LOG("coop camera: main gameplay viewport publication observed");
++    }
++
++    if (!currentFrame) {
++        originalApply(owner, input);
++        return;
++    }
++
++    // The caller owns this input state. The engine still computes clipping,
++    // projection and the published viewport from our temporary copy.
++    EngineCameraInput adjusted = *input;
++    SetPose(adjusted.pose, currentFrame->view);
++    adjusted.fovDegrees = currentFrame->view.fovDegrees;
++    originalApply(owner, &adjusted);
++
++    AcquireSRWLockExclusive(&viewLock);
++    if (currentFrame->generation == generation &&
++        (!hasAppliedView || currentFrame->frameNumber >= appliedOnFrame)) {
++        appliedView = currentFrame->view;
++        appliedOnFrame = currentFrame->frameNumber;
++        hasAppliedView = true;
++    }
++    ReleaseSRWLockExclusive(&viewLock);
++}
++
++void Bind(EngineTable& table, std::uintptr_t base, std::size_t size) {
++    constexpr std::uint8_t framePrefix[]{0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53,
++                                         0x48, 0x81, 0xEC, 0x00, 0x01, 0x00, 0x00};
++    constexpr std::uint8_t scenePrefix[]{0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0xA0, 0x01, 0x00, 0x00};
++    constexpr std::uint8_t frustumPrefix[]{0x48, 0x81, 0xEC, 0xA8, 0x00, 0x00, 0x00};
++    constexpr std::uint8_t applyPrefix[]{0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53,
++                                         0x48, 0x81, 0xEC, 0x90, 0x01, 0x00, 0x00};
++    constexpr std::uint8_t prepareCall[]{0xE8, 0x0A, 0x4E, 0x74, 0x00};
++    constexpr std::uint8_t frustumCall[]{0xE8, 0x67, 0x00, 0x00, 0x00};
++    constexpr std::uint8_t publishCall[]{0xE8, 0xE5, 0x05, 0xE5, 0xFB};
++    constexpr std::uint8_t lensPrefix[]{0x48, 0x83, 0xEC, 0x28, 0xC5, 0xFA, 0x59, 0x05};
++    constexpr std::uint8_t sceneCameraPrefix[]{0x56, 0x57, 0x48, 0x81, 0xEC, 0xF8, 0x00, 0x00, 0x00};
++    constexpr std::uint8_t sceneCameraCall[]{0xE8, 0x8B, 0x51, 0x2E, 0x00};
++    constexpr std::uint8_t sceneCameraCopy[]{0xE8, 0x81, 0xD8, 0x45, 0x04};
++    constexpr std::uint8_t updateControlPrefix[]{0x56, 0x57, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x89, 0xCE};
++    constexpr std::uint8_t updateControlSceneLoad[]{0xC5, 0xFA, 0x10, 0x05, 0x44, 0xF2, 0xEC, 0x09};
++    const auto matches = [base](std::uintptr_t rva, const auto& bytes) {
++        return std::memcmp(reinterpret_cast<const void*>(base + rva), bytes, sizeof(bytes)) == 0;
++    };
++    if (size < kSceneHeadingRva + sizeof(float) ||
++        !matches(kBuildFrameRva, framePrefix) || !matches(kPrepareSceneRva, scenePrefix) ||
++        !matches(kBuildFrustumRva, frustumPrefix) || !matches(kApplyViewRva, applyPrefix) ||
++        !matches(kPrepareSceneCallRva, prepareCall) || !matches(kBuildFrustumCallRva, frustumCall) ||
++        !matches(kPublishCallRva, publishCall) || !matches(kSceneLensScaleRva, lensPrefix) ||
++        !matches(kPublishSceneCameraRva, sceneCameraPrefix) ||
++        !matches(kPublishSceneCameraCallRva, sceneCameraCall) ||
++        !matches(kCopySceneCameraCallRva, sceneCameraCopy) ||
++        !matches(kUpdatePlayerControlCamRva, updateControlPrefix) ||
++        !matches(kUpdatePlayerControlCamSceneLoadRva, updateControlSceneLoad)) {
++        SHVI_LOG("coop camera: gameplay frame signature mismatch");
++        return;
++    }
++
++    imageBase = base;
++    const auto createHook = [base](std::uintptr_t rva, auto detour, auto& original) {
++        void* trampoline = nullptr;
++        const auto result = MH_CreateHook(reinterpret_cast<void*>(base + rva),
++                                          reinterpret_cast<void*>(detour), &trampoline);
++        original = reinterpret_cast<decltype(detour)>(trampoline);
++        if (result != MH_OK) {
++            SHVI_LOG("coop camera: could not hook RVA %llX (%s)",
++                     static_cast<unsigned long long>(rva), MH_StatusToString(result));
++        }
++        return result;
++    };
++    auto status = createHook(kBuildFrameRva, &BuildGameplayFrame, originalBuildFrame);
++    if (status == MH_OK) status = createHook(kPrepareSceneRva, &PrepareGameplayScene, originalPrepareScene);
++    if (status == MH_OK) status = createHook(kBuildFrustumRva, &BuildGameplayFrustum, originalBuildFrustum);
++    if (status == MH_OK) status = createHook(kApplyViewRva, &ApplyGameplayView, originalApply);
++    if (status == MH_OK) status = createHook(kPublishSceneCameraRva, &PublishGameplaySceneCamera, originalPublishSceneCamera);
++    if (status == MH_OK) status = createHook(kUpdatePlayerControlCamRva, &UpdateGameplayControlCamera, originalUpdatePlayerControlCam);
++    if (status == MH_OK) status = MH_QueueEnableHook(reinterpret_cast<void*>(base + kPrepareSceneRva));
++    if (status == MH_OK) status = MH_QueueEnableHook(reinterpret_cast<void*>(base + kBuildFrustumRva));
++    if (status == MH_OK) status = MH_QueueEnableHook(reinterpret_cast<void*>(base + kApplyViewRva));
++    if (status == MH_OK) status = MH_QueueEnableHook(reinterpret_cast<void*>(base + kBuildFrameRva));
++    if (status == MH_OK) status = MH_QueueEnableHook(reinterpret_cast<void*>(base + kPublishSceneCameraRva));
++    if (status == MH_OK) status = MH_QueueEnableHook(reinterpret_cast<void*>(base + kUpdatePlayerControlCamRva));
++    if (status == MH_OK) status = MH_ApplyQueued();
++    if (status != MH_OK) {
++        for (const auto rva : {kBuildFrameRva, kPrepareSceneRva, kBuildFrustumRva, kApplyViewRva,
++                               kPublishSceneCameraRva, kUpdatePlayerControlCamRva}) {
++            MH_QueueDisableHook(reinterpret_cast<void*>(base + rva));
++        }
++        MH_ApplyQueued();
++        SHVI_LOG("coop camera: gameplay frame hook failed (%d)", static_cast<int>(status));
++        return;
++    }
++
++    table.Bind<std::int32_t(const CoopCameraView*, CoopCameraView*)>(
++        EngineHash("VI_COOP_SCENE_CAMERA"), &Publish);
++    SHVI_LOG("coop camera: scene camera, control heading and viewport hooks installed");
++}
++
++void Disable() {
++    Publish(nullptr, nullptr);
++    if (!imageBase) return;
++    for (const auto rva : {kBuildFrameRva, kPrepareSceneRva, kBuildFrustumRva, kApplyViewRva,
++                           kPublishSceneCameraRva, kUpdatePlayerControlCamRva}) {
++        MH_QueueDisableHook(reinterpret_cast<void*>(imageBase + rva));
++    }
++    MH_ApplyQueued();
++}
++} // namespace coop_camera
+diff --git a/src/games/gta6/coop_camera_view.h b/src/games/gta6/coop_camera_view.h
+new file mode 100644
+--- /dev/null
++++ b/src/games/gta6/coop_camera_view.h
+@@ -0,0 +1,11 @@
++#pragma once
++
++// Passed synchronously from the co-op plugin to the hosted game profile.
++// Rows use world-space right, forward, up and position, respectively.
++struct alignas(16) CoopCameraView {
++    float pose[4][4];
++    float fovDegrees;
++};
++
++// The invoker returns a zero-filled result when an engine call fails.
++inline constexpr int kCoopViewApplied = 1;
+diff --git a/src/core/overlay_d3d12.h b/src/core/overlay_d3d12.h
+--- a/src/core/overlay_d3d12.h
++++ b/src/core/overlay_d3d12.h
+@@ -27,3 +27,4 @@
+ #include "engine/draw.h"
+-
++
++#include <atomic>
+ #include <cstdint>
+@@ -54,4 +55,8 @@
+ Status GetStatus();
+-
++
++// Script ticks must not wait on the present thread or accept input for an invisible menu.
++inline std::atomic<bool> drawing{false};
++inline std::int32_t IsDrawing() { return drawing.load(std::memory_order_relaxed) ? 1 : 0; }
++
+ struct PresentContext {
+     std::uint32_t width, height, format, backBufferIndex;
+@@ -80,3 +85,4 @@
+ // Makes the next drawn frame fault inside the overlay's own present step (not in a callback).
+ void FaultNextFrame();
++void FailExecuteAllocation();
+ }  // namespace testing
+diff --git a/src/core/overlay_d3d12.cpp b/src/core/overlay_d3d12.cpp
+--- a/src/core/overlay_d3d12.cpp
++++ b/src/core/overlay_d3d12.cpp
+@@ -760,4 +760,5 @@
+     DWORD code = 0;
+     void* addr = nullptr;
++    const auto before = G->frames;
+     if (!SehRun(&DrawFrame, &a, &code, &addr)) {
+         G->disabled = true;
+@@ -765,4 +766,5 @@
+                  static_cast<unsigned long>(code), ModuleRva(addr).c_str());
+     }
++    drawing.store(G->frames != before, std::memory_order_relaxed);
+     // Success or fault: nothing the step acquired outlives the present.
+     SafeRelease(a.bb);
+@@ -962,4 +964,6 @@
+ }
+-
++
++bool failExecuteAllocation = false;  // WARP regression, set before Install
++
+ struct HookSpec {
+     const char* name;
+@@ -1003,5 +1007,12 @@
+     std::vector<void*> created;
+     for (const HookSpec& h : specs) {
+-        st = MH_CreateHook(h.target, h.detour, h.orig);
++        const bool lateAttach = h.target == t.execute;
++        st = lateAttach && failExecuteAllocation ? MH_ERROR_MEMORY_ALLOC : MH_CreateHook(h.target, h.detour, h.orig);
++        // Hosted startup captures the queue at swap-chain creation. Only late attachment
++        // needs ExecuteCommandLists, so keep the DXGI hooks when that allocation fails.
++        if (lateAttach && st == MH_ERROR_MEMORY_ALLOC) {
++            SHVI_LOG("overlay: ExecuteCommandLists allocation failed; using creation hooks only");
++            continue;
++        }
+         if (st != MH_OK) {
+             SHVI_LOG("overlay: hook %s at %s failed (%s); overlay off", h.name, ModuleRva(h.target).c_str(),
+@@ -1075,6 +1086,8 @@
+     if (G->enabled != on) SHVI_LOG("overlay: %s", on ? "enabled" : "disabled by the core (inert)");
+     G->enabled = on;
++    if (!on) drawing.store(false, std::memory_order_relaxed);
+ }
+ namespace testing {
++void FailExecuteAllocation() { failExecuteAllocation = true; }
+ void FaultNextFrame() {
+     if (!G) return;
+diff --git a/tests/overlay/warp_test.cpp b/tests/overlay/warp_test.cpp
+--- a/tests/overlay/warp_test.cpp
++++ b/tests/overlay/warp_test.cpp
+@@ -277,4 +277,5 @@
+         if (int rc = Frames(1)) return rc;
+         CHECK(ov::GetStatus().disabled);
++        CHECK(!ov::IsDrawing());
+         CheckGameKeepsGoing();
+         return -1;
+@@ -284,4 +285,5 @@
+         if (int rc = Frames(1)) return rc;
+         CHECK(ov::GetStatus().disabled);
++        CHECK(!ov::IsDrawing());
+         CheckGameKeepsGoing();
+         return -1;
+@@ -289,4 +291,5 @@
+     if (mode == "disable") {  // the core went inert: no drawing, no GPU work, until enabled again
+         ov::SetEnabled(false);
++        CHECK(!ov::IsDrawing());
+         std::uint64_t before = ov::GetStatus().frames;
+         if (int rc = Frames(5)) return rc;
+@@ -297,4 +300,5 @@
+         CHECK(IsColor(ReadPixel(320, 180), 255, 0, 0, 255));
+         CHECK(ov::GetStatus().frames == before + 3);
++        CHECK(ov::IsDrawing());
+         return -1;
+     }
+@@ -340,4 +344,6 @@
+         if (int rc = CreateGpu()) return rc;
+     }
++    CHECK(!ov::IsDrawing());
++    if (mode == "creationonly") ov::testing::FailExecuteAllocation();
+     if (!ov::Install(&list)) { std::printf("  FATAL Install failed\n"); return 1; }
+     if (!late) {
+@@ -351,3 +357,4 @@
+     if (int rc = Frames(10)) return rc;
++    CHECK(ov::IsDrawing());
+     if (int rc = ExtraMode(mode)) return rc < 0 ? 0 : rc;
+     ov::Status st = ov::GetStatus();
+@@ -400,7 +407,7 @@
+     std::string mode = argc > 1 ? argv[1] : "early";
+     static const char* modes[] = {"early", "late", "fp16", "fault", "drawfault", "closefault", "disable", "stale",
+-                                  "recreate"};
++                                  "recreate", "creationonly"};
+     if (std::find(std::begin(modes), std::end(modes), mode) == std::end(modes)) {
+-        std::printf("usage: shvi_overlay_warp early|late|fp16|fault|drawfault|closefault|disable|stale|recreate\n");
++        std::printf("usage: shvi_overlay_warp early|late|fp16|fault|drawfault|closefault|disable|stale|recreate|creationonly\n");
+         return 2;
+     }
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -246,5 +246,5 @@
+ target_link_libraries(shvi_overlay_warp PRIVATE shvi_overlay)
+ add_test(NAME overlay_warp_early COMMAND shvi_overlay_warp early)
+-foreach(mode late fp16 fault drawfault closefault disable stale recreate)
++foreach(mode creationonly late fp16 fault drawfault closefault disable stale recreate)
+   add_test(NAME overlay_warp_${mode} COMMAND shvi_overlay_warp ${mode})
+ endforeach()
+diff --git a/sdk/include/shvi/shvi.h b/sdk/include/shvi/shvi.h
+--- a/sdk/include/shvi/shvi.h
++++ b/sdk/include/shvi/shvi.h
+@@ -60,5 +60,5 @@
+
+ #define SHVI_ABI_MAJOR 1
+-#define SHVI_ABI_MINOR 7
++#define SHVI_ABI_MINOR 8
+
+ #define SHVI_OK               0
+@@ -195,4 +195,7 @@
+     int       (*script_object_pin)(uint64_t object, uint64_t* pin);
+     int       (*script_object_unpin)(uint64_t pin);
++    /* Co-op ABI 1.8. Check immediately after native_call in the same
++       script callback. Success means dispatched, not accepted by the game. */
++    int       (*native_call_succeeded)(void);
+ } shvi_api;
+
+diff --git a/src/core/core_main.cpp b/src/core/core_main.cpp
+--- a/src/core/core_main.cpp
++++ b/src/core/core_main.cpp
+@@ -213,5 +213,9 @@
+     g->invoker->Push64(v);
+ }
++thread_local bool lastDispatchOk = false;
++int ApiNativeCallSucceeded() { return lastDispatchOk ? 1 : 0; }
++
+ std::uint64_t* ApiNativeCall() {
++    lastDispatchOk = false;
+     std::memset(g_zero, 0, sizeof(g_zero));
+     if (!g || !g->invoker) return g_zero;
+@@ -227,5 +231,7 @@
+         return g_zero;
+     }
+-    return g->invoker->Call();
++    auto* result = g->invoker->Call();
++    lastDispatchOk = !g->invoker->LastCallFailed();
++    return result;
+ }
+ int ApiNativeExists(std::uint64_t hash) {
+@@ -394,4 +400,5 @@
+     ApiScriptFunctionCall,                     // 1.6
+     ApiScriptObjectPin, ApiScriptObjectUnpin,  // 1.7
++    ApiNativeCallSucceeded,                    // 1.8
+ };
+
+diff --git a/tests/tests.cpp b/tests/tests.cpp
+--- a/tests/tests.cpp
++++ b/tests/tests.cpp
+@@ -330,5 +330,8 @@
+     CHECK(offsetof(shvi_api, script_function_call) == offsetof(shvi_api, native_exists) + sizeof(void*));  // 1.6 follows
+     CHECK(offsetof(shvi_api, script_object_pin) == offsetof(shvi_api, script_function_call) + sizeof(void*));  // 1.7 follows
+-    CHECK(SHVI_ABI_MINOR >= 7 && sizeof(shvi_api) == offsetof(shvi_api, script_object_unpin) + sizeof(void*));
++    CHECK(offsetof(shvi_api, native_call_succeeded) == offsetof(shvi_api, script_object_unpin) + sizeof(void*));
++    CHECK(SHVI_ABI_MINOR >= 8 && sizeof(shvi_api) == offsetof(shvi_api, native_call_succeeded) + sizeof(void*));
++    a.size = offsetof(shvi_api, native_call_succeeded);
++    CHECK(!SHVI_API_HAS(&a, native_call_succeeded) && SHVI_API_HAS(&a, script_object_unpin));
+     {
+         shvi_api old{};

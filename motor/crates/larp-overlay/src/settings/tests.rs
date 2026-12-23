@@ -1,6 +1,6 @@
 use super::layout::*;
 use super::*;
-use crate::{text::measure, widgets, Rect};
+use crate::{text::measure, widgets, Rect, Rgb};
 
 fn setting(label: &str, control: Control) -> Row {
     Row::Setting(Setting { label: label.into(), control, changed: false, tag: None })
@@ -218,6 +218,42 @@ fn empty_page_has_no_scroll_or_row_targets() {
     assert_eq!(view.target(LOGO.center()), None);
     let picture = view.draw(&Theme::EMBER, 1.0);
     assert_eq!(picture.width, SIZE.width as u32);
+}
+
+#[test]
+fn the_launchers_look_dresses_the_menu_and_leaves_it_alone_without_one() {
+    use crate::Look;
+    let view = page();
+    let still = Look::parse("ember;accent=#22d3ee");
+    assert_eq!(view.draw_in(&still.paint(9.0, 80), 1.0, 80), view.draw_with_opacity(&still.theme.for_opacity(80), 1.0, 80));
+
+    let look = Look::parse("ember;move=#ff0000,#00ff00,#0000ff;beat=1;hold=0;glow=strong;corners=square");
+    let dressed = view.draw_in(&look.paint(0.0, 80), 1.0, 80);
+    assert_eq!(dressed, view.draw_in(&look.paint(0.0, 80), 1.0, 80));
+    assert_ne!(dressed.pixels, view.draw_in(&look.paint(0.4, 80), 1.0, 80).pixels);
+    assert_eq!(dressed.corner, 3);
+    // The colour is by place: a tab at the left and a switch at the right are not the same.
+    let at = |p: Point| Rgb(dressed.pixels[p.y as usize * dressed.width as usize + p.x as usize]);
+    let (_, tab) = tabs(&view).next().unwrap();
+    let on = control(&view, 2);
+    let tab = at(Point::new(tab.center().x, slab(tab).bottom() - 4.0));
+    let switch = at(Point::new(on.x + 6.0, on.center().y));
+    assert!(tab.0[0] > switch.0[0] && tab.0[1] < switch.0[1], "{tab:?} {switch:?}");
+}
+
+#[test]
+fn ink_stays_legible_on_the_colours_as_they_pass() {
+    use crate::{Canvas, Look};
+    let look = Look::parse("ember;move=#ffffff,#101010,#1020ff,#ffe000;beat=1;hold=0;glow=soft");
+    for step in 0..80 {
+        let paint = look.paint(f64::from(step) * 0.05, 100);
+        let mut canvas = Canvas::new(SIZE, 1.0, paint.theme.bg);
+        for (_, tab) in tabs(&page()) {
+            let ink = widgets::accent_slab(&mut canvas, &paint.theme, &paint.wave, slab(tab));
+            let under = canvas.wave_at(&paint.wave, slab(tab).center()).unwrap();
+            assert_eq!(ink, ink.readable_on(under), "{step}");
+        }
+    }
 }
 
 #[test]

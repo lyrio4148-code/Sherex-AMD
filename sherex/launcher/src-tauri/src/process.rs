@@ -183,6 +183,27 @@ fn resolve_mfg_unlocker(
     .find(|file| file.is_file()))
 }
 
+/// SHEREXXX 3.0.28: how many frames XeSS makes past what Intel's DLL gives this card by itself (3 to 6), or
+/// nothing when the unlocker has no part in it. AMD: whatever multiplier the player picked with XeSS, here
+/// or in F10 (settings.ini stops at 4x; 5x and 6x are the launcher's). NVIDIA: only its own switch, in place
+/// of DLSS frame generation. It goes by the card, not by the `streamline` folder: the package always has
+/// that folder, and with the old test an AMD card never got past 2x.
+fn xess_unlocked_frames(maker: &str, launch: &config::LaunchOptions, settings: &crate::settings::Values) -> Option<u32> {
+    let asked = launch.xemfg_frames.clamp(2, 6);
+    match maker {
+        "nvidia" => launch.xemfg_nvidia.then_some(asked),
+        "amd" if settings.get("frame_generator").is_some_and(|g| g == "xess") => {
+            match settings.get("frame_generation").map(String::as_str) {
+                Some("3x") => Some(3),
+                Some("4x") if launch.use_mfg_unlocker && asked > 4 => Some(asked),
+                Some("4x") => Some(4),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 /// The MFG Unlocker's overlay settings, beside the working directory.
 const MFG_UI_INI: &str = "RTX40MFG-UI.ini";
 /// The MFG Unlocker's runtime configuration JSON, beside the working directory.
@@ -401,7 +422,7 @@ const PULSO_HUD: [(&str, &str); 14] = [
     ("danger", "#901d28"),
 ];
 
-fn overlay_theme_env(theme: &config::Theme) -> String {
+pub(crate) fn overlay_theme_env(theme: &config::Theme) -> String {
     if theme.preset == "pulso" {
         let mut parts = vec!["paper".to_owned()];
         for (key, value) in PULSO_HUD {
@@ -558,6 +579,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_RT",
     "LARP_SUBRENDER_WORKERS",
     "LARP_LAZY_PIPELINES",
+    "LARP_LAZY_DRAWN_REPLAY",
     "LARP_PERF_OVERLAY",
     "LARP_ULTRAWIDE",
     "LARP_NO_TEARING",
@@ -662,6 +684,52 @@ fn light4_uses_one_submission_and_respects_lower_draw_distance() {
     }
 }
 
+/// SHEREXXX 3.0.28: the engine keys the tests of 19 to 22/12 settled on an RX 6600 8 GB with 16 GB of RAM (until now
+/// only the test shortcuts set them). On any Radeon, the two that keep the card from hanging: the drawing of the
+/// power lines in order (`38ad582f523fd7cf`, in the work the card stopped in) and the check of what an indirect mesh
+/// draw reads. On 8 GB, what keeps the textures loading: what sits unused leaves the card first, less memory held
+/// back outside cutscenes and for the XeSS frames, fewer kept copies.
+const RADEON: [(&str, &str); 2] = [("LARP_MESH_DRAIN", "38ad582f523fd7cf:1"), ("LARP_GUARD_MESH_INDIRECT", "1")];
+const RADEON_8GB: [(&str, &str); 11] = [
+    ("LARP_RESIDENCY_IDLE_LOW", "1"),
+    ("SHEREX_XEFG_ROOM_MB", "224,288"),
+    ("SHEREX_CARD_HEADROOM_CALM_MB", "352"),
+    ("SHEREX_TEXTURE_AF", "title"),
+    ("LARP_SECONDARY_MIP_BIAS", "1"),
+    ("LARP_COMPACT_KEEP_KEPT", "0"),
+    ("LARP_SMART_TRIM", "0"),
+    ("LARP_STREAM_FULL_POOL_CALM", "0"),
+    ("LARP_DSTORAGE_BURST_NORMAL", "0"),
+    ("LARP_PAGING_SHED", "0"),
+    ("LARP_HEAP_PASS_HELPERS", "0"),
+];
+
+/// Sets them where `own` (the player's own environment) says nothing about the key.
+fn settled_keys(child: &mut Command, maker: &str, vram: usize, own: impl Fn(&str) -> bool) {
+    if maker != "amd" {
+        return;
+    }
+    let small: &[(&str, &str)] = if (7 << 30..9 << 30).contains(&vram) { &RADEON_8GB } else { &[] };
+    for (key, value) in RADEON.iter().chain(small) {
+        if !own(key) {
+            child.env(key, value);
+        }
+    }
+}
+
+#[test]
+fn a_radeon_gets_the_settled_keys_and_the_players_own_win() {
+    let keys = |maker: &str, gb: usize, own: &str| {
+        let mut c = Command::new("vodka.exe");
+        settled_keys(&mut c, maker, gb << 30, |key| key == own);
+        c.get_envs().map(|(k, _)| k.to_string_lossy().into_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!(keys("amd", 8, "").len(), RADEON.len() + RADEON_8GB.len());
+    assert_eq!(keys("amd", 16, "").len(), RADEON.len());
+    assert!(keys("nvidia", 8, "").is_empty());
+    assert!(!keys("amd", 8, "LARP_MESH_DRAIN").contains(&"LARP_MESH_DRAIN".to_owned()));
+}
+
 fn effective_profile(config: &Config) -> Config {
     let mut result = config.clone();
     let launch = &mut result.launch;
@@ -695,7 +763,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     let paths = &config.paths;
     ensure!(
         !config::is_launcher_exe(&paths.larp_exe),
-        "VODKA Executable is set to vodka-launcher.exe (the launcher itself). Select vodka.exe in Settings -> Game & Paths."
+        "The Sherex engine is set to the launcher itself. Select vodka.exe in Settings -> Game."
     );
     let mut child = command(core_exe(config, root));
     child.current_dir(root);
@@ -740,7 +808,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     let Some(dir) = shader_dir(config, root) else {
         let wanted = if nvidia_core(root) { NVIDIA_SHADERS } else { "shader-replace-amd-wide" };
         anyhow::bail!(
-            "Falta a pasta '{wanted}' ao lado do vodka.exe ({}). Extraia o pacote do Sherex AMD inteiro numa pasta.",
+            "Falta a pasta '{wanted}' ao lado do vodka.exe ({}). Extraia o pacote do Sherex inteiro numa pasta.",
             root.join(wanted).display()
         );
     };
@@ -752,8 +820,12 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
 
     config::validate_path("bindings", &paths.bindings)?;
     let data = config::data_dir(&paths.data_dir)?;
-    child.env("SHEREX_PROFILE", if config.launch.sherex_custom { "custom" } else { "standard" });
-    if kind == Kind::Play && config.launch.sherex_custom {
+    // SHEREXXX 3.0.28: "Padrão Sherex" is the engine's fixed profile only on the cards it was made on; on a weaker one or
+    // another maker's it is the card's own preset, written like the player's own.
+    let card = crate::hardware::detect();
+    let fixed = !config.launch.sherex_custom && crate::presets::standard_fits(card.vram(), card.gpu.as_deref().unwrap_or(""));
+    child.env("SHEREX_PROFILE", if fixed { "standard" } else { "custom" });
+    if kind == Kind::Play {
         apply_sherex_settings(&data, &config.launch);
     }
     child.env("LARP_DATA_DIR", data);
@@ -800,11 +872,11 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if let Some(bindings) = bindings_file {
         child.env("LARP_MNK_BINDINGS", bindings);
     }
-    child.env("LARP_OVERLAY_THEME", overlay_theme_env(&config.theme));
+    child.env("LARP_OVERLAY_THEME", crate::f9look::for_the_game(config));
 
     let launch = &config.launch;
     let mut saved_settings = crate::settings::load(&paths.data_dir).unwrap_or_default();
-    if !launch.sherex_custom {
+    if fixed {
         saved_settings.insert("upscaler".into(), "fsr".into());
         saved_settings.insert("upscaler_mode".into(), "quality".into());
         saved_settings.insert("frame_generator".into(), "xess".into());
@@ -835,21 +907,19 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     } else {
         None
     };
-    // Sherex AMD: on a card without Streamline (AMD), "MFG Unlocker" unlocks Intel's libxess_fg.dll
-    // up to 6x via OptiScaler v10's plugin host (`optiscaler\OptiScaler.asi` loading
-    // `OptiScaler\plugins\MFGUnlocker.asi`), while vodka.exe's own native XeFG drives the unlocked
-    // swap chain with exact HUD-less color, depth, motion vectors, and camera. Configured straight
-    // from the launcher with no in-game menu and `ToggleKey=252` (`VK_NONAME`) so Backspace stays free.
-    // Sherex 2.3.28: on an NVIDIA card (Streamline there) the same path when the player picks XeSS
-    // 2x-6x (`xemfg_nvidia`): DLSS frame generation is left out (no Streamline) so the two
-    // generators never take the swap chain at once; DLSS as upscaler stays.
-    let xemfg_nvidia = kind == Kind::Play && launch.xemfg_nvidia && streamline_dir.is_some();
-    let xemfg = kind == Kind::Play && (launch.use_mfg_unlocker && streamline_dir.is_none() || xemfg_nvidia);
+    // Sherex AMD: past 2x, Intel's libxess_fg.dll is unlocked up to 6x by OptiScaler v10's plugin host
+    // (`optiscaler\OptiScaler.asi` loading `OptiScaler\plugins\MFGUnlocker.asi`), while vodka.exe's own
+    // XeFG drives the swap chain with exact HUD-less color, depth, motion vectors, and camera. Set from the
+    // launcher with no in-game menu and `ToggleKey=252` (`VK_NONAME`) so Backspace stays free.
+    // DLSS frame generation is left out (no Streamline), so two generators never take the swap chain at once.
+    let maker = crate::compat::card_maker();
+    let unlocked = if kind == Kind::Play { xess_unlocked_frames(maker, launch, &saved_settings) } else { None };
+    let xemfg = unlocked.is_some();
+    let frames = unlocked.unwrap_or(2);
     let mfg_dll = root.join("mfg").join("MFGUnlocker.dll");
     let optiscaler_dir = root.join("optiscaler");
     let optiscaler_asi = optiscaler_dir.join("OptiScaler.asi");
     if xemfg && optiscaler_asi.is_file() && mfg_dll.is_file() {
-        let frames = launch.xemfg_frames.clamp(2, 6);
         let plugins_dir = optiscaler_dir.join("OptiScaler").join("plugins");
         if fs::create_dir_all(&plugins_dir).is_ok() {
             let plugin_dst = plugins_dir.join("MFGUnlocker.asi");
@@ -877,9 +947,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         }
         child.env("LARP_OPTISCALER", &optiscaler_asi);
         child.env("LARP_XESS_FG", frames.to_string());
-        if xemfg_nvidia {
-            child.env_remove("LARP_STREAMLINE_DIR");
-        }
+        child.env_remove("LARP_STREAMLINE_DIR");
     } else if xemfg && mfg_dll.is_file() {
         child.env("LARP_FRAME_GENERATION", "off");
         child.env("LARP_MFG_UNLOCKER", &mfg_dll);
@@ -897,7 +965,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         }
         let cfg_path = root.join(MFG_CONFIG_JSON);
         let existing_cfg = fs::read_to_string(&cfg_path).unwrap_or_default();
-        let next_cfg = mfg_universal_json_for_xemfg(&existing_cfg, launch.xemfg_frames, true);
+        let next_cfg = mfg_universal_json_for_xemfg(&existing_cfg, frames, true);
         if let Err(error) = fs::write(&cfg_path, next_cfg) {
             eprintln!("XeMFG: could not write {}: {error}", cfg_path.display());
         }
@@ -910,7 +978,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     } else if kind == Kind::Play && let Some(mult) = xess_fg_mult {
         child.env("LARP_XESS_FG", mult);
     } else if kind == Kind::Play
-        && let Some(mfg) = resolve_mfg_unlocker(root, &paths.game_dir, launch, streamline_dir.is_some())?
+        && let Some(mfg) = resolve_mfg_unlocker(root, &paths.game_dir, launch, maker == "nvidia" && streamline_dir.is_some())?
     {
         child.env("LARP_MFG_UNLOCKER", mfg);
         // VODKA already configures the unlocker: keep its first-launch menu closed.
@@ -1020,6 +1088,11 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         }
     }
     sherex_amd_env(&mut child, launch, nvidia_core(root));
+    coop_env(&mut child, root, launch.coop && kind == Kind::Play);
+    // Sherex AMD 3.0.28: with Kerosene off the loader still starts a store mod that lives in `mods\`.
+    if kind == Kind::Play && !launch.kerosene && crate::mods::wants_loader(root) {
+        child.env("LARP_NO_MODS", "0");
+    }
     if !nvidia_core(root) && root.join("sherex-076.marker").is_file() {
         let force = std::env::var("SHEREX_KEEP_WORKERS").as_deref() == Ok("1");
         if use_native_workers(crate::hardware::detect().logical_cores(), launch.subrender_workers, force) {
@@ -1033,9 +1106,17 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             child.env_remove(key);
         }
     }
+    // Sherex AMD 2.7.28 (teste 138): "Economia de VRAM (pipelines)": only the pipelines drawn before (and compute) at the
+    // menu, the rest from the driver's cache when first drawn. After the new engine's forced full replay, so it wins.
+    // 3.0.28: only once there is a game to know them by (a new PC makes them all, at the menu and not in the street),
+    // and not on the NVIDIA core, which knows no such list and would make none at the menu.
+    if launch.pipelines_drawn_only && !nvidia_core(root) && drawn_before(&paths.cache_dir) {
+        child.env("LARP_LAZY_PIPELINES", "1").env("LARP_LAZY_DRAWN_REPLAY", "1");
+    }
     if !nvidia_core(root) && root.join("sherex-076.marker").is_file() {
         stable_light(&mut child, crate::hardware::detect().vram(),
             saved_settings.get("draw_scale").map(String::as_str), launch.sherex_custom);
+        settled_keys(&mut child, maker, crate::hardware::detect().vram(), |key| std::env::var_os(key).is_some());
     }
     if kind == Kind::Shaders {
         return Ok(child);
@@ -1047,8 +1128,8 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         .arg("--execute")
         .args(["--console", &launch.console]);
     for (flag, value) in [
-        ("--stream-budget", stream_budget(launch.stream_budget, crate::hardware::detect().vram())),
-        ("--card-budget", card_budget(launch.card_budget, crate::hardware::detect().vram())),
+        ("--stream-budget", stream_budget(launch.stream_budget, card.vram(), maker == "amd")),
+        ("--card-budget", card_budget(launch.card_budget, card.vram(), maker == "amd")),
     ] {
         if let Some(value) = value {
             child.arg(flag).arg(value.to_string());
@@ -1066,18 +1147,25 @@ fn small_card(vram: usize) -> bool {
     vram == 0 || vram < 10 << 30
 }
 
-/// Sherex AMD: the stream budget: the one chosen, else 2800 MB on a card under 10 GB (the
+/// 3.0.28: whether an earlier game left enough of its list of drawn pipelines (33 bytes a line; an hour's play
+/// leaves about 6,000).
+fn drawn_before(cache_dir: &Path) -> bool {
+    fs::metadata(cache_dir.join("pipelines").join("drawn-pipelines.txt")).is_ok_and(|m| m.len() >= 2000 * 33)
+}
+
+/// Sherex AMD: the stream budget: the one chosen, else on a card under 10 GB 2800 MB (the
 /// engine's automatic one filled an 8 GB card to 8.1-8.8 GB on a 6.9 GB budget; 1.16.28: 2500 left
 /// the title thinning its own textures, 3200 overflowed in Vice City; 2800 measured best on an
-/// RX 6600, 12/12 tests 23-30), else automatic.
-fn stream_budget(chosen: Option<u64>, vram: usize) -> Option<u64> {
+/// RX 6600, 12/12 tests 23-30), and 3200 on a Radeon since 3.0.28 (the driver's own memory no longer
+/// leaves the card: 57 minutes at the hospital without a stall, tests 141-146), else automatic.
+fn stream_budget(chosen: Option<u64>, vram: usize, radeon: bool) -> Option<u64> {
     const GIB: usize = 1 << 30;
     // Sherex AMD 1.17: a 4 GB card (RX 6500 XT, x4 PCIe link) had the 8 GB card's 2800: what
     // spills from such a card crosses a narrow link and stalls everything; 6 GB cards in between.
     chosen.or_else(|| match vram {
         v if v != 0 && v < 5 * GIB => Some(1200),
         v if v != 0 && v < 7 * GIB => Some(2000),
-        v if small_card(v) => Some(2800),
+        v if small_card(v) => Some(if radeon { 3200 } else { 2800 }),
         _ => None,
     })
 }
@@ -1090,26 +1178,35 @@ fn tiny_card(vram: usize) -> bool {
 
 /// Sherex AMD 1.17: the FSR the AMD core asks for: 4.1.2, but 3.1 on a 4-6 GB card, where FSR 4's
 /// network costs a weak card milliseconds and memory it has not got.
-fn fsr_version(vram: usize) -> &'static str {
-    if tiny_card(vram) { "3" } else { "4" }
+/// 3.0.28: 3.1 too on a slow or old card of any size (RX 6500 XT 8 GB, RX 5700 XT), and on a processor's graphics.
+fn fsr_version(vram: usize, weak: bool) -> &'static str {
+    if tiny_card(vram) || weak { "3" } else { "4" }
 }
 
 /// Sherex teste 115: the player's "Versão do FSR": "4" (FSR 4.1.2), "3" (FSR 3.1.6), or anything
 /// else, as [`fsr_version`] picks by the card.
-fn fsr_version_for(choice: &str, vram: usize) -> &'static str {
+fn fsr_version_for(choice: &str, vram: usize, weak: bool) -> &'static str {
     match choice.trim() {
         "4" => "4",
         "3" => "3",
-        _ => fsr_version(vram),
+        _ => fsr_version(vram, weak),
     }
 }
 
 /// Sherex AMD 1.16.28: the card budget: the one chosen, else 6500 MB on an 8 GB card (DXGI gives
 /// 7-9 GiB; the system's own budget there is ~6.9-7.0 GB, so the layer keeps a margin for OBS, the
-/// desktop and the driver; RX 6600, 12/12 tests 16-30), else the system's.
-fn card_budget(chosen: Option<u64>, vram: usize) -> Option<u64> {
+/// desktop and the driver; RX 6600, 12/12 tests 16-30), and 7000 on a Radeon since 3.0.28 (as
+/// [`stream_budget`]: tests 141-146), else the system's.
+fn card_budget(chosen: Option<u64>, vram: usize, radeon: bool) -> Option<u64> {
     const GIB: usize = 1 << 30;
-    chosen.or_else(|| (7 * GIB..9 * GIB).contains(&vram).then_some(6500))
+    chosen.or_else(|| (7 * GIB..9 * GIB).contains(&vram).then_some(if radeon { 7000 } else { 6500 }))
+}
+
+/// 3.0.28: the frames without ray tracing on entering the world: the player's own number, else 60 on the RX 6600
+/// family (played since 19/12) and 300 on any other card, where nobody measured less.
+fn rt_hold_frames(chosen: Option<u64>, gpu: &str) -> u64 {
+    let gpu = gpu.to_ascii_lowercase();
+    chosen.unwrap_or(if gpu.contains("rx 6600") || gpu.contains("rx 6650") { 60 } else { 300 })
 }
 
 /// Sherex AMD 1.16.28: `LARP_PROMPTS` for the launcher's choice, `None` for the engine's own.
@@ -1183,11 +1280,11 @@ const RT_OFF_SETTINGS: &[(&str, &str)] = &[
 ];
 
 /// The player's ray-tracing values while "Desativar ray tracing" is on (in the data folder).
-const RT_BACKUP: &str = "sherex-rt-backup.json";
+pub(crate) const RT_BACKUP: &str = "sherex-rt-backup.json";
 /// Marker written in `data_dir` once the initial recommended preset has been seeded into
 /// `settings.ini`, so subsequent launches never overwrite options the player later cleared
 /// to `default` or disabled in F10 / the launcher.
-const PRESET_APPLIED_MARK: &str = "sherex-preset-applied.txt";
+pub(crate) const PRESET_APPLIED_MARK: &str = "sherex-preset-applied.txt";
 
 /// What a ray-tracing key the player never set goes back to when ray tracing is turned on again.
 fn rt_back_value(key: &str) -> &'static str {
@@ -1207,16 +1304,20 @@ fn apply_sherex_settings(data_dir: &Path, launch: &config::LaunchOptions) {
     let mut changes = crate::settings::Values::new();
     let mark = data_dir.join(PRESET_APPLIED_MARK);
     if !mark.is_file() {
-        // Seed the recommended preset once for options the player has not set yet.
+        // Seed the recommended preset once for options the player has not set yet. Under "Padrão Sherex" on a Radeon over
+        // 8 GB there is nothing to write, and no mark: "Personalizado" still gives it the card's preset later.
         let hw = crate::hardware::detect();
-        let tier = crate::presets::recommended(hw.vram(), hw.gpu.as_deref().unwrap_or(""));
-        for (key, value) in tier.settings() {
-            if !saved.contains_key(*key) {
-                changes.insert((*key).into(), (*value).into());
+        let gpu = hw.gpu.as_deref().unwrap_or("");
+        let first = crate::presets::first_settings(hw.vram(), gpu, launch.sherex_custom);
+        if !first.is_empty() {
+            for (key, value) in first {
+                if !saved.contains_key(&key) {
+                    changes.insert(key, value);
+                }
             }
+            let _ = fs::create_dir_all(data_dir);
+            let _ = fs::write(&mark, format!("{:?}\r\n", crate::presets::recommended(hw.vram(), gpu)));
         }
-        let _ = fs::create_dir_all(data_dir);
-        let _ = fs::write(&mark, format!("{tier:?}\r\n"));
     }
     // Ray tracing off is only an option: the player's own ray-tracing values are kept aside
     // when it is turned on and put back when it is turned off again.
@@ -1275,9 +1376,8 @@ fn kept_mips_mb(vram: usize) -> &'static str {
     match vram {
         0 => "256",
         v if v < 7 * GIB => "128",
-        // Sherex teste 110: 512 on 8 GB (VODKA #3857: a 512 MB texture cache kept the roads sharp while
-        // driving; the kept textures give their room back when the card presses, LARP_SMART_TRIM).
-        v if v < 10 * GIB => "512",
+        // 512 on 8 GB until the tests of 19/12: they did not give their room back in time (`RADEON_8GB`).
+        v if v < 10 * GIB => "256",
         v if v < 14 * GIB => "512",
         _ => "1024",
     }
@@ -1295,16 +1395,18 @@ fn kept_mips_choice(vram: usize) -> String {
 /// Sherex AMD: the configuration tested on an RX 6600 (the Sherex AMD 0.28 launcher's), plus the
 /// launcher's switches for VODKA 0.5.0's new engine paths and the controller.
 fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions, nvidia: bool) {
-    let card = crate::hardware::detect().vram();
+    let hw = crate::hardware::detect();
+    let (card, gpu) = (hw.vram(), hw.gpu.as_deref().unwrap_or(""));
     if !nvidia {
         // FSR 4.1.2 (FidelityFX SDK 2.4.0) in place of the FSR 3.1 the runtime picks on an RX 6000
         // (3.1 on a 4-6 GB card, [`fsr_version`]). Not on the NVIDIA core: FSR 4 is AMD's.
-        child.env("LARP_FSR_VERSION", fsr_version_for(&launch.fsr_version, card));
+        child.env("LARP_FSR_VERSION", fsr_version_for(&launch.fsr_version, card, crate::presets::weak(gpu)));
     }
     child
-        // Sherex AMD 1.17: the engine's own mod loader loads Kerosene from `mods\` while Lafy Music's VISE
-        // has `xinput1_4.dll` ([`sync_kerosene_with`]).
-        .env("LARP_NO_MODS", if launch.kerosene && launch.lafy_music { "0" } else { "1" })
+        // Sherex AMD 1.17: the engine's own mod loader loads Kerosene from `mods\` ([`sync_kerosene_with`]): with
+        // Lafy Music's VISE only until 22/12 (VISE has `xinput1_4.dll`), now always, so that Kerosene comes in one
+        // way with or without VISE (a VISE mod with Lafy Music off had the two loaders fight for that name).
+        .env("LARP_NO_MODS", if launch.kerosene { "0" } else { "1" })
         // Sherex AMD: the kept mip textures (a cache on the card): 256 MB tested on 8 GB, 128 MB
         // under 7 GB (6 GB cards), where every MB of the card's memory counts.
         .env("LARP_KEPT_MIPS_MB", kept_mips_choice(crate::hardware::detect().vram()))
@@ -1328,17 +1430,24 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions, nvidia: b
             // AMD Anti-Lag 2 (larp-gpu `antilag`): the driver's wait before the game reads the input.
             .env("LARP_ANTILAG", if launch.anti_lag { "1" } else { "0" });
     }
-    // Cards under 10 GB: the alias pool's HIGH residency priority cost fps (RX 6600), so it is
-    // off there. The common-byte overlap limit is off there too, as in 1.11.28: it takes the pool
+    // The alias pool's HIGH residency priority ("Proteger os alvos de desenho", `protect_targets`).
+    // Until 21/12 it was forced off under 10 GB ("cost fps"), from runs that also had the overlap
+    // limit's +818 MB or HIGH on everything the card reads; never measured alone.
+    child.env("LARP_RESIDENCY_ALIAS_POOL", if launch.protect_targets { "1" } else { "0" });
+    // "Aproveitar melhor a VRAM" and "Texturas cedem lugar ao driver" (teste 140): room on the card, and what
+    // leaves it first when there is none.
+    child
+        .env("SHEREX_SMALL_HEAPS", if launch.small_heaps { "1" } else { "0" })
+        .env("SHEREX_TEXTURES_YIELD", if launch.textures_yield { "1" } else { "0" })
+        // "Proteger a memória do driver" (teste 141): AMD only, in the engine.
+        .env("SHEREX_DRIVER_PRIORITY", if launch.driver_priority { "1" } else { "0" });
+    // The common-byte overlap limit is off on cards under 10 GB, as in 1.11.28: it takes the pool
     // from 512 to ~1,330-1,420 MB on an 8 GB card, and with OBS and the rest the card went 1-2 GB
     // past its budget (5-7 fps, 1.12.28 logs). Without it some bright coloured sparkles on glass
     // can come back when the picture changes. "Economia de VRAM" (`vram_saver`) turns it off on a
     // bigger card that overflows.
     let vram = crate::hardware::detect().vram();
     let small = small_card(vram);
-    if small {
-        child.env("LARP_RESIDENCY_ALIAS_POOL", "0");
-    }
     // "Corrigir brilhos na água e no vidro" (`water_fix`) keeps the limit on a small card.
     if alias_limit_off(vram, launch.water_fix, launch.vram_saver) {
         child.env("LARP_ALIAS_OVERLAP_LIMIT", "0");
@@ -1346,7 +1455,6 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions, nvidia: b
     // Sherex AMD 1.16.28: the configuration measured on an RX 6600 8 GB + Ryzen 5 5600G + 16 GB
     // (12/12 tests 16-30). A value in the launcher's own environment wins (tests).
     let own = |key: &str, value: String| std::env::var(key).unwrap_or(value);
-    let hw = crate::hardware::detect();
     child.env(
         "LARP_DSTORAGE_WORKERS",
         own("LARP_DSTORAGE_WORKERS", dstorage_workers(hw.logical_cores()).to_string()),
@@ -1368,7 +1476,7 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions, nvidia: b
         }
     }
     // Ray tracing held back on the first frames of each entry into the world (AMD cards hung there).
-    child.env("LARP_RT_HOLD_FRAMES", launch.rt_hold_frames.unwrap_or(300).to_string());
+    child.env("LARP_RT_HOLD_FRAMES", rt_hold_frames(launch.rt_hold_frames, gpu).to_string());
     // Exclusive fullscreen, which the driver's Radeon Super Resolution needs (off: the F10
     // menu's borderless or windowed).
     // A picture of another aspect than the monitor's: stretched over it (borderless or exclusive),
@@ -1381,6 +1489,60 @@ fn sherex_amd_env(child: &mut Command, launch: &config::LaunchOptions, nvidia: b
     }
 }
 
+/// Sherex AMD 2.7.28: the 4PlayersCoop the package carries: `coop\shvi\shvi_core.dll` (ScriptHook VI with
+/// the co-op patches), `coop\shvi\plugins\story_probe.asi` (the co-op itself), its `coop.ini` and natives.
+const COOP_DIR: &str = "coop";
+
+/// The package has the co-op (`coop\shvi\shvi_core.dll` beside vodka.exe).
+fn coop_available(root: &Path) -> bool {
+    root.join(COOP_DIR).join("shvi").join("shvi_core.dll").is_file()
+}
+
+/// Sherex AMD 2.7.28: the co-op's switches. The engine starts ScriptHook VI (and reads every pad on its
+/// own, for the co-op's players) only with `VICTORY_SCRIPTHOOK=1`, from `VICTORY_SCRIPTHOOK_DIR\shvi`.
+/// Off, those and the plugin's own `LARP_COOP_*` are taken out, so an old value in the launcher's
+/// environment never turns it on.
+fn coop_env(child: &mut Command, root: &Path, on: bool) {
+    for key in [
+        "VICTORY_SCRIPTHOOK",
+        "VICTORY_SCRIPTHOOK_DIR",
+        "LARP_COOP_DEMO",
+        "LARP_COOP_DEMO_REDIRECT",
+        "LARP_COOP_MENU_OPEN",
+        "LARP_COOP_PASSENGER_REDIRECT",
+        "LARP_COOP_PASSENGER_REQUEST",
+    ] {
+        child.env_remove(key);
+    }
+    if on && coop_available(root) {
+        child.env("VICTORY_SCRIPTHOOK", "1").env("VICTORY_SCRIPTHOOK_DIR", root.join(COOP_DIR));
+    }
+}
+
+/// Sherex AMD 2.7.28: what to say in the launcher's log about the co-op when the game opens, `None` for
+/// nothing: it is on but this package does not carry it, or it shares keys with Kerosene or Lafy Music.
+fn coop_note(root: &Path, launch: &config::LaunchOptions) -> Option<String> {
+    if !launch.coop {
+        return None;
+    }
+    if !coop_available(root) {
+        return Some("Co-op: ligado, mas ainda não foi baixado. Instale o \"Co-op local\" na loja da aba Mods; por enquanto o jogo abre sem ele.".into());
+    }
+    // Sherex AMD 2.7.28: Lafy Music has no F8 since teste 133 (its toggle key is empty: the radio is picked on the wheel).
+    let mut shared = Vec::new();
+    if launch.true_keys {
+        shared.push("F8 abre o menu do co-op e também liga o registro de depuração do TrueKeys");
+    }
+    // 4PlayersCoop 2.1.0 opens with LB + d-pad left: no longer Kerosene's RB + d-pad left.
+    if shared.is_empty() {
+        return Some("Co-op: ligado. No jogo, LB + seta para a esquerda (ou F8) abre o menu do co-op: P2 → Create P2, depois Device.".into());
+    }
+    Some(format!(
+        "Co-op: ligado junto com o TrueKeys. As teclas se cruzam: {}. Abra o co-op pelo controle (LB + seta para a esquerda).",
+        shared.join("; ")
+    ))
+}
+
 /// Sherex AMD 1.16.28: the Kerosene the package carries (`kerosene\`: `bin\xinput1_4.dll`, its
 /// loader, and `mods\`), and the file the launcher leaves in `mods\` beside vodka.exe when it put
 /// Kerosene there.
@@ -1391,6 +1553,7 @@ const KEROSENE_MARK: &str = "Kerosene-pelo-launcher.txt";
 /// away what the launcher put there when not: a Kerosene installed by hand (no mark) is left as it
 /// is, and an `xinput1_4.dll` of another mod is moved to `kerosene-backup\` first. What it did, to
 /// say in the launcher's log, `None` for nothing.
+#[cfg(test)]
 fn sync_kerosene(root: &Path, on: bool) -> Option<String> {
     sync_kerosene_with(root, on, true)
 }
@@ -1413,13 +1576,20 @@ fn sync_kerosene_with(root: &Path, on: bool, loader: bool) -> Option<String> {
             let _ = fs::remove_file(&dll);
         }
         let _ = fs::remove_file(mods.join("Kerosene.asi"));
-        let _ = fs::remove_file(mods.join("ViceHook.dll"));
+        // ViceHook stays for the other mods that need it ([`sync_hooks`]).
+        if !crate::mods::wants_vicehook(root) {
+            let _ = fs::remove_file(mods.join("ViceHook.dll"));
+        }
         let _ = fs::remove_dir_all(mods.join("Kerosene"));
         let _ = fs::remove_file(&mark);
         return Some("Kerosene: desligado (tirado da pasta do jogo).".into());
     }
     if !ours.is_file() {
         return Some("Kerosene: ligado, mas falta a pasta kerosene ao lado do vodka.exe (a atualização pelo launcher até a 1.16.28 não a trazia). Clique em \"Completar instalação\" no aviso do launcher, ou extraia o zip completo desta versão por cima da pasta.".into());
+    }
+    // Kerosene's own loader of an earlier start goes when the engine loads it (never another mod's).
+    if !loader && dll.is_file() && fs::read(&dll).ok() == fs::read(&ours).ok() {
+        let _ = fs::remove_file(&dll);
     }
     let installed = mark.is_file()
         && mods.join("Kerosene.asi").is_file()
@@ -1440,26 +1610,96 @@ fn sync_kerosene_with(root: &Path, on: bool, loader: bool) -> Option<String> {
     Some("Kerosene: ligado (menu no jogo: controle RB + seta esquerda, teclado F4).".into())
 }
 
-/// Sherex AMD 1.17: the Lafy Music radio the package carries (`lafy\`: VISE's `xinput1_4.dll` and
-/// `vise_core.dll`, `vise.ini`, `profiles\`, `plugins\vise-luau.asi` (Lafy Music), its data in
-/// `plugins\lafy-custom-radio\` and `scripts\lafy\`), and the file the launcher leaves when it put it there.
+/// ViceHook's host for Lua mods (`mods\scripts\<mod>\main.lua`), compiled with our ViceHook 0.20.0.
+const LUA_HOST: &str = "ViceLua.asi";
+/// VISE's loader of the models a mod brings (`mods\stream\`).
+const STREAM_LOADER: &str = "vise-vfs.asi";
+
+/// Sherex AMD 3.0.28: the hooks only some mods of the store need, there only while one of those is on: ViceHook with
+/// Kerosene off, its Lua host ([`crate::mods::wants_lua`]) and VISE's model loader ([`crate::mods::wants_stream`]).
+/// After [`sync_lafy`] and [`sync_kerosene_with`]. What went in, for the launcher's log.
+fn sync_hooks(root: &Path, kerosene: bool) -> Option<String> {
+    let same = |a: &Path, b: &Path| fs::read(a).ok().zip(fs::read(b).ok()).is_some_and(|(x, y)| x == y);
+    let (package, mods) = (root.join(KEROSENE_DIR), root.join("mods"));
+    let hook = crate::mods::wants_vicehook(root);
+    let mut notes = Vec::new();
+    for (wanted, optional, from, to, name) in [
+        (hook, !kerosene, package.join("mods").join("ViceHook.dll"), mods.join("ViceHook.dll"), "ViceHook"),
+        (crate::mods::wants_lua(root), true, package.join("lua").join(LUA_HOST), mods.join(LUA_HOST), "ViceHook Lua"),
+        (
+            crate::mods::wants_stream(root),
+            true,
+            root.join(LAFY_DIR).join("plugins").join(".disabled").join(STREAM_LOADER),
+            root.join("plugins").join(STREAM_LOADER),
+            "VISE VFS",
+        ),
+    ] {
+        if wanted && !same(&from, &to) {
+            let done = to.parent().is_none_or(|dir| fs::create_dir_all(dir).is_ok()) && fs::copy(&from, &to).is_ok();
+            notes.push(if done { format!("{name} ligado") } else { format!("falta o {name} no pacote (\"Completar instalação\")") });
+        } else if !wanted && optional && same(&from, &to) {
+            let _ = fs::remove_file(&to);
+        }
+    }
+    (!notes.is_empty()).then(|| format!("Para os mods da loja: {}.", notes.join(", ")))
+}
+
+/// Sherex AMD 1.17: the Lafy Music radio and VISE the package carries (`lafy\`). Since 2.7.28 (teste 134):
+/// VISE 0.9.1 compiled from its code (`xinput1_4.dll`, `vise_core.dll`, `profiles\`, `plugins\vise-luau.asi`
+/// for the Luau scripts, `plugins\vise-menu.asi`, the rest in `plugins\.disabled\`), phone-kit 0.3.0
+/// (`plugins\phone-kit.asi`, `plugins\PhoneKit\`, `scripts\phone_kit\`: apps on the game's phone) and
+/// Lafy Music 1.3.5 under its own name (`plugins\lafy-custom-radio.asi`; up to 1.3.4 it took the name
+/// `vise-luau.asi`, so no Luau script ran), its data in `plugins\lafy-custom-radio\` and `scripts\lafy\`.
 const LAFY_DIR: &str = "lafy";
 const LAFY_MARK: &str = "plugins\\Lafy-pelo-launcher.txt";
-/// What of [`LAFY_DIR`] goes back out when the option is turned off (the radio's settings, the
-/// player's links and songs in `plugins\lafy-custom-radio\` stay).
-const LAFY_FILES: &[&str] = &["xinput1_4.dll", "vise_core.dll", "plugins\\vise-luau.asi"];
+/// VISE's files the launcher puts over what is there (an older VISE's), and takes away when VISE goes.
+const VISE_FILES: &[&str] = &[
+    "xinput1_4.dll",
+    "vise_core.dll",
+    "vise-bundle.json",
+    "profiles\\1.0.2.1.json",
+    "profiles\\natives.1.0.2.1.json",
+    "plugins\\vise-luau.asi",
+    "plugins\\vise-menu.asi",
+    "plugins\\phone-kit.asi",
+    "plugins\\PhoneKit\\phone-kit-host.exe",
+];
+/// The radio itself: only with the Lafy Music option on.
+const LAFY_RADIO: &str = "plugins\\lafy-custom-radio.asi";
+/// What of [`LAFY_DIR`] goes back out when nothing needs VISE (the radio's settings, the player's
+/// links and songs in `plugins\lafy-custom-radio\` stay).
+const LAFY_FILES: &[&str] = &[
+    "xinput1_4.dll",
+    "vise_core.dll",
+    "vise-bundle.json",
+    "profiles\\1.0.2.1.json",
+    "profiles\\natives.1.0.2.1.json",
+    "plugins\\vise-luau.asi",
+    "plugins\\vise-menu.asi",
+    "plugins\\phone-kit.asi",
+    "plugins\\PhoneKit\\phone-kit-host.exe",
+    LAFY_RADIO,
+];
+/// The plugins of VISE 0.5.0 the Moon's package brought: they refused the older VISE (`abi_mismatch`) and
+/// nothing uses them (VODKA has its own mouse and keyboard: VICEHUSTLING's README asks for `vise-mnk.asi` out).
+const VISE_OFF_BY_DEFAULT: &[&str] = &["vise-mnk.asi", "vise-vfs.asi", "vise-textures.asi"];
 
-/// Sherex AMD 1.17: puts the package's Lafy Music and VISE beside vodka.exe (in `root`) when `on`, and
-/// takes away what the launcher put there when not. Kerosene's loader of the same name is replaced
+/// Sherex AMD 1.17 / 2.7.28: puts the package's VISE beside vodka.exe (in `root`) when `vise` (Lafy Music
+/// on, or a VISE mod installed: [`crate::mods::wants_vise`]) and Lafy Music's radio when `lafy` too; takes
+/// away what the launcher put there when nothing needs it. Kerosene's loader of the same name is replaced
 /// (Kerosene then goes by the engine's mod loader, [`sync_kerosene_with`]); another mod's is moved to
 /// `lafy-backup\`. The radio's own files (`radio.ini`, `youtube.txt`, the songs) are never written over.
-fn sync_lafy(root: &Path, on: bool) -> Option<String> {
+fn sync_lafy(root: &Path, lafy: bool) -> Option<String> {
+    sync_vise(root, lafy, lafy || crate::mods::wants_vise(root) || crate::mods::wants_stream(root))
+}
+
+fn sync_vise(root: &Path, lafy: bool, vise: bool) -> Option<String> {
     let source = root.join(LAFY_DIR);
     let mark = root.join(LAFY_MARK);
     let dll = root.join("xinput1_4.dll");
     let ours = source.join("xinput1_4.dll");
     let same = |a: &Path, b: &Path| fs::read(a).ok().zip(fs::read(b).ok()).is_some_and(|(x, y)| x == y);
-    if !on {
+    if !vise {
         if !mark.is_file() {
             return None;
         }
@@ -1470,32 +1710,167 @@ fn sync_lafy(root: &Path, on: bool) -> Option<String> {
             }
         }
         let _ = fs::remove_file(&mark);
-        return Some("Lafy Music: desligado (tirado da pasta do jogo; as suas músicas e links ficam).".into());
+        return Some("Lafy Music e VISE: desligados (tirados da pasta do jogo; as suas músicas e links ficam).".into());
     }
     if !ours.is_file() {
-        return Some("Lafy Music: ligado, mas falta a pasta lafy ao lado do vodka.exe. Clique em \"Completar instalação\" no aviso do launcher, ou extraia o zip completo desta versão por cima da pasta.".into());
+        return Some("Lafy Music / VISE: falta a pasta lafy ao lado do vodka.exe. Clique em \"Completar instalação\" no aviso do launcher, ou extraia o zip completo desta versão por cima da pasta.".into());
     }
-    let installed = mark.is_file() && LAFY_FILES.iter().all(|f| same(&root.join(f), &source.join(f)));
+    let radio = root.join(LAFY_RADIO);
+    let radio_ok = if lafy { same(&radio, &source.join(LAFY_RADIO)) } else { !radio.is_file() };
+    let installed =
+        mark.is_file() && VISE_FILES.iter().all(|f| same(&root.join(f), &source.join(f))) && radio_ok && vise_lib_whole(&source, root);
     if installed {
+        ensure_vise_ini(root);
         return None;
     }
     let kerosene_loader = root.join(KEROSENE_DIR).join("bin").join("xinput1_4.dll");
-    if dll.is_file() && !same(&dll, &ours) && !same(&dll, &kerosene_loader) {
+    if dll.is_file() && !same(&dll, &ours) && !same(&dll, &kerosene_loader) && !mark.is_file() {
         let backup = root.join("lafy-backup");
         let _ = fs::create_dir_all(&backup);
         let _ = fs::rename(&dll, backup.join("xinput1_4.dll"));
     }
     // Sherex AMD 2.0: Lafy Music 1.3.3 on keeps its data in `plugins\lafy-custom-radio\`.
     crate::lafy::migrate(root);
-    let copied = LAFY_FILES.iter().all(|f| {
+    retire_old_vise(root);
+    let copied = VISE_FILES.iter().all(|f| {
         let to = root.join(f);
         to.parent().is_none_or(|p| fs::create_dir_all(p).is_ok()) && fs::copy(source.join(f), &to).is_ok()
-    }) && copy_missing(&source, root).is_ok();
+    }) && {
+        let lib = Path::new("scripts").join("lib");
+        vise_lib_given(root) || !source.join(&lib).is_dir() || copy_tree(&source.join(&lib), &root.join(&lib)).is_ok()
+    } && copy_missing(&source, root).is_ok();
     if !copied {
-        return Some("Lafy Music: não deu para copiar para a pasta do jogo (feche o jogo e tente de novo).".into());
+        return Some("Lafy Music / VISE: não deu para copiar para a pasta do jogo (feche o jogo e tente de novo).".into());
     }
-    let _ = fs::write(&mark, "Lafy Music e VISE postos pelo launcher do Sherex AMD (opção Lafy Music). Desligue a opção para tirar.\r\n");
-    Some("Lafy Music: ligado (no carro, segure a seta para a esquerda e escolha Lafy Music; F8 liga e desliga).".into())
+    if lafy {
+        if fs::copy(source.join(LAFY_RADIO), &radio).is_err() {
+            return Some("Lafy Music: não deu para copiar a rádio para a pasta do jogo (feche o jogo e tente de novo).".into());
+        }
+    } else if same(&radio, &source.join(LAFY_RADIO)) {
+        let _ = fs::remove_file(&radio);
+    }
+    ensure_vise_ini(root);
+    vise_menu_keys(root);
+    let _ = fs::write(&mark, format!("Lafy Music e VISE postos pelo launcher do Sherex AMD (opção Lafy Music, ou um mod do VISE na aba Mods), com as {VISE_LIB}.\r\n"));
+    Some(if lafy {
+        "Lafy Music e VISE 0.9.1: ligados (rádio: no carro, segure a seta para a esquerda e escolha Lafy Music; menu do VISE: F5 ou LB + seta para a direita).".into()
+    } else {
+        "VISE 0.9.1: ligado para os mods do VISE da aba Mods (menu do VISE: F5 ou LB + seta para a direita).".into()
+    })
+}
+
+/// Sherex AMD 3.0.28: every library of VISE's scripts the package has (`scripts\lib\`: menus, prompts, pages of the
+/// phone) is there too: over half of the store's scripts ask for one and stop without it. One a mod brought stays.
+fn vise_lib_whole(source: &Path, root: &Path) -> bool {
+    let lib = Path::new("scripts").join("lib");
+    if !source.join(&lib).is_dir() {
+        return true;
+    }
+    vise_lib_given(root)
+        && fs::read_dir(source.join(&lib)).is_ok_and(|read| read.flatten().all(|e| root.join(&lib).join(e.file_name()).is_file()))
+}
+
+/// The libraries of this VISE were put over an older one's (the 2.5.28 brought 0.5.0's), once: said in [`LAFY_MARK`].
+const VISE_LIB: &str = "bibliotecas do VISE 0.9.1";
+fn vise_lib_given(root: &Path) -> bool {
+    fs::read_to_string(root.join(LAFY_MARK)).is_ok_and(|text| text.contains(VISE_LIB))
+}
+
+/// Sherex AMD 2.7.28: what an older VISE left beside vodka.exe that the new one must not meet: Lafy Music
+/// 1.3.4's radio under VISE's Luau plugin's name (replaced by the real one in [`VISE_FILES`]), the 0.5.0
+/// plugins that refused the older core (`plugins\.disabled\`), and VISE 0.5.0's own ViceHook bridge at the
+/// root while Kerosene's ViceHook is in `mods\` (two DLLs of that name: the bridge goes to `lafy-backup\`).
+fn retire_old_vise(root: &Path) {
+    let plugins = root.join("plugins");
+    for name in VISE_OFF_BY_DEFAULT {
+        let at = plugins.join(name);
+        if at.is_file() {
+            let off = plugins.join(".disabled");
+            let _ = fs::create_dir_all(&off);
+            let _ = fs::remove_file(off.join(name));
+            let _ = fs::rename(&at, off.join(name));
+        }
+    }
+    let bridge = root.join("ViceHook.dll");
+    if bridge.is_file() && root.join("mods").join("ViceHook.dll").is_file() {
+        let backup = root.join("lafy-backup");
+        let _ = fs::create_dir_all(&backup);
+        let _ = fs::remove_file(backup.join("ViceHook.dll"));
+        let _ = fs::rename(&bridge, backup.join("ViceHook.dll"));
+    }
+}
+
+/// Sherex AMD 2.7.28: `vise.ini` as the mods need it: the overlay on (VISE mods draw on it), up to 128 Luau
+/// scripts (VISE loads 32 unless told; VICEHUSTLING alone brings 13) and scripts of up to 256 KB (its
+/// `drug_dealer.luau` is over VISE's default 64 KB). Only raised, never lowered; the rest is the player's.
+fn ensure_vise_ini(root: &Path) {
+    let path = root.join("vise.ini");
+    let text = fs::read_to_string(&path).unwrap_or_else(|_| "[vise]\r\n".to_owned());
+    let fixed = vise_ini_fixed(&text);
+    if fixed != text {
+        let _ = fs::write(&path, fixed);
+    }
+}
+
+/// [`ensure_vise_ini`]'s text: `enable_overlay = true`, `max_scripts` >= 128, `max_source_bytes` >= 262144.
+fn vise_ini_fixed(text: &str) -> String {
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    if !lines.iter().any(|l| l.trim().eq_ignore_ascii_case("[vise]")) {
+        lines.insert(0, "[vise]".into());
+    }
+    let want: [(&str, &str, Option<u64>); 3] =
+        [("enable_overlay", "true", None), ("max_scripts", "128", Some(128)), ("max_source_bytes", "262144", Some(262_144))];
+    for (key, value, floor) in want {
+        let at = lines.iter().position(|l| {
+            let t = l.trim_start_matches([';', '#', ' ', '\t']);
+            t.split_once('=').is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(key))
+        });
+        let line = format!("{key} = {value}");
+        match at {
+            Some(i) => {
+                let active = !lines[i].trim_start().starts_with([';', '#']);
+                let current = lines[i].split_once('=').map(|(_, v)| v.trim().to_ascii_lowercase()).unwrap_or_default();
+                let fine = active
+                    && match floor {
+                        Some(min) => current.parse::<u64>().is_ok_and(|v| v >= min),
+                        None => matches!(current.as_str(), "true" | "1" | "on" | "yes"),
+                    };
+                if !fine {
+                    lines[i] = line;
+                }
+            }
+            None => {
+                let head = lines.iter().position(|l| l.trim().eq_ignore_ascii_case("[vise]")).unwrap_or(0);
+                lines.insert(head + 1, line);
+            }
+        }
+    }
+    let mut out = lines.join(nl);
+    out.push_str(nl);
+    out
+}
+
+/// Sherex AMD 2.7.28: VISE's menu opened with F4 or Insert and RB + d-pad left by default: F4 and RB + left are
+/// Kerosene's, and Insert reloads ViceHook's plugins. A settings file still on those untouched defaults (its menu
+/// never loaded before VISE 0.9.1) moves to F5 and LB + d-pad right, in Portuguese; one the player changed stays.
+fn vise_menu_keys(root: &Path) {
+    let path = root.join("plugins").join("vise-menu-settings.json");
+    let Ok(text) = fs::read_to_string(&path) else { return };
+    let Ok(mut json) = serde_json::from_str::<serde_json::Value>(&text) else { return };
+    let Some(ui) = json.get_mut("ui").and_then(|u| u.as_object_mut()) else { return };
+    let untouched = ui.get("toggle_vk").and_then(|v| v.as_i64()).is_none_or(|v| v == 115 || v == 45 || v == 0)
+        && ui.get("gamepad_combo").and_then(|v| v.as_i64()).is_none_or(|v| v == 0)
+        && ui.get("language").and_then(|v| v.as_str()).is_none_or(|v| v == "en");
+    if !untouched {
+        return;
+    }
+    ui.insert("toggle_vk".into(), 116.into());
+    ui.insert("gamepad_combo".into(), 3.into());
+    ui.insert("language".into(), "pt-BR".into());
+    if let Ok(out) = serde_json::to_string_pretty(&json) {
+        let _ = fs::write(&path, out);
+    }
 }
 
 /// Sherex AMD 1.17: copies the folder `from` into `to`, file by file, only what is not there yet.
@@ -1828,10 +2203,27 @@ impl Runner {
             Kind::Play => {
                 warn_foreign_shaders(config, root, output);
                 ensure_nvprofile(&config.paths.larp_exe, root, output);
+                // Sherex AMD 2.7.28 (22/12): a mod turned off before its scripts went with it is off for good now.
+                let settled = crate::mods::settle(root);
+                if !settled.is_empty() {
+                    output.message(format!("Mods desligados que ainda rodavam os scripts: agora desligados por inteiro ({}).", settled.join(", ")));
+                }
                 if let Some(text) = sync_lafy(root, config.launch.lafy_music) {
                     output.message(&text);
                 }
-                if let Some(text) = sync_kerosene_with(root, config.launch.kerosene, !config.launch.lafy_music) {
+                if let Some(text) = sync_kerosene_with(root, config.launch.kerosene, false) {
+                    output.message(&text);
+                }
+                if let Some(text) = sync_hooks(root, config.launch.kerosene) {
+                    output.message(&text);
+                }
+                // Sherex AMD 2.7.28 (21/12): whatever loads it (this option, or the engine's loader beside VISE).
+                // 22/12: and VISE's menu, which kept its own cheats (no police, endless ammo).
+                if config.launch.kerosene_fresh {
+                    let fresh = [crate::modclean::kerosene_fresh(root), crate::modclean::vise_fresh(root)];
+                    fresh.iter().flatten().for_each(|text| output.message(text));
+                }
+                if let Some(text) = coop_note(root, &config.launch) {
                     output.message(&text);
                 }
             }
@@ -1849,7 +2241,7 @@ impl Runner {
                 first.arg("nvprofile");
             }
         };
-        let report = self.execute(first, output)?;
+        let report = self.execute(first, kind == Kind::Play && config.launch.discord_status, output)?;
         if kind == Kind::Profile
             && report.exit.code() == Some(2)
             && !self.active.lock().unwrap().cancelled
@@ -1858,7 +2250,7 @@ impl Runner {
             if run_nvprofile_elevated(&config.paths.larp_exe, root) {
                 let mut recheck = prepare_command(config, root, kind)?;
                 recheck.arg("nvprofile");
-                return self.execute(recheck, output);
+                return self.execute(recheck, false, output);
             }
         }
         if kind == Kind::Shaders
@@ -1879,19 +2271,21 @@ impl Runner {
                 .arg("translate")
                 .arg(&config.paths.game_dir)
                 .arg("--pipelines");
-            let mut report = self.execute(fallback, output)?;
+            let mut report = self.execute(fallback, false, output)?;
             report.compatibility_mode = true;
             return Ok(report);
         }
         Ok(report)
     }
 
-    fn execute(&self, mut command: Command, output: &mut Output) -> Result<RunReport> {
+    /// Runs `command` to its end, telling Discord about it when `discord`.
+    fn execute(&self, mut command: Command, discord: bool, output: &mut Output) -> Result<RunReport> {
         let mut active = self.active.lock().unwrap();
         ensure!(!active.cancelled, "Operation canceled");
         let mut child = command.spawn().context("Starting vodka.exe")?;
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
+        let _status = discord.then(|| crate::presence::start(child.id()));
         active.child = Some(child);
         drop(active);
 
@@ -2038,7 +2432,62 @@ fn diagnose_exit(kind: Kind, report: &RunReport, root: &Path, data_dir: &Path) -
         tail.push('\n');
         tail.push_str(line);
     }
+    // Sherex AMD (teste 134): an access violation names its module in Windows' own report (Application Error, event
+    // 1000), which the game's log never has: the 134 crash was in mods\ViceHook.dll, and the hint blamed the MFG Unlocker.
+    if report.exit.code().is_some_and(|c| c as u32 == 0xC000_0005) {
+        if let Some(event) = windows_fault_event() {
+            tail.push('\n');
+            tail.push_str(&event);
+        }
+    }
     diagnose_exit_code(kind, report.exit.code(), &tail)
+}
+
+/// Sherex AMD: the newest "Application Error" report (event 1000) of the last two minutes, as text (it names the
+/// faulting module and its path, in the system's language), `None` when there is none or it could not be read.
+fn windows_fault_event() -> Option<String> {
+    let out = command("wevtutil")
+        .args([
+            "qe",
+            "Application",
+            "/q:*[System[Provider[@Name='Application Error'] and (EventID=1000) and TimeCreated[timediff(@SystemTime) <= 120000]]]",
+            "/c:1",
+            "/rd:true",
+            "/f:text",
+        ])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    (out.status.success() && text.to_ascii_lowercase().contains("vodka.exe")).then_some(text)
+}
+
+/// Sherex AMD: the mod a crash report's text names as the faulting module (a file under `mods\` or `plugins\`, or
+/// one of the mod loaders), by its file name.
+fn faulting_mod(text: &str) -> Option<String> {
+    const LOADERS: &[&str] = &["vicehook.dll", "vise_core.dll", "shvi_core.dll", "xinput1_4.dll", "truekeys.dll"];
+    for token in text.split(|c: char| c.is_whitespace() || c == '"' || c == '\'') {
+        let token = token.trim_end_matches([',', ';', ')']);
+        // The game's own line ("larp: unhandled exception 0xc0000005 at ExtendedShops.asi+0x24217e") names the file
+        // with no folder and with the offset: the game answers the exception itself, so Windows writes no report.
+        // An .asi is always a mod.
+        let (token, offset) = match token.split_once("+0x") {
+            Some((file, _)) => (file, true),
+            None => (token, false),
+        };
+        let lower = token.to_ascii_lowercase().replace('/', "\\");
+        let file = lower.rsplit('\\').next().unwrap_or("");
+        if offset && file.ends_with(".asi") {
+            return Some(token[token.len() - file.len()..].to_string());
+        }
+        let in_mods = lower.contains("\\mods\\") || lower.contains("\\plugins\\") || lower.contains("\\shvi\\");
+        // Windows' own xinput1_4.dll (System32) is no mod.
+        let windows = lower.contains("\\windows\\");
+        if !windows && ((in_mods && (file.ends_with(".asi") || file.ends_with(".dll"))) || LOADERS.contains(&file)) {
+            let start = token.len() - file.len();
+            return Some(token[start..].to_string());
+        }
+    }
+    None
 }
 
 /// VODKA stopped on an internal error of its own (a Rust panic). Those also
@@ -2051,10 +2500,15 @@ fn diagnose_panic(kind: Kind, code: Option<i32>, panic: &str) -> String {
         at.push('…');
     }
     format!(
-        "{} stopped on an internal VODKA error{code}: {at}. Update VODKA to the latest version; if it still happens, report it on GitHub with your logs (Console → Open Logs Folder).",
+        "{} stopped on an internal engine error{code}: {at}. Update Sherex to the latest version; if it still happens, report it on GitHub with your logs (Console → Open Logs Folder).",
         kind.label()
     )
 }
+
+/// A card that hung (`DXGI_ERROR_DEVICE_HUNG`); the window shows it as it is (`refineFailureNotice`).
+const CARD_HUNG: &str = "A placa de vídeo travou no meio do jogo (0x887A0006) e o Windows a reiniciou. Reinicie o PC antes de \
+     jogar de novo: aberto logo em seguida, o jogo pode ficar com a tela preta. Se repetir, mande os logs: eles dizem o que \
+     a placa estava fazendo.";
 
 fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str) -> String {
     let Some(raw) = code else {
@@ -2077,6 +2531,13 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str) -> String
         0xC000_0005 if kind == Kind::Shaders => {
             "Shader preparation crashed (0xC0000005). Click Prepare Shaders again: finished shaders are kept, so it continues where it stopped. If it keeps crashing, update your GPU driver, set your Windows pagefile to System Managed, and close other heavy apps.".into()
         }
+        0xC000_0005 if faulting_mod(crash_tail).is_some() => {
+            let file = faulting_mod(crash_tail).unwrap_or_default();
+            format!(
+                "O jogo caiu dentro de um mod: {file} (0xC0000005). Desligue esse mod na aba Mods (Kerosene, Lafy Music/VISE \
+                 e o co-op têm opção própria) e abra de novo; se parar de cair, o defeito é desse mod. O MFG Unlocker não tem a ver."
+            )
+        }
         0xC000_0005 => {
             if lower.contains("+0x2215c35") || lower.contains("+0x23cf683") {
                 "30-Second Hang Watchdog (0xC0000005): A game frame or shader/pipeline compile stalled for over 30s. Click Play again — compiled shaders are already saved. If it happens mid-game, close heavy background apps and check crashes.log.".into()
@@ -2090,6 +2551,8 @@ fn diagnose_exit_code(kind: Kind, code: Option<i32>, crash_tail: &str) -> String
                 "Crash (0xC0000005 access violation): Try disabling Built-in MFG-Unlocker in Settings -> Upscaling, ensure Windows pagefile is System Managed, and check crashes.log in Open Logs Folder.".into()
             }
         }
+        // Sherex (test 145): the card stopped answering, which is neither the NVIDIA profile nor the card's memory.
+        0x887A_0005 | 0x887A_0006 if hex == 0x887A_0006 || lower.contains("0x887a0006") => CARD_HUNG.into(),
         0x887A_0005 | 0x887A_0006 => {
             "GPU Driver Reset / Device Removed (0x887A0005): On NVIDIA, run Apply NVIDIA Profile in Settings -> Advanced (sets 2 GB shader heap). On 8 GB GPUs, use Series S and close browsers/overlays.".into()
         }
@@ -2222,7 +2685,7 @@ mod tests {
             Some(101),
             "panicked at crates\\larp-shader\\src\\emit\\bitcode\\opt.rs:4211:27:",
         );
-        assert!(text.contains("internal VODKA error (0x00000065)"));
+        assert!(text.contains("internal engine error (0x00000065)"));
         assert!(text.contains("opt.rs:4211"));
         assert!(!text.contains("VRAM"));
     }
@@ -2300,6 +2763,33 @@ mod tests {
             mfg_menu_marked_seen("[Diagnostics]\nLogging=0").unwrap(),
             "[Diagnostics]\r\nLogging=0\r\n\r\n[Overlay]\r\nFirstLaunchMenuShown=1\r\n"
         );
+    }
+
+    #[test]
+    fn xess_past_2x_goes_by_the_card_and_the_choice() {
+        let set = |generator: &str, times: &str| {
+            crate::settings::Values::from([
+                ("frame_generator".to_owned(), generator.to_owned()),
+                ("frame_generation".to_owned(), times.to_owned()),
+            ])
+        };
+        let mut launch = config::LaunchOptions::default();
+        // AMD: what was picked with XeSS, in the launcher or in F10; 2x needs no unlocker, nor does FSR.
+        assert_eq!(xess_unlocked_frames("amd", &launch, &set("xess", "3x")), Some(3));
+        assert_eq!(xess_unlocked_frames("amd", &launch, &set("xess", "4x")), Some(4));
+        assert_eq!(xess_unlocked_frames("amd", &launch, &set("xess", "2x")), None);
+        assert_eq!(xess_unlocked_frames("amd", &launch, &set("fsr", "4x")), None);
+        assert_eq!(xess_unlocked_frames("amd", &launch, &crate::settings::Values::new()), None);
+        // 5x and 6x are the launcher's own, over the 4x of settings.ini.
+        launch.use_mfg_unlocker = true;
+        launch.xemfg_frames = 6;
+        assert_eq!(xess_unlocked_frames("amd", &launch, &set("xess", "4x")), Some(6));
+        assert_eq!(xess_unlocked_frames("amd", &launch, &set("xess", "3x")), Some(3));
+        // Intel's cards have their own up to 4x; NVIDIA has its own switch.
+        assert_eq!(xess_unlocked_frames("intel", &launch, &set("xess", "4x")), None);
+        assert_eq!(xess_unlocked_frames("nvidia", &launch, &set("xess", "4x")), None);
+        launch.xemfg_nvidia = true;
+        assert_eq!(xess_unlocked_frames("nvidia", &launch, &set("dlss", "2x")), Some(6));
     }
 
     #[test]
@@ -2462,13 +2952,20 @@ mod tests {
     #[test]
     fn the_1_16_28_defaults_for_small_cards() {
         const GIB: usize = 1 << 30;
-        assert_eq!(stream_budget(None, 8 * GIB - (200 << 20)), Some(2800));
-        assert_eq!(stream_budget(Some(3000), 8 * GIB), Some(3000));
-        assert_eq!(stream_budget(None, 16 * GIB), None);
-        assert_eq!(card_budget(None, 8 * GIB - (200 << 20)), Some(6500));
-        assert_eq!(card_budget(None, 6 * GIB), None);
-        assert_eq!(card_budget(None, 12 * GIB), None);
-        assert_eq!(card_budget(Some(6000), 8 * GIB), Some(6000));
+        assert_eq!(stream_budget(None, 8 * GIB - (200 << 20), true), Some(3200));
+        assert_eq!(stream_budget(None, 8 * GIB - (200 << 20), false), Some(2800));
+        assert_eq!(stream_budget(Some(3000), 8 * GIB, true), Some(3000));
+        assert_eq!(stream_budget(None, 16 * GIB, true), None);
+        assert_eq!(card_budget(None, 8 * GIB - (200 << 20), true), Some(7000));
+        assert_eq!(card_budget(None, 8 * GIB - (200 << 20), false), Some(6500));
+        assert_eq!(card_budget(None, 6 * GIB, true), None);
+        assert_eq!(card_budget(None, 12 * GIB, true), None);
+        assert_eq!(card_budget(Some(6000), 8 * GIB, true), Some(6000));
+        assert_eq!(fsr_version_for("auto", 8 * GIB - (200 << 20), true), "3", "a slow card of 8 GB");
+        assert_eq!(rt_hold_frames(None, "AMD Radeon RX 6600"), 60);
+        assert_eq!(rt_hold_frames(None, "AMD Radeon RX 6650 XT"), 60);
+        assert_eq!(rt_hold_frames(None, "AMD Radeon RX 7600"), 300);
+        assert_eq!(rt_hold_frames(Some(120), "AMD Radeon RX 6600"), 120);
         assert_eq!(dstorage_workers(12), 6);
         assert_eq!(dstorage_workers(4), 2);
         assert_eq!(dstorage_workers(32), 8);
@@ -2479,20 +2976,20 @@ mod tests {
         assert!(!alias_limit_off(8 * GIB - (200 << 20), true, false));
         assert!(alias_limit_off(8 * GIB - (200 << 20), true, true), "8 GB: the saver wins over the water fix");
         assert!(alias_limit_off(10 * GIB, false, true), "10 GB: the saver still counts");
-        assert_eq!(stream_budget(None, 4 * GIB - (200 << 20)), Some(1200));
-        assert_eq!(stream_budget(None, 6 * GIB - (200 << 20)), Some(2000));
-        assert_eq!(stream_budget(None, 16 * GIB - (200 << 20)), None);
-        assert_eq!(stream_budget(Some(900), 4 * GIB), Some(900));
-        assert_eq!(fsr_version(4 * GIB - (200 << 20)), "3");
-        assert_eq!(fsr_version(8 * GIB - (200 << 20)), "4");
-        assert_eq!(fsr_version(0), "4");
-        assert_eq!(fsr_version_for("auto", 8 * GIB - (200 << 20)), "4");
-        assert_eq!(fsr_version_for("auto", 4 * GIB - (200 << 20)), "3");
-        assert_eq!(fsr_version_for("4", 4 * GIB - (200 << 20)), "4");
-        assert_eq!(fsr_version_for("3", 8 * GIB - (200 << 20)), "3");
-        assert_eq!(fsr_version_for("", 8 * GIB - (200 << 20)), "4");
+        assert_eq!(stream_budget(None, 4 * GIB - (200 << 20), true), Some(1200));
+        assert_eq!(stream_budget(None, 6 * GIB - (200 << 20), true), Some(2000));
+        assert_eq!(stream_budget(None, 16 * GIB - (200 << 20), true), None);
+        assert_eq!(stream_budget(Some(900), 4 * GIB, true), Some(900));
+        assert_eq!(fsr_version(4 * GIB - (200 << 20), false), "3");
+        assert_eq!(fsr_version(8 * GIB - (200 << 20), false), "4");
+        assert_eq!(fsr_version(0, false), "4");
+        assert_eq!(fsr_version_for("auto", 8 * GIB - (200 << 20), false), "4");
+        assert_eq!(fsr_version_for("auto", 4 * GIB - (200 << 20), false), "3");
+        assert_eq!(fsr_version_for("4", 4 * GIB - (200 << 20), false), "4");
+        assert_eq!(fsr_version_for("3", 8 * GIB - (200 << 20), false), "3");
+        assert_eq!(fsr_version_for("", 8 * GIB - (200 << 20), false), "4");
         assert_eq!(kept_mips_mb(4 * GIB), "128");
-        assert_eq!(kept_mips_mb(8 * GIB - (200 << 20)), "512");
+        assert_eq!(kept_mips_mb(8 * GIB - (200 << 20)), "256");
         assert_eq!(kept_mips_mb(12 * GIB - (200 << 20)), "512");
         assert_eq!(kept_mips_mb(16 * GIB - (200 << 20)), "1024");
         assert_eq!(kept_mips_mb(0), "256");
@@ -2516,6 +3013,186 @@ mod tests {
         assert_eq!(prompts_style("PlayStation"), Some("playstation"));
         assert_eq!(prompts_style("xbox"), Some("xbox"));
         assert_eq!(prompts_style("keys"), Some("keys"));
+    }
+
+    /// Sherex AMD 2.7.28 (teste 138): "Economia de VRAM (pipelines)" wins over the new engine's forced full replay.
+    #[test]
+    fn the_pipelines_vram_saver_asks_for_the_drawn_ones_only() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        fs::create_dir_all(root.join("shader-replace-amd-wide")).unwrap();
+        fs::write(root.join("sherex-076.marker"), b"").unwrap();
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("vodka.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let child = prepare_command(&config, &root, Kind::Play).unwrap();
+        assert_eq!(env_of(&child, "LARP_LAZY_PIPELINES"), Some(Some("0".into())));
+        assert_eq!(env_of(&child, "LARP_LAZY_DRAWN_REPLAY"), None);
+        config.launch.pipelines_drawn_only = true;
+        // A PC with no game behind it yet still makes them all.
+        let child = prepare_command(&config, &root, Kind::Play).unwrap();
+        assert_eq!(env_of(&child, "LARP_LAZY_PIPELINES"), Some(Some("0".into())));
+        fs::create_dir_all(config.paths.cache_dir.join("pipelines")).unwrap();
+        let drawn = config.paths.cache_dir.join("pipelines").join("drawn-pipelines.txt");
+        fs::write(&drawn, "1b1a66a9f74087d3e80be848d64cb94e\n".repeat(200)).unwrap();
+        assert!(!drawn_before(&config.paths.cache_dir), "a minute of play is not enough");
+        fs::write(&drawn, "1b1a66a9f74087d3e80be848d64cb94e\n".repeat(4000)).unwrap();
+        let child = prepare_command(&config, &root, Kind::Play).unwrap();
+        assert_eq!(env_of(&child, "LARP_LAZY_PIPELINES"), Some(Some("1".into())));
+        assert_eq!(env_of(&child, "LARP_LAZY_DRAWN_REPLAY"), Some(Some("1".into())));
+    }
+
+    #[test]
+    fn the_render_targets_are_protected_unless_turned_off() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        fs::create_dir_all(root.join("shader-replace-amd-wide")).unwrap();
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("vodka.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let child = prepare_command(&config, &root, Kind::Play).unwrap();
+        assert_eq!(env_of(&child, "LARP_RESIDENCY_ALIAS_POOL"), Some(Some("1".into())));
+        config.launch.protect_targets = false;
+        let child = prepare_command(&config, &root, Kind::Play).unwrap();
+        assert_eq!(env_of(&child, "LARP_RESIDENCY_ALIAS_POOL"), Some(Some("0".into())));
+        for key in ["SHEREX_SMALL_HEAPS", "SHEREX_TEXTURES_YIELD", "SHEREX_DRIVER_PRIORITY"] {
+            assert_eq!(env_of(&child, key), Some(Some("1".into())), "{key}");
+        }
+        config.launch.small_heaps = false;
+        let child = prepare_command(&config, &root, Kind::Play).unwrap();
+        assert_eq!(env_of(&child, "SHEREX_SMALL_HEAPS"), Some(Some("0".into())));
+        assert_eq!(env_of(&child, "SHEREX_TEXTURES_YIELD"), Some(Some("1".into())));
+        config.launch.textures_yield = false;
+        let child = prepare_command(&config, &root, Kind::Play).unwrap();
+        assert_eq!(env_of(&child, "SHEREX_TEXTURES_YIELD"), Some(Some("0".into())));
+        assert_eq!(env_of(&child, "SHEREX_DRIVER_PRIORITY"), Some(Some("1".into())));
+        config.launch.driver_priority = false;
+        let child = prepare_command(&config, &root, Kind::Play).unwrap();
+        assert_eq!(env_of(&child, "SHEREX_DRIVER_PRIORITY"), Some(Some("0".into())));
+    }
+
+    /// The value `coop_env` left for `key` on `child`: `Some(None)` taken out, `None` not touched.
+    fn env_of(child: &Command, key: &str) -> Option<Option<String>> {
+        child
+            .get_envs()
+            .find(|(k, _)| *k == std::ffi::OsStr::new(key))
+            .map(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()))
+    }
+
+    #[test]
+    fn a_hung_card_asks_for_a_restart_and_not_for_the_nvidia_profile() {
+        let tail = "larp: host GPU failure: device removed while checking relay fences; device removed: O GPU não \
+                    responderá a mais comandos. (0x887A0006)";
+        for code in [0x887A_0005_u32, 0x887A_0006] {
+            let said = diagnose_exit_code(Kind::Play, Some(code as i32), tail);
+            assert!(said.contains("0x887A0006") && said.contains("Reinicie o PC") && !said.contains("NVIDIA"), "{said}");
+        }
+        assert!(diagnose_exit_code(Kind::Play, Some(0x887A_0005_u32 as i32), "").contains("NVIDIA"));
+    }
+
+    #[test]
+    fn a_crash_in_a_mod_names_the_mod_and_not_the_mfg_unlocker() {
+        let event = "Nome do aplicativo com falha: vodka.exe, versão: 0.0.0.0\r\nNome do módulo com falha: ViceHook.dll, versão: 0.26.0.0\r\n\
+                     Caminho do módulo com falha: C:\\Jogo\\pacote\\mods\\ViceHook.dll";
+        assert_eq!(faulting_mod(event).as_deref(), Some("ViceHook.dll"));
+        let hint = diagnose_exit_code(Kind::Play, Some(0xC000_0005u32 as i32), event);
+        assert!(hint.contains("ViceHook.dll") && hint.contains("aba Mods") && !hint.contains("Try disabling"), "{hint}");
+        assert_eq!(faulting_mod("Faulting module path: C:\\Jogo\\plugins\\ExtendedShops.asi").as_deref(), Some("ExtendedShops.asi"));
+        // The game's own report (teste 143): the file with no folder, and the title's image in the stack below it.
+        let own = "unhandled exception 0xc0000005 at ExtendedShops.asi+0x24217e (read 0x12625affdc: reserved, never committed)\n\
+                   #1  ExtendedShops.asi+0x498f02\n#2  larp-image-b99f876b74d4a77f.dll+0x100af56";
+        assert_eq!(faulting_mod(own).as_deref(), Some("ExtendedShops.asi"));
+        let hint = diagnose_exit_code(Kind::Play, Some(0xC000_0005u32 as i32), own);
+        assert!(hint.contains("ExtendedShops.asi") && !hint.contains("pagefile"), "{hint}");
+        // Under the game's own code the mod only called in: a crash there is not laid on it by the first line.
+        assert_eq!(faulting_mod("unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0x100af56"), None);
+        assert_eq!(faulting_mod("Faulting module path: C:\\Windows\\System32\\ntdll.dll"), None);
+        assert_eq!(faulting_mod("Faulting module path: C:\\Windows\\System32\\xinput1_4.dll"), None);
+        assert!(diagnose_exit_code(Kind::Play, Some(0xC000_0005u32 as i32), "").contains("Try disabling"));
+    }
+
+    #[test]
+    fn coop_turns_scripthook_on_only_when_asked_and_carried() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        // Off: the switches are taken out.
+        let mut child = Command::new("vodka.exe");
+        coop_env(&mut child, root, false);
+        assert_eq!(env_of(&child, "VICTORY_SCRIPTHOOK"), Some(None));
+        assert_eq!(env_of(&child, "LARP_COOP_MENU_OPEN"), Some(None));
+        // On, but the package has no co-op: still off.
+        let mut child = Command::new("vodka.exe");
+        coop_env(&mut child, root, true);
+        assert_eq!(env_of(&child, "VICTORY_SCRIPTHOOK"), Some(None));
+        // On with coop\shvi\shvi_core.dll: ScriptHook VI from the package's coop folder.
+        fs::create_dir_all(root.join(COOP_DIR).join("shvi")).unwrap();
+        fs::write(root.join(COOP_DIR).join("shvi").join("shvi_core.dll"), b"core").unwrap();
+        let mut child = Command::new("vodka.exe");
+        coop_env(&mut child, root, true);
+        assert_eq!(env_of(&child, "VICTORY_SCRIPTHOOK").flatten().as_deref(), Some("1"));
+        assert_eq!(
+            env_of(&child, "VICTORY_SCRIPTHOOK_DIR").flatten(),
+            Some(root.join(COOP_DIR).to_string_lossy().into_owned())
+        );
+    }
+
+    #[test]
+    fn coop_note_says_the_shared_keys() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let mut launch = config::LaunchOptions::default();
+        assert!(!launch.coop, "the co-op is off by default");
+        assert_eq!(coop_note(root, &launch), None);
+        launch.coop = true;
+        assert!(coop_note(root, &launch).unwrap().contains("ainda não foi baixado"));
+        fs::create_dir_all(root.join(COOP_DIR).join("shvi")).unwrap();
+        fs::write(root.join(COOP_DIR).join("shvi").join("shvi_core.dll"), b"core").unwrap();
+        assert!(coop_note(root, &launch).unwrap().contains("P2"));
+        launch.kerosene = true;
+        launch.lafy_music = true;
+        launch.true_keys = true;
+        let note = coop_note(root, &launch).unwrap();
+        assert!(note.contains("TrueKeys") && note.contains("LB + seta"), "{note}");
+        assert!(!note.contains("Kerosene"), "2.1.0's menu is LB + d-pad left, not Kerosene's RB: {note}");
+        assert!(!note.contains("Lafy"), "Lafy Music has no F8 any more: {note}");
+    }
+
+    /// Not a test of a rule: the start of the game and the mods' reset run on a copy of a real package
+    /// (`SHEREX_PACKAGE_COPY`), to see what is left in its folders. `cargo test -- --ignored package_copy --nocapture`.
+    #[test]
+    #[ignore = "needs SHEREX_PACKAGE_COPY, a copy of a package's folder"]
+    fn package_copy_start_and_reset() {
+        let root = std::path::PathBuf::from(std::env::var("SHEREX_PACKAGE_COPY").expect("SHEREX_PACKAGE_COPY"));
+        let lafy = std::env::var("SHEREX_PACKAGE_LAFY").is_ok_and(|v| v == "1");
+        println!("settled: {:?}", crate::mods::settle(&root));
+        println!("vise: {:?}", sync_lafy(&root, lafy));
+        println!("kerosene: {:?}", sync_kerosene_with(&root, true, false));
+        for item in crate::mods::list(&root).unwrap().items {
+            println!("{} {}{}", if item.enabled { "ON " } else { "off" }, item.name, if item.managed { " (launcher)" } else { "" });
+        }
+        let report = crate::modclean::reset(&root, "ensaio").unwrap();
+        println!("reset: {} removed, {} failed {:?}, copy {:?}", report.removed.len(), report.failed.len(), report.failed, report.copy);
+        println!("still written: {:?}", crate::mods::written_since(&root));
     }
 
     #[test]
@@ -2551,6 +3228,70 @@ mod tests {
     }
 
     #[test]
+    fn vise_comes_for_its_mods_without_the_radio_and_replaces_the_old_one() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let l = root.join(LAFY_DIR);
+        for f in VISE_FILES {
+            let at = l.join(f);
+            fs::create_dir_all(at.parent().unwrap()).unwrap();
+            fs::write(at, f.as_bytes()).unwrap();
+        }
+        fs::write(l.join(LAFY_RADIO), b"lafy radio").unwrap();
+        // The libraries of the scripts: VISE 0.5.0's there already, and one a mod brought.
+        for (dir, name, text) in [(&l, "ui_kit.luau", "0.9.1"), (&l, "menu_bridge.luau", "0.9.1"), (&root.to_owned(), "ui_kit.luau", "0.5.0"), (&root.to_owned(), "drug_map.luau", "mod")] {
+            fs::create_dir_all(dir.join("scripts\\lib")).unwrap();
+            fs::write(dir.join("scripts\\lib").join(name), text).unwrap();
+        }
+        // What Lafy Music 1.3.4 and the Moon's VISE 0.5.0 left: the radio as vise-luau.asi, plugins that
+        // refused the old core, VISE's ViceHook bridge at the root beside Kerosene's in mods.
+        fs::create_dir_all(root.join("plugins")).unwrap();
+        fs::create_dir_all(root.join("mods")).unwrap();
+        fs::write(root.join("plugins").join("vise-luau.asi"), b"old lafy radio").unwrap();
+        fs::write(root.join("plugins").join("vise-mnk.asi"), b"mnk 0.5").unwrap();
+        fs::write(root.join("ViceHook.dll"), b"vise 0.5 bridge").unwrap();
+        fs::write(root.join("mods").join("ViceHook.dll"), b"kerosene vicehook").unwrap();
+        fs::write(root.join("plugins").join("vise-menu-settings.json"), br#"{"version":1,"ui":{"toggle_vk":115,"gamepad_combo":0,"language":"en"}}"#).unwrap();
+        fs::write(root.join(LAFY_MARK), b"mark").unwrap();
+        // VISE for a mod, Lafy off: VISE's files, no radio.
+        assert!(sync_vise(root, false, true).is_some());
+        assert_eq!(fs::read(root.join("plugins").join("vise-luau.asi")).unwrap(), b"plugins\\vise-luau.asi");
+        assert!(!root.join(LAFY_RADIO).exists());
+        assert!(root.join("plugins").join(".disabled").join("vise-mnk.asi").is_file() && !root.join("plugins").join("vise-mnk.asi").exists());
+        assert!(!root.join("ViceHook.dll").exists() && root.join("lafy-backup").join("ViceHook.dll").is_file());
+        assert_eq!(fs::read(root.join("mods").join("ViceHook.dll")).unwrap(), b"kerosene vicehook");
+        let menu = fs::read_to_string(root.join("plugins").join("vise-menu-settings.json")).unwrap();
+        assert!(menu.contains("116") && menu.contains("pt-BR"), "{menu}");
+        assert!(sync_vise(root, false, true).is_none(), "nothing left to do");
+        let lib = |name: &str| fs::read_to_string(root.join("scripts\\lib").join(name)).unwrap_or_default();
+        assert_eq!((lib("ui_kit.luau"), lib("menu_bridge.luau"), lib("drug_map.luau")), ("0.9.1".into(), "0.9.1".into(), "mod".into()));
+        // One a mod changes after that stays; one that goes missing comes back.
+        fs::write(root.join("scripts\\lib\\ui_kit.luau"), "0.9.5").unwrap();
+        fs::remove_file(root.join("scripts\\lib\\menu_bridge.luau")).unwrap();
+        assert!(sync_vise(root, false, true).is_some());
+        assert_eq!((lib("ui_kit.luau"), lib("menu_bridge.luau")), ("0.9.5".into(), "0.9.1".into()));
+        // The radio comes with Lafy on, and goes with it while a mod still needs VISE.
+        assert!(sync_vise(root, true, true).is_some());
+        assert_eq!(fs::read(root.join(LAFY_RADIO)).unwrap(), b"lafy radio");
+        assert!(sync_vise(root, false, true).is_some());
+        assert!(!root.join(LAFY_RADIO).exists() && root.join("vise_core.dll").is_file());
+        // A menu key the player chose stays.
+        fs::write(root.join("plugins").join("vise-menu-settings.json"), br#"{"version":1,"ui":{"toggle_vk":120,"gamepad_combo":0,"language":"en"}}"#).unwrap();
+        vise_menu_keys(root);
+        assert!(fs::read_to_string(root.join("plugins").join("vise-menu-settings.json")).unwrap().contains("120"));
+    }
+
+    #[test]
+    fn vise_ini_is_raised_for_the_mods_and_never_lowered() {
+        let fixed = vise_ini_fixed("[vise]\r\ntick_hz = 60\r\n;enable_overlay = false\r\nmax_scripts = 16\r\n");
+        assert!(fixed.contains("enable_overlay = true") && fixed.contains("max_scripts = 128"), "{fixed}");
+        assert!(fixed.contains("max_source_bytes = 262144") && fixed.contains("tick_hz = 60") && fixed.contains("\r\n"));
+        let kept = vise_ini_fixed("[vise]\nenable_overlay = on\nmax_scripts = 500\nmax_source_bytes = 262144\n");
+        assert_eq!(kept, "[vise]\nenable_overlay = on\nmax_scripts = 500\nmax_source_bytes = 262144\n");
+        assert!(vise_ini_fixed("").starts_with("[vise]"));
+    }
+
+    #[test]
     fn lafy_takes_the_loader_and_kerosene_goes_by_the_engine() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
@@ -2562,9 +3303,13 @@ mod tests {
         fs::write(k.join("mods").join("ViceHook.dll"), b"hook").unwrap();
         let l = root.join(LAFY_DIR);
         fs::create_dir_all(l.join("plugins").join("lafy-custom-radio")).unwrap();
+        for f in VISE_FILES {
+            let at = l.join(f);
+            fs::create_dir_all(at.parent().unwrap()).unwrap();
+            fs::write(at, f.as_bytes()).unwrap();
+        }
         fs::write(l.join("xinput1_4.dll"), b"vise loader").unwrap();
-        fs::write(l.join("vise_core.dll"), b"core").unwrap();
-        fs::write(l.join("plugins").join("vise-luau.asi"), b"lafy").unwrap();
+        fs::write(l.join(LAFY_RADIO), b"lafy radio").unwrap();
         fs::write(l.join("plugins").join("lafy-custom-radio").join("radio.ini"), b"spotify=1").unwrap();
         // Kerosene alone: its loader.
         assert!(sync_lafy(root, false).is_none());
@@ -2576,7 +3321,10 @@ mod tests {
         assert_eq!(fs::read(root.join("xinput1_4.dll")).unwrap(), b"vise loader");
         assert!(root.join("mods").join("Kerosene.asi").is_file());
         assert!(root.join("vise_core.dll").is_file() && root.join("plugins").join("vise-luau.asi").is_file());
+        assert_eq!(fs::read(root.join(LAFY_RADIO)).unwrap(), b"lafy radio");
         assert!(!root.join("kerosene-backup").exists() && !root.join("lafy-backup").exists());
+        let ini = fs::read_to_string(root.join("vise.ini")).unwrap();
+        assert!(ini.contains("enable_overlay = true") && ini.contains("max_scripts = 128") && ini.contains("max_source_bytes = 262144"));
         // The player's radio settings are never written over.
         fs::write(root.join("plugins").join("lafy-custom-radio").join("radio.ini"), b"spotify=0").unwrap();
         assert!(sync_lafy(root, true).is_none());
@@ -2584,6 +3332,7 @@ mod tests {
         // Lafy off: VISE goes, the radio's files stay, Kerosene gets its loader back.
         assert!(sync_lafy(root, false).is_some());
         assert!(!root.join("vise_core.dll").exists() && !root.join("plugins").join("vise-luau.asi").exists());
+        assert!(!root.join(LAFY_RADIO).exists());
         assert!(root.join("plugins").join("lafy-custom-radio").join("radio.ini").is_file());
         assert!(sync_kerosene_with(root, true, true).is_some());
         assert_eq!(fs::read(root.join("xinput1_4.dll")).unwrap(), b"kerosene loader");
@@ -2638,4 +3387,27 @@ mod tests {
         assert!(is_managed_larp_env("LARP_RESOLUTION"));
         assert!(is_managed_larp_env("LARP_CACHE_DIR"));
     }
+}
+
+/// SHEREXXX 3.0.28: what a launch of the configuration in `SHEREX_DUMP_CONFIG` gives the game (variables and arguments), written
+/// to `SHEREX_DUMP_OUT`: to compare two launchers without opening the game. With `SHEREX_DUMP_NEW=<card>` the options are a
+/// new install's on that card. `cargo test dump_the_launch -- --ignored`.
+#[cfg(test)]
+#[test]
+#[ignore = "a tool: needs SHEREX_DUMP_CONFIG and SHEREX_DUMP_OUT"]
+fn dump_the_launch() {
+    let text = std::fs::read_to_string(std::env::var("SHEREX_DUMP_CONFIG").unwrap()).unwrap();
+    let mut config: Config = serde_json::from_str(&text).unwrap();
+    if let Ok(gpu) = std::env::var("SHEREX_DUMP_NEW") {
+        config.launch = crate::presets::first_launch(config::LaunchOptions::default(), crate::hardware::detect().vram(), &gpu);
+    }
+    let root = runtime_dir(&config.paths.larp_exe).unwrap();
+    let child = prepare_command(&config, &root, Kind::Play).unwrap();
+    let mut lines: Vec<String> = child
+        .get_envs()
+        .map(|(k, v)| format!("{}={}", k.to_string_lossy(), v.map_or("(removed)".into(), |v| v.to_string_lossy().into_owned())))
+        .collect();
+    lines.sort();
+    lines.extend(child.get_args().map(|a| format!("arg {}", a.to_string_lossy())));
+    std::fs::write(std::env::var("SHEREX_DUMP_OUT").unwrap(), lines.join("\n") + "\n").unwrap();
 }

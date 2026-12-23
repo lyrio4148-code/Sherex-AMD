@@ -1,0 +1,19 @@
+diff --git a/core/include/vise/game_ui_runtime.hpp b/core/include/vise/game_ui_runtime.hpp
+index 4f34106..2afde3d 100644
+--- a/core/include/vise/game_ui_runtime.hpp
++++ b/core/include/vise/game_ui_runtime.hpp
+@@ -836,8 +836,12 @@ struct GameUiRuntime {
+     std::array<HeldTextureSet, max_texture_sets> texture_sets{};
+     std::mutex picture_mutex; // guards `pictures` and `aliases`
+     std::mutex picture_write_mutex; // serializes store changes across script and map calls
+-    std::array<PictureEntry, 16> pictures{};
+-    std::array<PictureAlias, 16> aliases{};
++    // Sherex AMD (20/12): 16 -> 64. The pictures are every script's together: ExtendedShops,
++    // phone-kit's six app icons, VICEHUSTLING's four and VISE's own atlas took 12 of the 16,
++    // so phone-kit's frames (it keeps three while the game draws behind) ran out and the open
++    // app's screen froze on an old frame ("frame N not loaded: out_of_memory").
++    std::array<PictureEntry, 64> pictures{};
++    std::array<PictureAlias, 64> aliases{};
+     std::mutex track_mutex;
+     std::array<NoticeEntry, 32> notices{};
+     uint64_t next_notice_order = 1u;

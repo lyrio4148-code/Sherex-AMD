@@ -1866,7 +1866,8 @@ pub(crate) fn set_vehicle_auto_center_mode(mode: AutoCenterMode) -> Result<PathB
 }
 
 pub(crate) fn native_actions_enabled() -> bool {
-    load_bindings().is_some_and(|b| b.native_actions.enabled)
+    !super::coop_input::route().is_some_and(|r| r != super::coop_input::Route::Keyboard)
+        && load_bindings().is_some_and(|b| b.native_actions.enabled)
 }
 
 pub(crate) fn set_native_actions_enabled(on: bool) -> Result<PathBuf, String> {
@@ -2648,7 +2649,9 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     // (hotwiring / lockpicking / fishing), the mouse drives a positional 360°
     // virtual right stick that holds its exact angle steady when you stop moving.
     let in_world = ui == UiMode::None && crate::mouselook::menu_or_paused().is_none();
-    let native_eligible = crate::mouselook::installed() && in_world && !unlocked;
+    let allow_mouse_look = !super::coop_enabled()
+        || super::coop_input::effective_camera_route().is_none_or(|r| r == super::coop_input::Route::Keyboard);
+    let native_eligible = crate::mouselook::installed() && in_world && !unlocked && allow_mouse_look;
     crate::mouselook::set_captured(hwnd, native_eligible);
     let radial_wheel = crate::mouselook::radial_wheel_active();
     let rs_mouse = native_eligible && rs_mouse_held;
@@ -2701,7 +2704,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
             [0, 0]
         };
         m.update_positional_stick(delta, b.sensitivity);
-    } else if unlocked || (crate::mouselook::installed() && !crate::mouselook::captured()) {
+    } else if unlocked || !allow_mouse_look || (crate::mouselook::installed() && !crate::mouselook::captured()) {
         // A menu or F6 unlock: the cursor is the title's and the player's, not the look's.
         *m = Mouse { window: hwnd as usize, routing: std::mem::take(&mut m.routing), ..Default::default() };
     } else if elapsed >= Duration::from_millis(8) {
@@ -3350,6 +3353,11 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
                         let next = !FORCE_ON_FOOT_MODE.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
                         tracing::info!(active = next, "mouse and keyboard: force on-foot mode toggled (F5)");
                     }
+                    // COOP owns F6. Shift+F6 keeps the host cursor shortcut.
+                    0x75 if super::coop_enabled() && unsafe { GetAsyncKeyState(0x10) } >= 0 => {
+                        // SAFETY: Windows supports process environment changes across threads.
+                        unsafe { std::env::set_var("LARP_COOP_CAMERA_REQUEST", "1") };
+                    }
                     0x75 /* VK_F6 */ => {
                         let unlocked = !USER_UNLOCKED.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
                         if unlocked {
@@ -3359,7 +3367,7 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
                         }
                         tracing::info!(unlocked, "mouse and keyboard: cursor lock toggled (F6)");
                     }
-                    0x77 /* VK_F8 */ if crate::vehicle::auto_center_hook_active() => {
+                    0x77 /* VK_F8 */ if !super::coop_enabled() && crate::vehicle::auto_center_hook_active() => {
                         let next = crate::vehicle::cycle_auto_center();
                         let _ = set_vehicle_auto_center_mode(next);
                     }

@@ -4,7 +4,7 @@
 use crate::canvas::Picture;
 use crate::geometry::{Point, Size};
 use crate::theme::Theme;
-use crate::{KeyHint, Limiter, Vram};
+use crate::{KeyHint, Limiter, Paint, Vram};
 
 mod draw;
 mod layout;
@@ -121,7 +121,12 @@ impl SettingsView {
     }
 
     pub fn draw_with_opacity(&self, theme: &Theme, scale: f32, opacity: u32) -> Picture {
-        draw::panel(self, theme, scale, opacity)
+        self.draw_in(&Paint::plain(*theme), scale, opacity)
+    }
+
+    /// In the launcher's look at one instant ([`crate::Look::paint`], at the same opacity).
+    pub fn draw_in(&self, paint: &Paint, scale: f32, opacity: u32) -> Picture {
+        draw::panel(self, paint, scale, opacity)
     }
 
     /// What is at `at`, in design units from the panel's top left corner.

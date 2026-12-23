@@ -13,6 +13,17 @@ pub(crate) fn env_bool(cell: &OnceLock<bool>, var: &str, label: &str) -> bool {
     })
 }
 
+/// Sherex (test 140): the title's textures give way before the driver's own memory
+/// (`SHEREX_TEXTURES_YIELD`, `0` turns it off). The driver's shader code and internal blocks are
+/// read by every draw and their priority is not ours to set; left level with them, the streamed
+/// textures' heaps stayed on the card while 466 MB of the driver's went to PC memory, and each
+/// frame then waited ~150 ms (RMV capture of 21 Dec 2026). So the streamed textures' heaps are
+/// made at LOW and the textures idle for a minute go to MINIMUM, out first.
+pub(crate) fn textures_yield() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool(&ON, "SHEREX_TEXTURES_YIELD", "streamed textures yield to the driver's memory")
+}
+
 /// [`env_bool`] for a switch that is off unless asked for: on only when set
 /// to `1`, `on`, `true` or `yes` ([`flag_opted_in`]).
 pub(crate) fn env_opt_in(cell: &OnceLock<bool>, var: &str, label: &str) -> bool {

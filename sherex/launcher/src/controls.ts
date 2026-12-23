@@ -310,13 +310,61 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'lafyMusic',
     label: 'Lafy Music (rádio no carro)',
-    description: 'Liga a rádio Lafy Music no carro: toca a sua pasta de músicas, links do YouTube ou o Spotify, com capa e volume na tela. No carro, segure a seta para a esquerda e escolha Lafy Music (F8 liga e desliga). Roda no VISE, que usa o mesmo arquivo do Kerosene; com os dois ligados, o Kerosene passa a ser carregado pelo próprio motor. Créditos: Lafy Music (github.com/dukezaummm/Lafy-Music), baseado no GTA 6 Custom Radio Station de kunaiss e no GTA6-FM de mastersword64; VISE de letilav0 (MIT). Vale na próxima vez que o jogo abrir.',
+    description: 'Liga a rádio Lafy Music no carro: toca a sua pasta de músicas, links do YouTube ou o Spotify, com capa e volume na tela. No carro, segure a seta para a esquerda e escolha Lafy Music. Roda no VISE 0.9.1 (que também roda os mods do VISE da aba Mods e o menu dele no F5), que usa o mesmo arquivo do Kerosene; com os dois ligados, o Kerosene passa a ser carregado pelo próprio motor. Sem música na pasta, sem link do YouTube e sem Spotify, a rádio liga em silêncio: escolha a fonte na aba Lafy Music. Créditos: Lafy Music (github.com/dukezaummm/Lafy-Music), baseado no GTA 6 Custom Radio Station de kunaiss e no GTA6-FM de mastersword64; VISE de letilav0 (MIT). Vale na próxima vez que o jogo abrir.',
+    control: 'toggle',
+  },
+  {
+    key: 'coop',
+    label: 'Co-op local (até 4 jogadores)',
+    description: 'Liga o 4PlayersCoop 2.1.0 (vyksav, GPL-3.0), que vem junto com o Sherex AMD: até 4 pessoas no modo história, na mesma tela, cada uma com o próprio controle (o teclado e o mouse contam como um). Não tem tela dividida nem jogo pela internet: para um amigo de longe, use o Parsec ou parecido. No jogo: LB + seta para a esquerda (ou F8) abre o menu do co-op; o atalho do controle se troca no menu (Menu shortcut); o menu é em inglês: P2 → Create P2 e depois Device para escolher o controle do amigo. F6 liga e desliga a câmera que acompanha todo mundo. Só o P1 e o teclado (Esc ou P) pausam. Com o co-op ligado o FOV da primeira pessoa fica o do jogo. O F8 também é usado pelo TrueKeys (registro de depuração): no teclado, prefira o menu pelo controle. P2 a P4 atiram dirigindo (mira LB, tiro RB). Vale na próxima vez que o jogo abrir.',
+    control: 'toggle',
+  },
+  {
+    key: 'discordStatus',
+    label: 'Mostrar no Discord',
+    description: 'Com o jogo aberto, o seu Discord mostra Jogando Grand Theft Auto VI, com a logo.',
+    control: 'toggle',
+  },
+  {
+    key: 'keroseneFresh',
+    label: 'Kerosene começa limpo a cada abertura',
+    description: 'A cada vez que o jogo abre, o Kerosene recomeça do zero: em português e sem lembrar nada da sessão passada (opções ligadas, guarda-costas, roupas, corpo, carros e armas salvos). Assim companheiros e opções não passam de um save para outro. A proteção do personagem fica: se o Jason ou a Lucia ficarem estranhos, use Restaurar personagem (Failsafe) no menu do Kerosene. Desligado, ele volta a guardar tudo de uma abertura para a outra.',
     control: 'toggle',
   },
   {
     key: 'kerosene',
     label: 'Kerosene (menu de mods)',
     description: 'Liga o Kerosene 0.10.1-alpha (MIT, ACDevkit), um menu de mods para o modo história, que vem junto com o Sherex AMD. No jogo: controle RB + seta para a esquerda, ou F4 no teclado. Só funciona offline. Desligado, o launcher tira da pasta do jogo só o que ele mesmo pôs; um Kerosene instalado à mão fica. Vale na próxima vez que o jogo abrir.',
+    control: 'toggle',
+  },
+  {
+    key: 'pipelinesDrawnOnly',
+    label: 'Economia de VRAM (pipelines)',
+    description: 'No menu, o jogo prepara só os pipelines que você já viu em partidas anteriores (e os de compute); os outros são feitos na hora, a partir do cache do driver, quando aparecem pela primeira vez. O código dos pipelines na placa cai de uns 435 MB para uns 160 MB, o que ajuda nas cenas pesadas (hospital) a não estourar a VRAM. Pode dar uma travadinha na primeira vez que algo novo aparece. Vale na próxima vez que o jogo abrir.',
+    control: 'toggle',
+  },
+  {
+    key: 'protectTargets',
+    label: 'Proteger os alvos de desenho na placa',
+    description: 'Quando a VRAM enche, o Windows joga alguma coisa da placa para a memória do PC. Ligado, ele deixa os alvos de desenho (as imagens que o jogo escreve em todo quadro) por último. Sem isso, o jogo pode cair para uns 7 fps nas cenas pesadas e não voltar mais. Vale na próxima vez que o jogo abrir.',
+    control: 'toggle',
+  },
+  {
+    key: 'driverPriority',
+    label: 'Proteger a memória do driver (AMD)',
+    description: 'O driver da AMD não marca a memória que os shaders usam para trabalhar como importante, e quando a VRAM aperta o Windows manda justo ela para a RAM e não traz de volta: o jogo prende em uns 6 fps. Ligado, essa memória fica na placa e saem outras coisas no lugar. Só vale em placas AMD. Vale na próxima vez que o jogo abrir.',
+    control: 'toggle',
+  },
+  {
+    key: 'texturesYield',
+    label: 'Texturas cedem lugar ao driver',
+    description: 'Quando a VRAM enche, o Windows escolhe o que sai da placa. Ligado, as texturas que o jogo carrega andando saem primeiro, e não o código dos shaders do driver, que todo desenho usa. Você pode ver alguma textura mais lenta para chegar com a placa cheia, em vez de o jogo cair para uns 6 fps. Vale na próxima vez que o jogo abrir.',
+    control: 'toggle',
+  },
+  {
+    key: 'smallHeaps',
+    label: 'Aproveitar melhor a VRAM',
+    description: 'Guarda os pedaços pequenos de memória juntos, para eles não segurarem blocos grandes quase vazios na placa (medido numa RX 6600: 372 MB vazios presos). Só age em placas com menos de 10 GB. Vale na próxima vez que o jogo abrir.',
     control: 'toggle',
   },
   {
@@ -352,7 +400,7 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'detailGovernor',
     label: 'Ajuste automático de detalhe',
-    description: 'Quando a placa chega perto do limite de memória, baixa sozinho a distância de detalhe dos objetos (0,75, depois 0,5) e, se precisar, as texturas um nível, ANTES de estourar: depois de estourar, o Windows manda parte da memória da placa para a RAM e o fps não volta até fechar o jogo. Nas cutscenes age na hora (detalhe 0,25 e texturas dois níveis abaixo) e volta quando a cena acaba. Com espaço sobrando, devolve um degrau de cada vez. As suas opções do F10 não são mudadas no arquivo; o ajuste vale só enquanto precisa. Automático: ligado em placas de 8 GB ou menos. As cutscenes são reconhecidas com "Teclado e mouse" ligado. Vale na próxima vez que o jogo abrir.',
+    description: 'Quando a placa chega perto do limite de memória, baixa sozinho a distância de detalhe dos objetos (0,75, depois 0,5) e, se precisar, as texturas um nível, ANTES de estourar: depois de estourar, o Windows manda parte da memória da placa para a RAM e o fps não volta até fechar o jogo. Nas cutscenes age na hora (detalhe 0,25 e texturas dois níveis abaixo) e volta quando a cena acaba. Também olha o processador: com ele cheio (88% ou mais por uns 10 s), baixa só a distância dos objetos, até 0,5, porque com o processador cheio a textura espera a vez e chega atrasada; a textura não é mexida por isso. Com espaço sobrando na placa e o processador aliviado, devolve um degrau de cada vez. As suas opções do F10 não são mudadas no arquivo; o ajuste vale só enquanto precisa. Automático: ligado em placas de 8 GB ou menos. As cutscenes são reconhecidas com "Teclado e mouse" ligado. Vale na próxima vez que o jogo abrir.',
     control: 'select',
     choices: [
       ['auto', 'Automático'],
@@ -396,21 +444,20 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'rtHoldFrames',
     label: 'Segurar ray tracing ao entrar no mundo',
-    description: 'Quadros sem ray tracing a cada entrada no mundo (as AMD travavam ali). Padrão do Sherex: 300.',
+    description: 'Quadros sem ray tracing a cada entrada no mundo (as AMD travavam ali). Vazio: automático (60 na RX 6600, 300 nas outras).',
     control: 'integer',
     min: 0,
-    placeholder: '300',
+    placeholder: 'Auto',
     unit: 'quadros',
   },
 ]
 
 export const settingsTabs: { id: SettingsTab; label: string }[] = [
   { id: 'graphics', label: 'Graphics' },
-  { id: 'upscaling', label: 'Upscaling & Frame Gen' },
-  { id: 'keybinds', label: 'Keybinds' },
-  { id: 'game', label: 'Game & Paths' },
-  { id: 'music', label: 'Lafy Music' },
-  { id: 'mods', label: 'Mods' },
+  { id: 'upscaling', label: 'FPS' },
+  { id: 'keybinds', label: 'Controls' },
+  { id: 'look', label: 'Appearance' },
+  { id: 'game', label: 'Game' },
   { id: 'advanced', label: 'Advanced' },
 ]
 
@@ -516,99 +563,59 @@ export const keybindGroups: KeybindGroupMeta[] = [
   },
 ]
 
-/** Player-facing primary Graphics tab fields (in clean player priority order). */
-export const graphicsTabFields: string[] = [
-  'console',
-  'display_mode',
-  'exclusiveFullscreen',
-  'fillScreen',
-  'hdr',
-  'resolution',
-  'ultrawide',
-  'allowTearing',
-  'vsync',
-  'vramSaver',
-  'vramHold',
-  'detailGovernor',
-  'waterFix',
-  'rtOff',
-  'frame_rate',
-  'texture_detail',
-  'gamma',
-  'perfOverlay',
-]
+export interface FieldGroup {
+  en: string
+  pt: string
+  aboutEn?: string
+  aboutPt?: string
+  fields: string[]
+}
 
-/** DualSense options shown on the Controls page (Sherex AMD: with the controller/keyboard switch first). */
-export const dualsenseFields: string[] = ['keyboardMouse', 'trueKeys', 'prompts', 'psPad', 'dsTriggers', 'dsTriggerStrength', 'dsLightbar', 'dsHaptics']
+/** Where each option lives: one place only, by what the player is looking for. The other effects of the title (depth of
+ *  field, vignettes, dark edges, heat haze) need a shader translator this engine does not have, so they are not shown;
+ *  neither is what the engine no longer reads (Anti-Lag, FSR version, hold limit, short loading: 22/12/2026). */
+export const settingsGroups: Record<'graphics' | 'upscaling' | 'game' | 'advanced', FieldGroup[]> = {
+  graphics: [
+    { en: 'Screen', pt: 'Tela', fields: ['console', 'resolution', 'display_mode', 'exclusiveFullscreen', 'fillScreen', 'ultrawide'] },
+    { en: 'Picture', pt: 'Imagem', fields: ['texture_detail', 'gamma', 'hdr', 'motion_blur', 'rtOff', 'waterFix'] },
+    { en: 'City', pt: 'Cidade', fields: ['draw_scale', 'crowd_density', 'traffic_density'] },
+  ],
+  upscaling: [
+    { en: 'Upscaler', pt: 'Upscaler', fields: ['upscaler', 'upscaler_mode', 'upscaler_sharpening'] },
+    { en: 'Frame generation', pt: 'Geração de quadros', fields: ['frame_generation', 'frame_generator'] },
+    { en: 'Limit and sync', pt: 'Limite e sincronia', fields: ['frame_rate', 'vsync', 'allowTearing'] },
+    { en: 'Meter on the screen', pt: 'Medidor na tela', fields: ['perfOverlay', 'panel_scale'] },
+  ],
+  game: [{ en: 'In the game', pt: 'No jogo', fields: ['skipIntro', 'discordStatus', 'weatherFix'] }],
+  advanced: [
+    {
+      en: "The card's memory",
+      pt: 'Memória da placa',
+      aboutEn: 'It already comes with the best setting for your card. It is what keeps the FPS from dropping and staying low.',
+      aboutPt: 'Já vem no melhor ajuste para a sua placa. É isto que evita o FPS cair e ficar baixo.',
+      fields: ['detailGovernor', 'vramHold', 'driverPriority', 'protectTargets', 'texturesYield', 'smallHeaps', 'pipelinesDrawnOnly', 'vramSaver', 'streamBudget', 'cardBudget'],
+    },
+    {
+      en: 'Processor and loading',
+      pt: 'Processador e carregamento',
+      aboutEn: 'Change one at a time, and use the arrow to put it back.',
+      aboutPt: 'Mude uma de cada vez, e use a seta para voltar.',
+      fields: ['deferLists', 'subrenderWorkers', 'asyncCompute', 'dstorageCacheGb'],
+    },
+    { en: 'Fine picture settings', pt: 'Ajuste fino da imagem', fields: ['rtHoldFrames', 'mipBias', 'scaling_mode', 'taa', 'motion_blur_limit', 'motion_blur_scale'] },
+    { en: 'Editions and files', pt: 'Edições e arquivos', fields: ['ultimateEdition', 'viceCityPack', 'shaderReplace'] },
+  ],
+}
 
-/** Post-processing & screen effect toggles shown under Graphics.
- *  Sherex AMD: the others (depth of field, vignettes, dark edges, heat haze) depend on VODKA's own
- *  shader translator, which the larp AMD translator replaces, so they are not shown. */
-export const postfxFields: string[] = ['motion_blur']
+/** Settings of the title that repeat one shown elsewhere: seen only while they hold a value of their own. */
+export const repeatedSettings = new Set(['manual_mip_bias', 'async_compute_enabled', 'sync_interval'])
 
-/** World detail & population: lower to cut CPU load in the city (applied live). */
-export const worldFields: string[] = ['draw_scale', 'crowd_density', 'traffic_density']
-
-/** Dedicated Upscaling & Frame Gen tab fields. */
-/** Sherex AMD: NVIDIA-only fields (DLSS preset/INT8, Ray Reconstruction, MFG-Unlocker, Reflex) hidden. */
-export const upscalingTabFields: string[] = [
-  'upscaler',
-  'upscaler_mode',
-  'upscaler_sharpening',
-  'frame_generation',
-  'frame_generator',
-]
+/** Who plays, first on the Controls tab. */
+export const controlFields: string[] = ['keyboardMouse', 'trueKeys', 'prompts']
+export const playstationFields: string[] = ['psPad', 'dsTriggers', 'dsTriggerStrength', 'dsLightbar', 'dsHaptics']
 
 /** Game & everyday paths tab (launch preference + core user directories). */
-export const gameTabLaunchFields: string[] = ['skipIntro', 'weatherFix', 'kerosene']
 export const gameTabPathKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings']
-
-/** Advanced tuning fields moved cleanly out of everyday tabs. */
-export const advancedEngineFields: string[] = [
-  'deferLists',
-  'asyncCompute',
-  'rtHoldFrames',
-  'lazyPipelines',
-  'subrenderWorkers',
-  'mipBias',
-  'streamBudget',
-  'cardBudget',
-  'dstorageCacheGb',
-  'scaling_mode',
-  'taa',
-  'motion_blur_limit',
-  'motion_blur_scale',
-  'sync_interval',
-]
-
-export const advancedOverrideFields: string[] = ['ultimateEdition', 'viceCityPack']
-
-/** Friendly player-facing description overrides for common settings.ini fields. */
-export const friendlyDescriptions: Record<string, string> = {
-  display_mode: 'Borderless fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed uses a standard movable frame. Alt+Enter toggles anytime.',
-  hdr: 'HDR10 output (BT.2020 PQ). Requires Windows HDR enabled on an HDR display; falls back cleanly to SDR otherwise (applies on next launch).',
-  resolution: 'Output display resolution.',
-  frame_rate: 'Target frame-rate cap. Leave Auto or pick 60 for smooth pacing.',
-  upscaler: 'Render at a lower internal resolution and reconstruct cleanly with DLSS, FSR, or XeSS.',
-  upscaler_mode: 'Higher quality renders more native pixels; Performance gives more FPS. Native / DLAA renders at full resolution for the best image (Series X only, needs the most VRAM).',
-  ray_reconstruction: 'Replaces built-in spatial RT denoisers with NVIDIA DLSS Ray Reconstruction (Preset F). Requires nvngx_dlssd.dll in Runtimes.',
-  upscaler_sharpening: 'Post-upscale sharpening strength (HDR-safe AMD RCAS/CAS for DLSS, built-in RCAS for FSR).',
-  upscaler_sharpener: 'DLSS sharpening filter: RCAS prevents halos and damps RT grain (default); CAS adds extra micro-contrast pop.',
-  frame_generation: 'Inserts generated frames between rendered frames for smoother motion. 3× and 4× can be picked with any generator; each makes what it can on this GPU (FSR: 2×, and 3×/4× with frames made by Sherex from the motion vectors, experimental; XeSS: 2× on NVIDIA/AMD, up to 4× on Intel Arc; DLSS: up to 4×).',
-  frame_generator: 'DLSS uses NVIDIA Streamline (2×–4×); FSR works on any GPU (2×, 3×/4× with Sherex frames); XeSS runs at 2× on NVIDIA/AMD and 2×–4× on Intel Arc.',
-  reflex: 'Reduces input latency, especially helpful with DLSS Frame Generation.',
-  texture_detail: 'Lowering texture detail saves VRAM on 8 GB GPUs.',
-  motion_blur: 'Camera and object motion blur.',
-  depth_of_field: 'Experimental. Off keeps distant scenes and backgrounds sharp (applies on next launch).',
-  vignette: 'Experimental. Off removes corner darkening; uses translated composite shader on next launch.',
-  aim_vignette: 'Experimental (build 1.0.2.1). Off removes extra dark vignette when aiming or driving fast.',
-  dark_edges: 'Experimental (partial). Off removes dark top/bottom/side screen gradients; re-enable if blocky artifacts appear.',
-  heat_haze: 'Experimental. Off skips heat shimmer distortion in early composite & scattering while keeping sky/atmosphere intact.',
-  draw_scale: 'How far objects and grass are drawn. Below 100% cuts CPU draw calls in the city; changes apply live.',
-  crowd_density: 'How many pedestrians spawn. Lower cuts CPU AI and draw load; changes apply live.',
-  traffic_density: 'How many road and parked vehicles spawn. Lower cuts CPU simulation and draw load; changes apply live.',
-  gamma: 'Display brightness curve. Auto matches the console default (2.40).',
-}
 
 export interface SegmentedOption {
   value: string
@@ -715,20 +722,9 @@ export const advancedGroups = [
   'World, Vehicles & Peds',
 ]
 
-export const runtimeHighlights: Record<string, string> = {
-  agility: 'Core D3D12',
-  sdl: 'Window & Input',
-  dlss: 'RTX Upscaling',
-  'dlss-rr': 'RTX Ray Reconstruction',
-  'dlss-int8': 'RTX 20/30 INT8 Acceleration',
-  fsr: 'Universal FSR',
-  xess: 'Intel XeSS SR + FG',
-  streamline: 'DLSS Frame Gen + Reflex',
-  mfg: 'RTX 20/30/40 DLSS FG Unlocker',
-}
-
 /* Crisp 1.5px stroke monochrome SVG icons (100% inline, CSP 'self' compliant) */
 export const icons = {
+  mods: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.9 13.6 5v6L8 14.1 2.4 11V5L8 1.9Z"/><path d="M2.6 5.1 8 8.1l5.4-3M8 8.1v5.8M5.2 3.5l5.5 3.1"/></svg>`,
   setup: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 13.2 4v3.6c0 3.1-2.2 5.6-5.2 6.6-3-1-5.2-3.5-5.2-6.6V4L8 1.8Z"/><path d="m5.6 8 1.7 1.7 3.2-3.4"/></svg>`,
   brand: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7.5 7.5 12 16.5l4.5-9" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   play: `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.2 2.8a.6.6 0 0 1 .9-.52l8.1 4.8a.6.6 0 0 1 0 1.04l-8.1 4.8a.6.6 0 0 1-.9-.52V2.8Z"/></svg>`,

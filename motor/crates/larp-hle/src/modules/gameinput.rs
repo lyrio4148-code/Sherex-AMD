@@ -31,7 +31,156 @@ use super::xasync::{E_INVALIDARG, E_NOTIMPL};
 use super::xgameruntime::{HRESULT, S_OK};
 use crate::{HleExport, HleModule};
 
+mod coop_input;
 mod feedback;
+
+fn coop_enabled() -> bool {
+    static ENABLED: LazyLock<bool> =
+        LazyLock::new(|| std::env::var_os("VICTORY_SCRIPTHOOK").as_deref() == Some("1".as_ref()));
+    *ENABLED
+}
+
+// Preserve each live connection's logical slot across report reordering.
+// A host index and a HID connection ID are separate namespaces.
+#[derive(Default)]
+struct CoopSlots([Option<MotorTarget>; PADS]);
+
+impl CoopSlots {
+    fn sample(
+        &mut self,
+        host: &[Option<PadState>; PADS],
+        reports: &[(u64, PadState)],
+    ) -> [Option<PadState>; PADS] {
+        let previous = self.0;
+        let sources = host.iter().enumerate()
+            .filter_map(|(i, pad)| pad.map(|p| (MotorTarget::Host(i), p)))
+            .chain(reports.iter().map(|&(id, p)| (MotorTarget::Hid(id), p)));
+        for source in &mut self.0 {
+            if !sources.clone().any(|(id, _)| Some(id) == *source) {
+                *source = None;
+            }
+        }
+        let mut pads = [None; PADS];
+        for (id, pad) in sources {
+            let slot = self.0.iter().position(|s| *s == Some(id))
+                .or_else(|| self.0.iter().position(Option::is_none));
+            if let Some(i) = slot {
+                self.0[i] = Some(id);
+                pads[i] = Some(pad);
+            }
+        }
+        if self.0 != previous {
+            eprintln!("COOP slots (Controller 1..4): {:?}", self.0);
+        }
+        pads
+    }
+
+    fn route(&self, pads: &mut [Option<PadState>; PADS], route: Option<coop_input::Route>,
+             cam_route: Option<coop_input::Route>, targets: &mut Vec<MotorTarget>) {
+        use coop_input::Route;
+        targets.clear();
+        let target = match route {
+            Some(Route::Controller(i)) => self.0[i],
+            Some(Route::Keyboard | Route::Muted) => None,
+            None => self.0.iter().flatten().copied().next(),
+        };
+        targets.extend(target);
+        // 4PlayersCoop 2.1.0: the driver feels the vehicle's rumble too.
+        if let Some(Route::Controller(slot)) = cam_route
+            && let Some(driver) = self.0[slot]
+            && !targets.contains(&driver)
+        {
+            targets.push(driver);
+        }
+        if let Some(route) = route {
+            route.apply(pads);
+        }
+    }
+}
+
+#[test]
+fn coop_mirrors_vehicle_rumble_to_the_driver() {
+    use coop_input::Route::*;
+    use MotorTarget::*;
+    let slots = CoopSlots([Some(Host(2)), Some(Hid(42)), None, None]);
+    let mut pads = [None; PADS];
+    let mut targets = Vec::new();
+    slots.route(&mut pads, Some(Controller(0)), Some(Controller(1)), &mut targets);
+    assert_eq!(targets, [Host(2), Hid(42)]);
+    slots.route(&mut pads, Some(Keyboard), Some(Controller(1)), &mut targets);
+    assert_eq!(targets, [Hid(42)]);
+    slots.route(&mut pads, Some(Controller(0)), Some(Controller(0)), &mut targets);
+    assert_eq!(targets, [Host(2)]);
+    slots.route(&mut pads, Some(Keyboard), Some(Controller(2)), &mut targets);
+    assert!(targets.is_empty());
+}
+
+#[test]
+fn coop_native_pad_is_visible_with_keyboard_p1() {
+    let mut slots = CoopSlots::default();
+    let a = PadState { left_x: -1.0, buttons: A, ..Default::default() };
+    let mut pads = slots.sample(&[None; PADS], &[(42, a)]);
+    assert_eq!(pads, [Some(a), None, None, None]);
+    let mut targets = Vec::new();
+    slots.route(&mut pads, Some(coop_input::Route::Keyboard), None, &mut targets);
+    assert_eq!(joined_input(playstation::Mode::Both, &pads, None), PadState::default());
+    assert!(targets.is_empty());
+}
+
+#[test]
+fn coop_isolates_simultaneous_pads_and_motor_targets() {
+    use coop_input::Route::*;
+    use MotorTarget::*;
+    let a = PadState { left_x: -1.0, buttons: A, ..Default::default() };
+    let b = PadState { left_x: 1.0, buttons: B, ..Default::default() };
+    let mut slots = CoopSlots::default();
+    let mut targets = Vec::new();
+    let empty = [None; PADS];
+    slots.sample(&empty, &[(42, a), (57, b)]);
+    let both = slots.sample(&empty, &[(57, b), (42, a)]);
+    assert_eq!(both, [Some(a), Some(b), None, None]);
+    for (route, expected, motor) in [
+        (Controller(0), a, Some(Hid(42))),
+        (Controller(1), b, Some(Hid(57))),
+        (Controller(2), PadState::default(), None),
+        (Muted, PadState::default(), None),
+        (Keyboard, PadState::default(), None),
+    ] {
+        let mut pads = both;
+        slots.route(&mut pads, Some(route), None, &mut targets);
+        assert_eq!(joined_input(playstation::Mode::Both, &pads, None), expected);
+        assert_eq!(targets, motor.into_iter().collect::<Vec<_>>());
+    }
+    assert_eq!(slots.sample(&empty, &[(57, b)]), [None, Some(b), None, None]);
+    assert_eq!(slots.sample(&empty, &[(57, b), (77, a)]), both);
+    let mut mixed = slots.sample(&[None, None, Some(a), None], &[(57, b)]);
+    assert_eq!(mixed, both);
+    slots.route(&mut mixed, Some(Controller(0)), None, &mut targets);
+    assert_eq!(targets, [Host(2)]);
+    assert_eq!(mixed, [Some(a), None, None, None]);
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires a connected native PlayStation controller"]
+fn coop_connected_hid_bridge() {
+    assert!(coop_enabled());
+    let mut slots = CoopSlots::default();
+    let mut auto = AutoHid::default();
+    let mut reports = Vec::new();
+    for _ in 0..60 {
+        auto.sample_into(playstation::Mode::Both, &[None; PADS], &[false; PADS],
+                         &mut reports, playstation::pads_into);
+        let pads = slots.sample(&[None; PADS], &reports);
+        let _ = coop_input::exchange(&pads);
+        if pads[0].is_some() {
+            eprintln!("COOP native HID reports: {}", reports.len());
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    panic!("No active native PlayStation report");
+}
 mod haptics;
 pub(crate) mod menumouse;
 pub mod mnk;
@@ -1772,9 +1921,133 @@ struct Slot {
     history: VecDeque<Ref>,
 }
 
+// Only filter P1 after routing and keyboard mapping. The plugin still receives
+// each physical pad unchanged for menu navigation and independent clone input.
+#[derive(Default)]
+struct BoardingButton {
+    held: bool,
+    consumed: bool,
+}
+
+fn coop_gameplay(pad: &mut PadState, button: &mut BoardingButton, redirect: bool, menu: bool) -> bool {
+    let down = pad.buttons & Y != 0;
+    let pressed = down && !button.held;
+    button.held = down;
+    // P1 can already be seated on the next poll. Do not forward the tail
+    // of that same press as a second native vehicle action.
+    button.consumed = down && (button.consumed || redirect);
+    if button.consumed {
+        pad.buttons &= !Y;
+    }
+    if menu {
+        pad.buttons &= !(A | B | UP | DOWN | LEFT | RIGHT | LEFT_SHOULDER | RIGHT_SHOULDER);
+    }
+    redirect && pressed
+}
+
+#[test]
+fn coop_board_once_and_keep_movement_live() {
+    let mut held = BoardingButton::default();
+    for (redirect, down, expected) in [(false,true,false), (true,true,false), (true,false,false),
+                                       (true,true,true), (true,true,false), (false,false,false)] {
+        let mut p = PadState { left_y: 0.8, buttons: A | UP | if down { Y } else { 0 }, ..Default::default() };
+        assert_eq!(coop_gameplay(&mut p, &mut held, redirect, true), expected);
+        assert_eq!(p.buttons, if down && !redirect { Y } else { 0 });
+        assert_eq!(p.left_y, 0.8);
+    }
+}
+
+#[test]
+fn coop_passenger_press_stays_consumed_until_release() {
+    let mut button = BoardingButton::default();
+    for (redirect, down, request, native) in [
+        (true, true, true, false), (false, true, false, false),
+        (false, true, false, false), (false, false, false, false),
+        (false, true, false, true),
+    ] {
+        let mut p = PadState { buttons: X | if down { Y } else { 0 }, ..Default::default() };
+        assert_eq!(coop_gameplay(&mut p, &mut button, redirect, false), request);
+        assert_eq!(p.buttons, X | if native { Y } else { 0 });
+    }
+}
+
+fn kb_pause_button(keys: &[KeyState]) -> u32 {
+    // Allow keyboard Pause (Esc / P) regardless of which player owns the keyboard,
+    // so the game can always be paused even while P1 uses a controller.
+    if keys.iter().any(|k| matches!(k.virtual_key, 0x1b | 0x50)) { MENU } else { 0 }
+}
+
+fn apply_coop_camera_route(
+    gameplay: &mut PadState,
+    raw_pads: &[Option<PadState>; PADS],
+    cam_route: Option<coop_input::Route>,
+    kb_look: Option<PadState>,
+) {
+    let Some(cam) = cam_route else { return };
+    // Forward only vehicle camera look axes and R3 (Look Behind) from the driver;
+    // never let non-P1 controllers trigger Pause/View or other gameplay actions.
+    gameplay.buttons &= !RIGHT_STICK;
+    match cam {
+        coop_input::Route::Controller(slot) => {
+            let src = raw_pads.get(slot).and_then(|p| *p).unwrap_or_default();
+            gameplay.right_x = src.right_x;
+            gameplay.right_y = src.right_y;
+            if src.buttons & RIGHT_STICK != 0 {
+                gameplay.buttons |= RIGHT_STICK;
+            }
+        }
+        coop_input::Route::Keyboard => {
+            let src = kb_look.unwrap_or_default();
+            gameplay.right_x = src.right_x;
+            gameplay.right_y = src.right_y;
+            if src.buttons & RIGHT_STICK != 0 {
+                gameplay.buttons |= RIGHT_STICK;
+            }
+        }
+        coop_input::Route::Muted => {
+            gameplay.right_x = 0.0;
+            gameplay.right_y = 0.0;
+        }
+    }
+}
+
+#[test]
+fn coop_driver_camera_routes_only_look_and_keyboard_can_always_pause() {
+    let p1 = PadState { left_x: 0.5, right_x: -0.9, right_y: 0.4, buttons: A | RIGHT_STICK, ..Default::default() };
+    let p2_driver = PadState {
+        right_x: 0.75,
+        right_y: -0.25,
+        buttons: MENU | VIEW | B | RIGHT_STICK,
+        ..Default::default()
+    };
+    let raw = [Some(p1), Some(p2_driver), None, None];
+    let mut gameplay = p1;
+    apply_coop_camera_route(&mut gameplay, &raw, Some(coop_input::Route::Controller(1)), None);
+    assert_eq!(gameplay.left_x, 0.5);
+    assert_eq!(gameplay.right_x, 0.75);
+    assert_eq!(gameplay.right_y, -0.25);
+    assert_eq!(gameplay.buttons, A | RIGHT_STICK);
+    assert_eq!(gameplay.buttons & (MENU | VIEW | B), 0);
+
+    let kb = PadState { right_x: 0.3, right_y: 0.6, buttons: MENU, ..Default::default() };
+    let mut gameplay_kb = p1;
+    apply_coop_camera_route(&mut gameplay_kb, &raw, Some(coop_input::Route::Keyboard), Some(kb));
+    assert_eq!(gameplay_kb.right_x, 0.3);
+    assert_eq!(gameplay_kb.right_y, 0.6);
+    assert_eq!(gameplay_kb.buttons, A);
+
+    let esc = [KeyState { virtual_key: 0x1b, ..KeyState::default() }];
+    let p_key = [KeyState { virtual_key: 0x50, ..KeyState::default() }];
+    let w_key = [KeyState { virtual_key: b'W', ..KeyState::default() }];
+    assert_eq!(kb_pause_button(&esc), MENU);
+    assert_eq!(kb_pause_button(&p_key), MENU);
+    assert_eq!(kb_pause_button(&w_key), 0);
+}
+
 struct State {
     slots: [Slot; DEVICES],
     taps: taps::Taps,
+    boarding: BoardingButton,
     callbacks: Vec<Registration>,
     /// Asynchronous enumerations, delivered by the next poll.
     pending: Vec<Event>,
@@ -1830,6 +2103,7 @@ impl Hub {
             state: Mutex::new(State {
                 slots: Default::default(),
                 taps: Default::default(),
+                boarding: BoardingButton::default(),
                 callbacks: Vec::new(),
                 pending: Vec::new(),
                 running: Vec::new(),
@@ -1853,13 +2127,14 @@ impl Hub {
         larp_gpu::queue::on_present(stats::presented);
         let mut auto = AutoHid::default();
         let mut reports = Vec::new();
-        hub.poll(&mut auto, &mut reports);
+        let mut slots = CoopSlots::default();
+        hub.poll(&mut auto, &mut reports, &mut slots);
         std::thread::spawn(move || {
             larp_tracy::thread_name("gameinput: poll");
             super::placement::title_thread();
             loop {
                 std::thread::sleep(POLL);
-                hub.poll(&mut auto, &mut reports);
+                hub.poll(&mut auto, &mut reports, &mut slots);
             }
         });
         std::thread::spawn(move || {
@@ -1902,19 +2177,23 @@ impl Hub {
     }
 
     /// Reads the host once; device callbacks run on the calling thread.
-    fn poll(&self, auto: &mut AutoHid, reports: &mut Vec<(u64, PadState)>) {
-        self.poll_with_gameplay(auto, reports, crate::mouselook::pad_gameplay);
+    fn poll(&self, auto: &mut AutoHid, reports: &mut Vec<(u64, PadState)>, slots: &mut CoopSlots) {
+        self.poll_with_gameplay(auto, reports, slots, crate::mouselook::pad_gameplay);
     }
 
     fn poll_with_gameplay(
         &self,
         auto: &mut AutoHid,
         reports: &mut Vec<(u64, PadState)>,
+        slots: &mut CoopSlots,
         gameplay: impl FnOnce() -> bool,
     ) {
         stats::poll_begins();
-        let mode = playstation::mode();
-        let (mut pads, host_ids, ps_slots, keys, focused, scripted, script_b) = {
+        // 4PlayersCoop (vyksav, GPL-3.0): with the co-op host on, every pad is read unmerged (both the
+        // host's and the PlayStation reports), without single-player takeover heuristics.
+        let coop = coop_enabled();
+        let mode = if coop { playstation::Mode::Both } else { playstation::mode() };
+        let (mut pads, mut host_ids, mut ps_slots, keys, focused, scripted, script_b) = {
             let asked = Instant::now();
             let mut source = lock(&self.source);
             let wait = asked.elapsed();
@@ -1930,6 +2209,45 @@ impl Hub {
             (pads, host_ids, ps_slots, keys, source.focused(), scripted, script_b)
         };
         auto.sample_into(mode, &pads, &ps_slots, reports, playstation::pads_into);
+        let mut route = None;
+        let mut cam_route = None;
+        let mut raw_pads = [None; PADS];
+        if coop {
+            pads = slots.sample(&pads, reports);
+            raw_pads = pads;
+            // HID is now represented in pads. Never merge the first report back into P1.
+            reports.clear();
+            let (p1_route, driver_cam) = coop_input::exchange(&pads);
+            route = p1_route;
+            cam_route = driver_cam;
+            let source = |i| match route {
+                Some(coop_input::Route::Controller(slot)) if i == 0 => slots.0[slot],
+                None => slots.0[i],
+                _ => None,
+            };
+            host_ids = std::array::from_fn(|i| match source(i) {
+                Some(MotorTarget::Host(j)) => host_ids[j],
+                Some(MotorTarget::Hid(id)) => id as u32,
+                None => 0,
+            });
+            ps_slots = std::array::from_fn(|i| match source(i) {
+                Some(MotorTarget::Host(j)) => ps_slots[j],
+                Some(MotorTarget::Hid(_)) => true,
+                None => false,
+            });
+            static LAST: AtomicU32 = AtomicU32::new(u32::MAX);
+            let mask = pads.iter().enumerate().fold(0u32, |m, (i, p)| m | (u32::from(p.is_some()) << i));
+            let selected = match route {
+                None => 0,
+                Some(coop_input::Route::Keyboard) => 1,
+                Some(coop_input::Route::Muted) => 2,
+                Some(coop_input::Route::Controller(i)) => 3 + i as u32,
+            };
+            let state = (selected << 8) | mask;
+            if LAST.swap(state, Ordering::Relaxed) != state {
+                tracing::info!("COOP input: connected={mask:04b} P1={route:?}");
+            }
+        }
         {
             let mut targets = lock(&self.motor_targets);
             if mode == playstation::Mode::Native {
@@ -1939,11 +2257,17 @@ impl Hub {
                     tracing::info!(active, "native PlayStation input");
                 }
             }
-            auto.motor_targets(mode, &pads, reports, &mut targets);
+            if coop {
+                slots.route(&mut pads, route, cam_route, &mut targets);
+            } else {
+                auto.motor_targets(mode, &pads, reports, &mut targets);
+            }
         }
         let activity = host_activity(&pads, &ps_slots);
         let physical_zero = pads[0];
-        pads[0] = scripted;
+        if !coop {
+            pads[0] = scripted;
+        }
         let hid = reports.first().copied();
         let hid_ps_pad = hid.map(|(_, pad)| pad);
         let activity = select_host_pads(mode, &mut pads, activity, hid_ps_pad);
@@ -1982,7 +2306,8 @@ impl Hub {
             larp_gpu::framewarp::record_stick(pad.right_x, pad.right_y);
             pad
         });
-        let events = self.state().poll(&self.devices, pad, pad_pressed, keys);
+        let pad_only = route.is_some_and(|r| r != coop_input::Route::Keyboard);
+        let events = self.state().poll(&self.devices, pad, pad_pressed, keys, pad_only, raw_pads, cam_route);
         if was_open != mnk::menu_open() {
             // The look has now released or reclaimed the mouse, even if it hasn't moved.
             mnk::refresh_cursor();
@@ -2029,12 +2354,16 @@ impl Hub {
 impl State {
     /// A poll's state for the two devices: `pad` the host's pads joined,
     /// `keys` the keyboard's.
+    #[allow(clippy::too_many_arguments)]
     fn poll(
         &mut self,
         devices: &[Device; DEVICES],
         pad: Option<PadState>,
         pad_pressed: bool,
         keys: Vec<KeyState>,
+        pad_only: bool,
+        raw_pads: [Option<PadState>; PADS],
+        cam_route: Option<coop_input::Route>,
     ) -> Vec<Event> {
         let now = now();
         let mut events = std::mem::take(&mut self.pending);
@@ -2049,11 +2378,42 @@ impl State {
         // when it is on (`mnk`), with a host pad or without; else the fixed
         // table's keys until a host pad has pressed something (with a pad
         // in the user's hands the keyboard is a keyboard).
-        let (typed, retain_taps) = match mnk::sample(&keys, &mut self.taps) {
-            _ if holding => (PadState::default(), false),
-            Some(sample) => (sample.pad, sample.retain_taps),
-            None if HOST_PAD_USED.load(Ordering::Relaxed) => (PadState::default(), false),
-            None => (fallback(&keys), false),
+        // 4PlayersCoop: the keyboard is P1's only when P1 is on it, or in the title's own pause or front end.
+        let coop = coop_enabled();
+        let coop_menu = coop && std::env::var_os("LARP_COOP_MENU_OPEN").as_deref() == Some("1".as_ref());
+        let title_paused = coop
+            && (crate::mouselook::menu_or_paused().is_some()
+                || crate::mouselook::ui_mode() != menumouse::UiMode::None);
+        let allow_kb_full = !pad_only || (title_paused && !coop_menu);
+        let raw_keys = keys;
+        let keys = if allow_kb_full { raw_keys.clone() } else { Vec::new() };
+        let mut kb_look = None;
+        let (typed, retain_taps) = if allow_kb_full {
+            match mnk::sample(&keys, &mut self.taps) {
+                _ if holding => (PadState::default(), false),
+                Some(sample) => {
+                    kb_look = Some(sample.pad);
+                    (sample.pad, sample.retain_taps)
+                }
+                None if HOST_PAD_USED.load(Ordering::Relaxed) => (PadState::default(), false),
+                None => (fallback(&keys), false),
+            }
+        } else if coop && !holding && !coop_menu && cam_route == Some(coop_input::Route::Keyboard) {
+            // A keyboard/mouse clone is driving while P1 uses a controller:
+            // let mouse look steer the vehicle camera without leaking keys to P1.
+            if let Some(sample) = mnk::sample(&[], &mut self.taps) {
+                let mut look = PadState { right_x: sample.pad.right_x, right_y: sample.pad.right_y, ..Default::default() };
+                if raw_keys.iter().any(|k| k.virtual_key == b'C') {
+                    look.buttons |= RIGHT_STICK;
+                }
+                kb_look = Some(look);
+            }
+            (PadState::default(), false)
+        } else {
+            if coop {
+                crate::mouselook::set_captured(std::ptr::null_mut(), false);
+            }
+            (PadState::default(), false)
         };
         if !pad_pressed && (!keys.is_empty() || typed.pressed()) {
             note_input(LastInput::KeyboardMouse);
@@ -2066,7 +2426,32 @@ impl State {
         };
         menumouse::on_keys(&keys, previous, crate::mouselook::ui_mode);
         let typed = self.taps.poll(typed, retain_taps, now);
-        self.update(devices, PAD, Some(Value::Pad(with_keys(pad, &typed))), now, &mut events);
+        let mut gameplay = with_keys(pad, &typed);
+        let mut keys = keys;
+        if coop {
+            // 4PlayersCoop 2.1.0: while P1 fights from a passenger seat, the plugin reads the raw triggers and mouse
+            // buttons; only the title's own trigger inputs are taken.
+            if !title_paused && coop_input::passenger_combat() {
+                gameplay.left_trigger = 0.0;
+                gameplay.right_trigger = 0.0;
+                keys.retain(|key| !matches!(key.virtual_key, 0x01 | 0x02));
+            }
+            if !allow_kb_full && !holding && !coop_menu {
+                gameplay.buttons |= kb_pause_button(&raw_keys);
+            }
+            if !holding && !title_paused && !coop_menu {
+                apply_coop_camera_route(&mut gameplay, &raw_pads, cam_route, kb_look);
+            }
+            let redirect = std::env::var_os("LARP_COOP_PASSENGER_REDIRECT").as_deref() == Some("1".as_ref());
+            if coop_gameplay(&mut gameplay, &mut self.boarding, redirect, coop_menu) {
+                // SAFETY: Windows supports process environment changes across threads.
+                unsafe { std::env::set_var("LARP_COOP_PASSENGER_REQUEST", "1") };
+            }
+            if coop_menu {
+                keys.retain(|k| !matches!(k.virtual_key, 0x08 | 0x0d | 0x25..=0x28));
+            }
+        }
+        self.update(devices, PAD, Some(Value::Pad(gameplay)), now, &mut events);
         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
         events
     }

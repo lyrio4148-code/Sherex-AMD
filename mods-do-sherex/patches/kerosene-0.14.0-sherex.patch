@@ -1,0 +1,37 @@
+diff --git a/src/pads.cpp b/src/pads.cpp
+index a119dc5..7d2d2ad 100644
+--- a/src/pads.cpp
++++ b/src/pads.cpp
+@@ -2257,6 +2257,24 @@ void tick() {
+     driveAssist();
+ }
+ 
++// Sherex AMD (2.7.28, teste 133): the open menu's keys also through ViceHook's per-key block (blockGameKey), which answers
++// GetAsyncKeyState for every caller in the game but ViceHook. The filter above covers the layer's imports and the game's
++// GameInput reading; TrueKeys (keyboard to the game's own actions) finds GetAsyncKeyState on its own and polls it, so with
++// the menu open the arrows still steered the car, switched the radio and the indicators, and Up answered the phone. The
++// menu reads its keys from ViceHook's keyboard handler (window messages), so this never blinds it. WASD stay free.
++void vhBlockMenuKeys() {
++    using Fn = void (*)(int);
++    static const Fn fn = [] {
++        HMODULE vh = GetModuleHandleW(L"ViceHook.dll");
++        return vh ? reinterpret_cast<Fn>(reinterpret_cast<void*>(GetProcAddress(vh, "blockGameKey"))) : nullptr;
++    }();
++    if (!fn) return;
++    BYTE bits[32] = {};
++    addMenuKeys(bits);
++    for (int vk = 1; vk < 256; ++vk)
++        if (bits[vk >> 3] & BYTE(1 << (vk & 7))) fn(vk);
++}
++
+ void block(uint32_t what) {
+     uint32_t vh = what & VH_BLOCK_PAD_NAV;
+     if (what & VH_BLOCK_KEYBOARD) {
+@@ -2269,6 +2287,7 @@ void block(uint32_t what) {
+             addMenuKeys(g_keyReq);
+             g_keyReqAny = true;
+             g_menuKeysAsked = true;
++            vhBlockMenuKeys();
+         } else {
+             vh |= VH_BLOCK_KEYBOARD;  // no keyboard filter in this layer: the whole keyboard, as before 0.10.2
+         }

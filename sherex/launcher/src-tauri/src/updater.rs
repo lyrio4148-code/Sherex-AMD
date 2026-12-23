@@ -93,7 +93,7 @@ fn asset_name_of(edition: &str, version: &str) -> String {
 
 /// Sherex AMD: the edition's name.
 pub fn product(edition: &str) -> &'static str {
-    if edition == "rdna" { "Sherex RDNA" } else { "Sherex AMD" }
+    if edition == "rdna" { "SHEREXXX RDNA" } else { "SHEREXXX" }
 }
 
 /// Sherex AMD: the release zip is `Sherex-AMD-<version>-win64.zip` ([`is_release_asset`]).
@@ -122,7 +122,25 @@ const OWNED_DIRS: [&str; 3] = [SHADER_DIR, "licencas", crate::process::NVIDIA_SH
 /// Sherex AMD 2.1.28: and `truekeys` (TrueKeys' DLL, icons and default keys) and `mfg` (the MFG Unlocker,
 /// XeSS beyond 2x on AMD).
 /// Sherex AMD 2.3.28: and `optiscaler` (OptiScaler's plugin host, for XeSS frame generation 2x-6x on AMD).
-const LATE_DIRS: [&str; 6] = ["kerosene", "lafy", "pipeline-list", "truekeys", "mfg", "optiscaler"];
+/// Sherex AMD 2.7.28: and `coop` (the 4PlayersCoop: ScriptHook VI and the co-op plugin, `process::coop_env`).
+/// SHEREXXX 3.0.28: and the runtimes no launcher of ours extracted either (NVIDIA's `dlss`, `dlss-int8` and
+/// `streamline`, AMD's `D3D12-AMD`) and the lighting's shaders.
+const LATE_DIRS: [&str; 12] = [
+    "kerosene", "lafy", "pipeline-list", "truekeys", "mfg", "optiscaler", "coop", "dlss", "dlss-int8", "streamline", "D3D12-AMD",
+    "shader-replace-own-lighting",
+];
+
+/// SHEREXXX 3.0.28: the folders of an install that are the player's: no release writes in them. Everything else a
+/// release has goes in: a list of what may enter left a new folder of the package out three times ([`LATE_DIRS`]).
+const PLAYER_DIRS: [&str; 18] = [
+    "data", "logs", "webview", "ebwebview", "cache", "shader-cache", "saves-biblioteca", "mods", "plugins", "scripts", "trocas",
+    "profiles", "sdk", "tools", "mods-baixados", "mods-originais", "mods-copias-do-reset", "lafy-backup",
+];
+/// And the player's files beside the program: settings, and the loaders of mods the launcher puts there itself.
+const PLAYER_FILES: [&str; 9] = [
+    "launcher-config.json", "jogo.txt", "sherex-compat.json", "settings.ini", "vise.ini", "vise-bundle.json", "xinput1_4.dll",
+    "winmm.dll", "vicehook.dll",
+];
 
 /// Sherex AMD: whether a release asset is the Sherex zip (the full package, not the
 /// `-update.zip` one made to be extracted over an install by hand).
@@ -211,8 +229,9 @@ pub fn prune_stale_files() {
     let _ = prune_owned(&install_dir, &keep);
 }
 
-const MAX_RELEASE_ZIP: u64 = 256 * 1024 * 1024;
-const MAX_RELEASE_MEMBER: u64 = 128 * 1024 * 1024;
+/// The full package is over 400 MB since 2.5.28 (the bridge launcher `2.5.28-launcher` raised it for who had 256 MB).
+const MAX_RELEASE_ZIP: u64 = 1024 * 1024 * 1024;
+const MAX_RELEASE_MEMBER: u64 = 256 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -605,7 +624,7 @@ fn write_list_cache(cache: &ListCache) {
         let _ = fs::create_dir_all(dir);
     }
     if let Ok(bytes) = serde_json::to_vec(cache) {
-        let _ = write_atomic_file(&path, &bytes);
+        let _ = write_atomic_file(&path, &mut bytes.as_slice(), MAX_RELEASE_MEMBER);
     }
 }
 
@@ -799,7 +818,8 @@ fn recommend(latest: Result<UpdateInfo>, rule: Option<crate::compat::Rule>) -> R
         }
     };
     info.recommended = true;
-    info.downgrade = is_newer(&info.latest_version, CURRENT_VERSION);
+    // Only a version the rule names is offered over a newer one: "the newest" (empty) never takes a test build back.
+    info.downgrade = !version.is_empty() && is_newer(&info.latest_version, CURRENT_VERSION);
     info.update_available = info.update_available || info.downgrade;
     info.why_pt = rule.why_pt;
     info.why_en = rule.why_en;
@@ -884,7 +904,7 @@ fn check_source(source: Source) -> Result<UpdateInfo> {
     let name = source.name();
     let response = request
         .send()
-        .with_context(|| format!("Checking {name} for Sherex AMD updates"))?;
+        .with_context(|| format!("Checking {name} for Sherex updates"))?;
     ensure!(
         response.status().is_success(),
         "{name} returned HTTP {}",
@@ -1004,7 +1024,7 @@ fn download_verified_zip(
     emit_progress(
         app,
         "downloading",
-        format!("Downloading Sherex AMD v{}…", info.latest_version),
+        format!("Downloading Sherex v{}…", info.latest_version),
         0,
         info.asset_size,
     );
@@ -1048,7 +1068,7 @@ fn download_verified_zip(
             emit_progress(
                 app,
                 "downloading",
-                format!("Downloading Sherex AMD v{}…", info.latest_version),
+                format!("Downloading Sherex v{}…", info.latest_version),
                 downloaded,
                 total,
             );
@@ -1107,16 +1127,17 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
     let mut iter = clean.components();
     let first = iter.next()?.as_os_str().to_str()?;
     let second = iter.next();
-    match (first, second) {
-        ("vodka.exe" | crate::process::NVIDIA_EXE | LAUNCHER_EXE | "sherex-076.marker" | "LEIA-ME.txt" | "JOGAR-sem-launcher.cmd" | MANIFEST, None) => Some(clean),
-        (SHADER_DIR | "shader-replace" | "D3D12" | "fsr" | "xess" | "licencas", Some(_)) => Some(clean),
-        (dir, Some(_)) if LATE_DIRS.iter().any(|late| dir.eq_ignore_ascii_case(late)) => Some(clean),
-        (crate::process::NVIDIA_SHADERS, Some(_)) => Some(clean),
-        _ => None,
-    }
+    let first = first.to_ascii_lowercase();
+    let players = if second.is_some() {
+        PLAYER_DIRS.contains(&first.as_str())
+    } else {
+        PLAYER_FILES.contains(&first.as_str()) || [".log", ".old", ".new", ".tmp", ".bak"].iter().any(|end| first.ends_with(end))
+    };
+    (!players).then_some(clean)
 }
 
-fn write_atomic_file(dest: &Path, bytes: &[u8]) -> Result<()> {
+/// Writes what `reader` gives (up to `limit` bytes) at `dest`, whole or not at all.
+fn write_atomic_file(dest: &Path, reader: &mut impl Read, limit: u64) -> Result<()> {
     let parent = dest
         .parent()
         .context("Missing destination parent directory")?;
@@ -1124,8 +1145,8 @@ fn write_atomic_file(dest: &Path, bytes: &[u8]) -> Result<()> {
         .with_context(|| format!("Creating folder {}", parent.display()))?;
     let mut temp = NamedTempFile::new_in(parent)
         .with_context(|| format!("Creating temp file in {}", parent.display()))?;
-    temp.write_all(bytes)
-        .with_context(|| format!("Writing {}", dest.display()))?;
+    let written = std::io::copy(&mut reader.take(limit + 1), &mut temp).with_context(|| format!("Writing {}", dest.display()))?;
+    ensure!(written <= limit, "Archive member {} exceeded size limit", dest.display());
     temp.flush()?;
     match temp.persist(dest) {
         Ok(_) => Ok(()),
@@ -1135,7 +1156,7 @@ fn write_atomic_file(dest: &Path, bytes: &[u8]) -> Result<()> {
             if dest.exists() {
                 fs::remove_file(dest).with_context(|| {
                     format!(
-                        "Could not replace {} — close VODKA / the game before updating",
+                        "Could not replace {} — close the game before updating",
                         dest.display()
                     )
                 })?;
@@ -1188,12 +1209,12 @@ fn self_replace_executable(current_exe: &Path, new_bytes: &[u8]) -> Result<()> {
 /// self-replacement only after every non-launcher file (including `vodka.exe`) succeeds.
 fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u8>>, bool)> {
     let mut archive = ZipArchive::new(archive_file).context("Opening downloaded ZIP archive")?;
-    let mut entries: Vec<(PathBuf, Vec<u8>)> = Vec::new();
-    let mut launcher_bytes: Option<Vec<u8>> = None;
-    let mut installed_vodka_exe = false;
+    // Where each one goes; the files themselves pass straight to the disk (800 MB would not fit in a small PC's memory).
+    let mut entries: Vec<(PathBuf, usize)> = Vec::new();
+    let mut launcher_at: Option<usize> = None;
 
     for i in 0..archive.len() {
-        let mut member = archive.by_index(i).context("Reading ZIP entry")?;
+        let member = archive.by_index(i).context("Reading ZIP entry")?;
         if member.is_dir() {
             continue;
         }
@@ -1205,30 +1226,16 @@ fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u
             "Archive member {} exceeds size limit",
             rel.display()
         );
-        let mut bytes = Vec::with_capacity(member.size().min(MAX_RELEASE_MEMBER) as usize);
-        member
-            .by_ref()
-            .take(MAX_RELEASE_MEMBER + 1)
-            .read_to_end(&mut bytes)
-            .with_context(|| format!("Extracting {}", rel.display()))?;
-        ensure!(
-            bytes.len() as u64 <= MAX_RELEASE_MEMBER,
-            "Archive member {} exceeded size limit",
-            rel.display()
-        );
         if rel == Path::new(LAUNCHER_EXE) {
-            launcher_bytes = Some(bytes);
+            launcher_at = Some(i);
         } else {
-            if rel == Path::new("vodka.exe") {
-                installed_vodka_exe = true;
-            }
-            entries.push((rel, bytes));
+            entries.push((rel, i));
         }
     }
 
     ensure!(
-        !entries.is_empty() || launcher_bytes.is_some(),
-        "Downloaded release archive contained no Sherex AMD files"
+        !entries.is_empty() || launcher_at.is_some(),
+        "Downloaded release archive contained no Sherex files"
     );
 
     // Replace vodka.exe first so if an external game process holds a lock we abort cleanly
@@ -1238,13 +1245,26 @@ fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u
     // Sherex AMD: every file of the new release replaces the old one; what an older release
     // shipped in the package's own folders and this one does not (retired shaders, an old
     // licence) is removed once the new release is written.
+    let installed_vodka_exe = entries.iter().any(|(rel, _)| rel == Path::new("vodka.exe"));
     let mut shipped = std::collections::HashSet::new();
-    for (rel, bytes) in entries {
+    for (rel, i) in entries {
         shipped.insert(key(&rel));
         let dest = install_dir.join(&rel);
-        write_atomic_file(&dest, &bytes)?;
+        // The package's default keys: only where the player has none.
+        if rel == Path::new("bindings.ini") && dest.is_file() {
+            continue;
+        }
+        let mut member = archive.by_index(i).context("Reading ZIP entry")?;
+        write_atomic_file(&dest, &mut member, MAX_RELEASE_MEMBER)?;
     }
     prune_owned(install_dir, &shipped);
+
+    let mut launcher_bytes = None;
+    if let Some(i) = launcher_at {
+        let mut bytes = Vec::new();
+        archive.by_index(i).context("Reading ZIP entry")?.read_to_end(&mut bytes).context("Extracting the launcher")?;
+        launcher_bytes = Some(bytes);
+    }
 
     Ok((launcher_bytes, installed_vodka_exe))
 }
@@ -1292,9 +1312,10 @@ pub fn install_and_restart(
     let install_dir = current_exe
         .parent()
         .map(Path::to_owned)
-        .context("Could not determine the Sherex AMD install directory")?;
+        .context("Could not determine the Sherex install directory")?;
 
-    let client = http_client(Duration::from_secs(300))?;
+    // The whole download: 400 MB on a slow connection.
+    let client = http_client(Duration::from_secs(2 * 3600))?;
     let temp = download_verified_zip(app, &client, &info, &install_dir)?;
 
     emit_progress(
@@ -1327,7 +1348,7 @@ pub fn install_and_restart(
         self_replace_executable(&current_exe, &new_launcher)?;
         let canonical_launcher = install_dir.join(LAUNCHER_EXE);
         if canonical_launcher != current_exe {
-            let _ = write_atomic_file(&canonical_launcher, &new_launcher);
+            let _ = write_atomic_file(&canonical_launcher, &mut new_launcher.as_slice(), MAX_RELEASE_MEMBER);
             relaunch_target = canonical_launcher;
         }
     }
@@ -1459,6 +1480,13 @@ mod tests {
         let same = recommend(latest(), Some(rule(""))).unwrap();
         assert_eq!((same.latest_version.as_str(), same.recommended, same.downgrade), ("99.0.28", true, false));
         assert_eq!(same.why_en, "reason");
+        let ahead = recommend(Ok(release_by_tag("0.1.28")), Some(rule(""))).unwrap();
+        assert!(!ahead.downgrade && !ahead.update_available, "a build newer than the last release stays");
+        let manifest: crate::compat::Manifest = serde_json::from_str(
+            r#"{"schema":1,"rules":[{"when":{"maxLauncherVersion":"2.4.28"},"version":"2.5.28-launcher"},{"when":{},"version":""}]}"#,
+        )
+        .unwrap();
+        assert_eq!(manifest.rule_for(&crate::compat::Pc::default()).unwrap().version, "", "the bridge is for old launchers");
         let older = recommend(latest(), Some(rule("0.1.28"))).unwrap();
         assert_eq!(older.latest_version, "0.1.28");
         assert!(older.downgrade && older.update_available, "offered, installed when asked");
@@ -1595,6 +1623,7 @@ mod tests {
         // What a player's install holds besides the program.
         fs::write(root.join("launcher-config.json"), b"{\"mine\":true}").unwrap();
         fs::write(root.join("jogo.txt"), b"D:\\Jogo\n").unwrap();
+        fs::write(root.join("bindings.ini"), b"MINE").unwrap();
         fs::create_dir_all(root.join("logs")).unwrap();
         fs::write(root.join("logs/launcher.log"), b"old log").unwrap();
         fs::create_dir_all(root.join("webview")).unwrap();
@@ -1632,6 +1661,14 @@ mod tests {
                 ("webview/Cookies", "OVERWRITE"),
                 ("jogo.txt", "OVERWRITE"),
                 ("data/7952987A/settings.ini", "OVERWRITE"),
+                ("mods/Kerosene/state.ini", "OVERWRITE"),
+                ("plugins/lafy-custom-radio/radio.ini", "OVERWRITE"),
+                ("bindings.ini", "OVERWRITE"),
+                // Folders and files no list knew: the runtimes, a folder a later release may bring.
+                ("dlss/nvngx_dlss.dll", "DLSS"),
+                ("D3D12-AMD/D3D12Core.dll", "AGILITY-AMD"),
+                ("TECLAS-DOS-MODS.txt", "TECLAS"),
+                ("pasta-nova/arquivo.bin", "NOVA"),
                 ("../escape.txt", "NOPE"),
             ] {
                 zw.start_file(format!("{top}{name}"), opts).unwrap();
@@ -1662,7 +1699,12 @@ mod tests {
         assert_eq!(fs::read(root.join("jogo.txt")).unwrap(), b"D:\\Jogo\n");
         assert_eq!(fs::read(root.join("logs/launcher.log")).unwrap(), b"old log");
         assert_eq!(fs::read(root.join("webview/Cookies")).unwrap(), b"web");
-        assert!(!root.join("data").exists());
+        assert!(!root.join("data").exists() && !root.join("mods").exists() && !root.join("plugins").exists());
+        assert_eq!(fs::read(root.join("bindings.ini")).unwrap(), b"MINE");
+        assert_eq!(fs::read(root.join("dlss/nvngx_dlss.dll")).unwrap(), b"DLSS");
+        assert_eq!(fs::read(root.join("D3D12-AMD/D3D12Core.dll")).unwrap(), b"AGILITY-AMD");
+        assert_eq!(fs::read(root.join("TECLAS-DOS-MODS.txt")).unwrap(), b"TECLAS");
+        assert_eq!(fs::read(root.join("pasta-nova/arquivo.bin")).unwrap(), b"NOVA");
         // Nothing went into a nested release folder or outside the install.
         assert!(!root.join("Sherex-AMD-1.2.29").exists());
         assert!(!root.parent().unwrap().join("escape.txt").exists());
@@ -1735,9 +1777,16 @@ mod tests {
             assert!(dir.path().join(line).is_file(), "{line} missing after the update");
         }
         for owned in OWNED_DIRS {
-            for entry in fs::read_dir(dir.path().join(owned)).unwrap().flatten() {
-                let rel = format!("{owned}/{}", entry.file_name().to_string_lossy());
-                assert!(manifest.lines().any(|l| l.eq_ignore_ascii_case(&rel)), "{rel}: an older version's file left behind");
+            let mut stack = vec![dir.path().join(owned)];
+            while let Some(folder) = stack.pop() {
+                for path in fs::read_dir(&folder).unwrap().flatten().map(|e| e.path()) {
+                    if path.is_dir() {
+                        stack.push(path);
+                        continue;
+                    }
+                    let rel = key(path.strip_prefix(dir.path()).unwrap());
+                    assert!(manifest.lines().any(|l| l.eq_ignore_ascii_case(&rel)), "{rel}: an older version's file left behind");
+                }
             }
         }
         assert_eq!(fs::read(dir.path().join("launcher-config.json")).unwrap(), b"{\"mine\":1}");

@@ -35,6 +35,8 @@ pub struct Paths {
     pub cache_dir: PathBuf,
     pub bindings: PathBuf,
     pub shader_replace: PathBuf,
+    /// The folder of the launcher that last used this configuration ([`adopt_own_engine`]).
+    pub opened_from: PathBuf,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -83,7 +85,8 @@ pub struct LaunchOptions {
     pub async_compute: bool,
     /// Sherex AMD: VODKA 0.5.0's deferred list translation on our threads (`LARP_DEFER_LISTS`).
     pub defer_lists: bool,
-    /// Sherex AMD: frames that trace held back on entering the world (`LARP_RT_HOLD_FRAMES`).
+    /// Sherex AMD: frames that trace held back on entering the world (`LARP_RT_HOLD_FRAMES`). `None`: by the card
+    /// (`process::rt_hold_frames`: 60 on the RX 6600 family, where it was played for days; 300 on any other).
     pub rt_hold_frames: Option<u64>,
     /// Sherex AMD: install a newer Sherex AMD release from GitHub by itself (on start, and every
     /// few hours while the launcher is open; after the game closes when it is running). Off: the
@@ -95,7 +98,8 @@ pub struct LaunchOptions {
     /// Sherex AMD: AMD Anti-Lag 2 in the engine (`LARP_ANTILAG`), on by default.
     pub anti_lag: bool,
     /// Sherex AMD: the launcher's own defaults this config has been brought to (missing in an
-    /// older one: 0). 1: the stream budget is the engine's automatic one, no longer 2500 MB.
+    /// older one: 0). 1: the stream budget is the engine's automatic one, no longer 2500 MB. 2 (3.0.28): the ray
+    /// tracing's wait goes by the card, no longer 300 frames.
     #[serde(default)]
     pub sherex_defaults: u32,
     /// Sherex AMD: "stable" (the main releases) or "test" (test releases too: GitHub pre-releases).
@@ -170,10 +174,44 @@ pub struct LaunchOptions {
     /// (`process::sync_lafy`). VISE takes `xinput1_4.dll`, so Kerosene is then loaded by the engine's own
     /// mod loader (`mods\`, `LARP_NO_MODS=0`). Off by default.
     pub lafy_music: bool,
+    /// Sherex AMD 2.7.28: the 4PlayersCoop local co-op (vyksav, GPL-3.0): up to 4 players on one
+    /// screen, one controller each. The engine has its input patch built in; the package carries
+    /// ScriptHook VI and the co-op plugin in `coop\shvi\`, which the engine loads only while this
+    /// is on (`VICTORY_SCRIPTHOOK=1`, `process::coop_env`). Off by default.
+    pub coop: bool,
+    /// Sherex AMD 2.7.28 (21/12): Kerosene starts clean at every game start (`modclean::kerosene_fresh`):
+    /// in Portuguese, remembering no options, bodyguards or last session (they followed the player into
+    /// other saves). The character's restore points stay. On by default.
+    pub kerosene_fresh: bool,
+    /// SHEREXXX 3.0.28: "Playing Grand Theft Auto VI" on the player's Discord while the game is open (`presence.rs`).
+    /// On by default.
+    pub discord_status: bool,
+    /// Sherex AMD 2.7.28 (teste 138, 21/12): "Economia de VRAM (pipelines)": the menu makes only the pipelines drawn in
+    /// earlier runs (and compute); the rest is made from the driver's cache when first drawn (`LARP_LAZY_PIPELINES=1`
+    /// + `LARP_LAZY_DRAWN_REPLAY=1`, set after the new engine's forced full replay). The pipelines' code on the card
+    /// goes from ~435 MB (about 23,500 kept) to about 160. Off by default.
+    pub pipelines_drawn_only: bool,
+    /// Sherex AMD 2.7.28 (teste 139, 21/12): the alias pool (the title's render targets and depth buffers,
+    /// ~670 MB) at HIGH residency priority (`LARP_RESIDENCY_ALIAS_POOL`), so that with the card full Windows
+    /// moves something else to the PC's memory. On by default, on every card, as in the engine: the launcher
+    /// turned it off under 10 GB without a measurement of it alone, and the hospital runs then stuck at
+    /// ~150 ms a frame.
+    pub protect_targets: bool,
+    /// Sherex AMD 2.7.28 (teste 140, 21/12): small card pieces (up to 1 MB) in heaps of their own
+    /// (`SHEREX_SMALL_HEAPS`). In the hospital capture 14 heaps of 32 MB held 76 MB, pinned by 64 KB pieces.
+    pub small_heaps: bool,
+    /// Sherex AMD 2.7.28 (teste 140, 21/12): the streamed textures' heaps at LOW residency priority
+    /// (`SHEREX_TEXTURES_YIELD`), so that a full card loses them before the driver's shader code (466 MB of the
+    /// driver's memory was in the PC's in the hospital capture, with the frame stuck at ~150 ms).
+    pub textures_yield: bool,
+    /// Sherex AMD 2.7.28 (teste 141, 22/12): the AMD driver's own card memory at HIGH residency priority
+    /// (`SHEREX_DRIVER_PRIORITY`). The driver makes it at 0, so Windows sent the shaders' scratch to the PC's
+    /// memory first and never brought it back: 21x slower in a test without the game, the ~6 fps in the game.
+    pub driver_priority: bool,
 }
 
 /// Sherex AMD: see [`LaunchOptions::sherex_defaults`].
-pub const SHEREX_DEFAULTS: u32 = 1;
+pub const SHEREX_DEFAULTS: u32 = 2;
 
 impl Default for LaunchOptions {
     fn default() -> Self {
@@ -211,7 +249,7 @@ impl Default for LaunchOptions {
             true_keys: false,
             async_compute: false,
             defer_lists: true,
-            rt_hold_frames: Some(300),
+            rt_hold_frames: None,
             auto_update: true,
             share_logs: true,
             anti_lag: true,
@@ -232,6 +270,14 @@ impl Default for LaunchOptions {
             cache_epoch: crate::cleanup::CACHE_EPOCH,
             kerosene: false,
             lafy_music: false,
+            coop: false,
+            kerosene_fresh: true,
+            discord_status: true,
+            pipelines_drawn_only: false,
+            protect_targets: true,
+            small_heaps: true,
+            textures_yield: true,
+            driver_priority: true,
         }
     }
 }
@@ -261,14 +307,17 @@ pub struct Config {
 }
 
 /// Sherex AMD: brings a config saved by an older launcher to today's defaults, once. Every config
-/// holds every option, so 2500 MB, the old default, is taken for the default and goes back to the
-/// engine's automatic budget; any other value was chosen and stays. Whether anything changed.
+/// holds every option, so 2500 MB and 300 frames, the old defaults, are taken for the default and go
+/// back to the automatic ones; any other value was chosen and stays. Whether anything changed.
 fn migrate_sherex_defaults(launch: &mut LaunchOptions) -> bool {
     if launch.sherex_defaults >= SHEREX_DEFAULTS {
         return false;
     }
-    if launch.stream_budget == Some(2500) {
+    if launch.sherex_defaults < 1 && launch.stream_budget == Some(2500) {
         launch.stream_budget = None;
+    }
+    if launch.rt_hold_frames == Some(300) {
+        launch.rt_hold_frames = None;
     }
     launch.sherex_defaults = SHEREX_DEFAULTS;
     true
@@ -324,7 +373,11 @@ impl Config {
         let cache_dir = from_env("LARP_CACHE_DIR").unwrap_or_else(|| {
             sherex.as_ref().map_or_else(|| base.join("cache"), |d| d.join("cache"))
         });
+        // SHEREXXX 3.0.28: a launcher that has never run starts with what goes with this PC's card.
+        let hw = crate::hardware::detect();
+        let launch = crate::presets::first_launch(LaunchOptions::default(), hw.vram(), hw.gpu.as_deref().unwrap_or(""));
         Self {
+            launch,
             paths: Paths {
                 game_dir,
                 larp_exe,
@@ -332,6 +385,7 @@ impl Config {
                 bindings,
                 cache_dir,
                 shader_replace: from_env("LARP_SHADER_REPLACE").unwrap_or_default(),
+                opened_from: beside.map(Path::to_owned).unwrap_or_default(),
             },
             ..Self::default()
         }
@@ -521,7 +575,7 @@ pub fn validate_path(key: &str, path: &Path) -> Result<()> {
                     && path
                         .extension()
                         .is_some_and(|ext| ext.eq_ignore_ascii_case("exe")),
-                "Select the VODKA executable (vodka.exe)"
+                "Select the Sherex engine (vodka.exe)"
             );
             ensure!(
                 !is_launcher_exe(path),
@@ -564,7 +618,24 @@ pub fn migrate_core_exe(paths: &mut Paths, beside: Option<&Path>) -> bool {
         paths.shader_replace = PathBuf::new();
         changed = true;
     }
-    migrate_core_exe_path(paths, beside) || changed
+    let own = beside.is_some_and(|dir| adopt_own_engine(paths, dir));
+    migrate_core_exe_path(paths, beside) || own || changed
+}
+
+/// SHEREXXX 3.0.28: a package opened for the first time runs its own engine. The configuration is one for every
+/// package on the PC: the 3.0.28 launcher, opened by its own shortcut, still ran the engine and the mods of the
+/// package before it (22/12, "acho que não funcionou o Lafy"). An engine outside a Sherex package was chosen by
+/// hand and stays, and so does another package's chosen later in this same launcher.
+fn adopt_own_engine(paths: &mut Paths, beside: &Path) -> bool {
+    let own = beside.join("vodka.exe");
+    if paths.opened_from == beside || !own.is_file() {
+        return false;
+    }
+    paths.opened_from = beside.to_owned();
+    if paths.larp_exe.parent().is_some_and(|dir| dir != beside && dir.join("sherex-launcher.exe").is_file()) {
+        paths.larp_exe = own;
+    }
+    true
 }
 
 fn migrate_core_exe_path(paths: &mut Paths, beside: Option<&Path>) -> bool {
@@ -669,6 +740,29 @@ mod tests {
         .unwrap();
         let loaded = Config::load(dir.path()).unwrap();
         assert_eq!(loaded.launch.rt, "hardware");
+    }
+
+    #[test]
+    fn a_package_opened_for_the_first_time_runs_its_own_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let [old, new, own] = ["old", "new", "by-hand"].map(|name| dir.path().join(name));
+        for package in [&old, &new, &own] {
+            fs::create_dir_all(package).unwrap();
+            fs::write(package.join("vodka.exe"), b"engine").unwrap();
+        }
+        fs::write(old.join("sherex-launcher.exe"), b"launcher").unwrap();
+        fs::write(new.join("sherex-launcher.exe"), b"launcher").unwrap();
+        let mut paths = Paths { larp_exe: old.join("vodka.exe"), opened_from: old.clone(), ..Paths::default() };
+        assert!(migrate_core_exe(&mut paths, Some(&new)));
+        assert_eq!(paths.larp_exe, new.join("vodka.exe"));
+        // Chosen by the player after that: it stays.
+        paths.larp_exe = old.join("vodka.exe");
+        assert!(!migrate_core_exe(&mut paths, Some(&new)));
+        assert_eq!(paths.larp_exe, old.join("vodka.exe"));
+        // An engine that is no package's, chosen by hand: it stays too.
+        let mut paths = Paths { larp_exe: own.join("vodka.exe"), ..Paths::default() };
+        migrate_core_exe(&mut paths, Some(&new));
+        assert_eq!(paths.larp_exe, own.join("vodka.exe"));
     }
 
     #[test]

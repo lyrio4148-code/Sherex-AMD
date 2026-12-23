@@ -10,7 +10,7 @@ impl Rgb {
         Self([(v >> 16) as u8, (v >> 8) as u8, v as u8])
     }
 
-    fn parse(value: &str) -> Option<Self> {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
         let hex = value.strip_prefix('#').unwrap_or(value);
         if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
             return None;
@@ -32,7 +32,7 @@ impl Rgb {
     }
 
     /// Keep the chosen ink when legible. Either black or white always reaches 4.5:1.
-    fn readable_on(self, fill: Self) -> Self {
+    pub(crate) fn readable_on(self, fill: Self) -> Self {
         let black = Self::hex(0);
         if self.contrast(fill) >= 4.5 {
             self

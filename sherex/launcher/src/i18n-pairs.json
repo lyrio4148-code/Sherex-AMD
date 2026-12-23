@@ -285,7 +285,7 @@
  },
  {
   "en": "Auto (Desktop)",
-  "pt": "Automático (Área de trabalho)"
+  "pt": "Automático (do Windows)"
  },
  {
   "en": "Upscaler Mode (Native is Series X only)",
@@ -809,7 +809,7 @@
  },
  {
   "en": "Clear search",
-  "pt": "Limpar busca"
+  "pt": "Limpar a busca"
  },
  {
   "en": "Reload settings.ini from disk",
@@ -837,7 +837,7 @@
  },
  {
   "en": "Process output",
-  "pt": "Saída do processo"
+  "pt": "O que o jogo escreve"
  },
  {
   "en": "Preparing shaders",
@@ -888,16 +888,16 @@
   "pt": "Telas principais"
  },
  {
-  "en": "Join the VODKA server on Fluxer",
-  "pt": "Entre no servidor VODKA no Fluxer"
+  "en": "Join the Sherex server on Fluxer",
+  "pt": "Entre no servidor do Sherex no Fluxer"
  },
  {
-  "en": "Downloads new Sherex AMD versions from GitHub and installs them on its own (your settings, saves and cache are kept). Off: only notifies.",
-  "pt": "Baixa do GitHub e instala sozinho as versões novas do Sherex AMD (suas configurações, saves e cache ficam). Desligado: só avisa."
+  "en": "Downloads new Sherex versions from GitHub and installs them on its own (your settings, saves and cache are kept). Off: only notifies.",
+  "pt": "Baixa do GitHub e instala sozinho as versões novas do Sherex (suas configurações, saves e cache ficam). Desligado: só avisa."
  },
  {
-  "en": "VODKA update",
-  "pt": "Atualização do VODKA"
+  "en": "Sherex update",
+  "pt": "Atualização do Sherex"
  },
  {
   "en": "Show details",
@@ -1148,8 +1148,8 @@
   "pt": "Jogo"
  },
  {
-  "en": "VODKA Core (vodka.exe)",
-  "pt": "Núcleo VODKA (vodka.exe)"
+  "en": "Sherex engine (vodka.exe)",
+  "pt": "Motor Sherex (vodka.exe)"
  },
  {
   "en": "Path to vodka.exe",
@@ -1416,8 +1416,8 @@
   "pt": "Desligado: o controle (Xbox/XInput) fica com o slot do jogador e funciona no jogo, não só no F10. Ligue para jogar no teclado e mouse."
  },
  {
-  "en": "Deferred lists (VODKA 0.5.0)",
-  "pt": "Listas diferidas (VODKA 0.5.0)"
+  "en": "Deferred lists ",
+  "pt": "Listas diferidas "
  },
  {
   "en": "Translates command lists on their own threads: this is where the 0.5.0 CPU gain comes from. CPU only. Turn off if you notice stutter or drops.",
@@ -1432,8 +1432,8 @@
   "pt": "Segurar ray tracing ao entrar no mundo"
  },
  {
-  "en": "Frames without ray tracing on each world entry (AMD cards froze there). Sherex default: 300.",
-  "pt": "Quadros sem ray tracing a cada entrada no mundo (as AMD travavam ali). Padrão do Sherex: 300."
+  "en": "Frames without ray tracing on each world entry (AMD cards froze there). Empty: automatic (60 on the RX 6600, 300 on the others).",
+  "pt": "Quadros sem ray tracing a cada entrada no mundo (as AMD travavam ali). Vazio: automático (60 na RX 6600, 300 nas outras)."
  },
  {
   "en": "Game & Paths",
@@ -2121,7 +2121,7 @@
  },
  {
   "en": "Auto-saved",
-  "pt": "Salvo automaticamente"
+  "pt": "Salvo"
  },
  {
   "en": "Playing",
@@ -2196,8 +2196,8 @@
   "pt": "Tema de cores"
  },
  {
-  "en": "Applies to the VODKA launcher and all in-game overlays (F9 performance HUD, F10 menu, pipeline progress). Default: Ember.",
-  "pt": "Vale para o launcher VODKA e todas as sobreposições no jogo (HUD de desempenho F9, menu F10, progresso de pipelines). Padrão: Ember."
+  "en": "Applies to the launcher and all in-game overlays (F9 performance HUD, F10 menu, pipeline progress). Default: Ember.",
+  "pt": "Vale para o launcher e todas as sobreposições no jogo (HUD de desempenho F9, menu F10, progresso de pipelines). Padrão: Ember."
  },
  {
   "en": "Fine-tune individual background, surface, text, and accent colors for both launcher and overlays.",
@@ -2580,8 +2580,8 @@
   "pt": "Vindo do LarpCity?"
  },
  {
-  "en": "Bring your story saves over. Your current VODKA saves are backed up first, never deleted.",
-  "pt": "Traga seus saves da história. Os saves atuais do VODKA ganham backup antes, nunca são apagados."
+  "en": "Bring your story saves over. Your current saves are backed up first, never deleted.",
+  "pt": "Traga seus saves da história. Os saves atuais ganham backup antes, nunca são apagados."
  },
  {
   "en": "Nothing changes until you press a button.",
@@ -2600,8 +2600,8 @@
   "pt": "Nenhum save encontrado nessa pasta (procurado em data\\7952987A\\saves)."
  },
  {
-  "en": "Auto-updating to Sherex AMD v",
-  "pt": "Atualizando automaticamente para o Sherex AMD v"
+  "en": "Auto-updating to Sherex v",
+  "pt": "Atualizando automaticamente para o Sherex v"
  },
  {
   "en": "Update to v",
@@ -2648,8 +2648,8 @@
   "pt": "Entrar no Fluxer"
  },
  {
-  "en": "VODKA community",
-  "pt": "Comunidade VODKA"
+  "en": "Sherex community",
+  "pt": "Comunidade do Sherex"
  },
  {
   "en": "Auto-update",
@@ -3396,8 +3396,8 @@
   "pt": "Escolha uma pasta fora da árvore de código do LARP"
  },
  {
-  "en": "Select the VODKA executable (vodka.exe)",
-  "pt": "Selecione o executável do VODKA (vodka.exe)"
+  "en": "Select the Sherex engine (vodka.exe)",
+  "pt": "Selecione o motor do Sherex (vodka.exe)"
  },
  {
   "en": "That is the launcher itself (vodka-launcher.exe). Select vodka.exe instead.",
@@ -3432,8 +3432,8 @@
   "pt": "Outra instalação ou atualização já está em andamento"
  },
  {
-  "en": "Stop VODKA before installing an update",
-  "pt": "Pare o VODKA antes de instalar uma atualização"
+  "en": "Close the game before installing an update",
+  "pt": "Feche o jogo antes de instalar uma atualização"
  },
  {
   "en": "Creating the save library",
@@ -3504,8 +3504,8 @@
   "pt": "O executável do LARP precisa de uma pasta pai"
  },
  {
-  "en": "VODKA Executable is set to vodka-launcher.exe (the launcher itself). Select vodka.exe in Settings -> Game & Paths.",
-  "pt": "O Executável do VODKA está definido como vodka-launcher.exe (o próprio launcher). Selecione o vodka.exe em Configurações -> Jogo e caminhos."
+  "en": "The Sherex engine is set to the launcher itself. Select vodka.exe in Settings -> Game.",
+  "pt": "O motor do Sherex está apontando para o próprio launcher. Escolha o vodka.exe em Configurações -> Jogo."
  },
  {
   "en": "Creating the shader cache directory",
@@ -3660,16 +3660,16 @@
   "pt": "Lendo item do ZIP"
  },
  {
-  "en": "Downloaded release archive contained no Sherex AMD files",
-  "pt": "O pacote baixado da release não tinha arquivos do Sherex AMD"
+  "en": "Downloaded release archive contained no Sherex files",
+  "pt": "O pacote baixado da release não tinha arquivos do Sherex"
  },
  {
   "en": "Locating current launcher executable",
   "pt": "Localizando o executável atual do launcher"
  },
  {
-  "en": "Could not determine the Sherex AMD install directory",
-  "pt": "Não foi possível determinar a pasta de instalação do Sherex AMD"
+  "en": "Could not determine the Sherex install directory",
+  "pt": "Não foi possível determinar a pasta de instalação do Sherex"
  },
  {
   "en": "Reopening downloaded update archive",
@@ -3778,5 +3778,181 @@
  {
   "en": "Experimental. Turns on Sherex's own lighting in place of ray tracing: the engine builds no ray-tracing structures (frees 600 to 960 MB of the card) and the interior light, the haze, the reflections and the bounced light are made by Sherex, with a 150 MB light memory. In game, F10, Luzes tab (after Controls): 37 live settings for each part of the light, saved in settings.ini; send what looked best. F9 shows the light memory. While it is on, the F10 ray-tracing options stay at their lowest; turned off, ray tracing and your previous settings come back. Takes effect the next time the game starts.",
   "pt": "Experimental. Liga a iluminação própria do Sherex no lugar do ray tracing: o motor não monta as estruturas de raios (libera de 600 a 960 MB da placa) e a luz dos interiores, a névoa, os reflexos e a luz rebatida passam a ser feitos pelo Sherex, com uma memória de luz de 150 MB. No jogo, F10, aba Luzes (depois de Controls): 37 ajustes ao vivo de cada parte da luz, gravados no settings.ini; mande o que ficou melhor. F9 mostra a memória de luz. Enquanto estiver ligada, as opções de ray tracing do F10 ficam no mínimo; ao desligar, o ray tracing e as suas configurações de antes voltam. Vale na próxima vez que o jogo abrir."
+ },
+ {
+  "en": "Files",
+  "pt": "Arquivos"
+ },
+ {
+  "en": "My PC",
+  "pt": "Meu PC"
+ },
+ {
+  "en": "Appearance",
+  "pt": "Aparência"
+ },
+ {
+  "en": "Saves",
+  "pt": "Saves"
+ },
+ {
+  "en": "Mods",
+  "pt": "Mods"
+ },
+ {
+  "en": "Controls",
+  "pt": "Controles"
+ },
+ {
+  "en": "No output yet. Launch the game or prepare shaders to stream live logs.",
+  "pt": "Nada ainda. O que o jogo escreve aparece aqui."
+ },
+ {
+  "en": "Graphics card",
+  "pt": "Placa de vídeo"
+ },
+ {
+  "en": "Could not be read.",
+  "pt": "Não deu para ler."
+ },
+ {
+  "en": "Could not be checked.",
+  "pt": "Não deu para conferir."
+ },
+ {
+  "en": "NVIDIA driver",
+  "pt": "Driver da NVIDIA"
+ },
+ {
+  "en": "Get the latest driver",
+  "pt": "Baixar o driver mais novo"
+ },
+ {
+  "en": "Settings for your VRAM",
+  "pt": "Ajustes para a memória da sua placa"
+ },
+ {
+  "en": "Apply recommended",
+  "pt": "Usar o recomendado"
+ },
+ {
+  "en": "Series S and Texture Detail −2 levels (fixes textures staying black or blurry on 6 GB cards)",
+  "pt": "Series S e texturas dois níveis abaixo (evita textura preta ou borrada em placas de 6 GB)"
+ },
+ {
+  "en": "NVIDIA shader cache profile",
+  "pt": "Espaço dos shaders na NVIDIA"
+ },
+ {
+  "en": "The driver's shader heap is raised for vodka.exe (fewer 0x887A0005 device resets).",
+  "pt": "O driver já reserva mais espaço para o jogo. Isso evita quedas."
+ },
+ {
+  "en": "The driver's shader heap is at its default 512 MB: 8 GB cards can hit 0x887A0005 device resets.",
+  "pt": "O driver reserva pouco espaço para o jogo, e em placas de 8 GB isso pode derrubar ele."
+ },
+ {
+  "en": "Apply NVIDIA profile",
+  "pt": "Aumentar o espaço"
+ },
+ {
+  "en": "NVIDIA shader cache profile applied.",
+  "pt": "Pronto: o driver agora reserva mais espaço para o jogo."
+ },
+ {
+  "en": "Set to High performance.",
+  "pt": "O Windows já abre o jogo na placa forte."
+ },
+ {
+  "en": "This PC has more than one GPU. Windows may run the game on the integrated one (very slow, or 0xC0000409 crashes).",
+  "pt": "Este PC tem mais de uma placa de vídeo. O Windows pode abrir o jogo na fraca, que é muito lenta ou derruba o jogo."
+ },
+ {
+  "en": "Use High performance GPU",
+  "pt": "Usar a placa forte"
+ },
+ {
+  "en": "vodka.exe now runs on the High performance GPU.",
+  "pt": "Pronto: o jogo agora abre na placa forte."
+ },
+ {
+  "en": "Hardware-accelerated GPU scheduling",
+  "pt": "Agendamento da placa pelo Windows"
+ },
+ {
+  "en": "On (needed for DLSS Frame Generation).",
+  "pt": "Ligado. A geração de quadros do DLSS precisa dele."
+ },
+ {
+  "en": "Off: DLSS Frame Generation cannot run without it.",
+  "pt": "Desligado. Sem ele a geração de quadros do DLSS não funciona."
+ },
+ {
+  "en": "Turn on",
+  "pt": "Ligar"
+ },
+ {
+  "en": "Hardware-accelerated GPU scheduling turned on. Restart Windows to apply it.",
+  "pt": "Ligado. Reinicie o Windows para valer."
+ },
+ {
+  "en": "Game files",
+  "pt": "Arquivos do jogo"
+ },
+ {
+  "en": "Choose the game folder in Settings → Game & Paths first.",
+  "pt": "Escolha primeiro a pasta do jogo em Configurações, Jogo."
+ },
+ {
+  "en": "The files the game checks at start are there.",
+  "pt": "Os arquivos que o jogo confere ao abrir estão todos aqui."
+ },
+ {
+  "en": "Shader replacements",
+  "pt": "Shaders trocados"
+ },
+ {
+  "en": "Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.",
+  "pt": "Falta a pasta shader-replace ao lado do vodka.exe. Extraia o pacote do SHEREXXX de novo, inteiro, numa pasta só."
+ },
+ {
+  "en": "Remove foreign shaders",
+  "pt": "Tirar os que não são daqui"
+ },
+ {
+  "en": "The shader-replace folder is empty. Extract the Sherex package again.",
+  "pt": "A pasta shader-replace está vazia. Extraia o pacote do SHEREXXX de novo."
+ },
+ {
+  "en": "shader-replace is already clean.",
+  "pt": "A pasta dos shaders já está limpa."
+ },
+ {
+  "en": "Controller remappers",
+  "pt": "Programas que mudam os botões do controle"
+ },
+ {
+  "en": "None running. If buttons still feel swapped, turn off Steam Input for the game (when added to Steam) and the controller's own remap app (e.g. SCUF).",
+  "pt": "Nenhum aberto. Se os botões parecerem trocados, desligue o Steam Input do jogo e o programa do próprio controle."
+ },
+ {
+  "en": "Memory and disk",
+  "pt": "Memória e disco"
+ },
+ {
+  "en": "Auto (by VRAM)",
+  "pt": "Automático (pela memória da placa)"
+ },
+ {
+  "en": "Max 4096 px",
+  "pt": "Até 4096 px"
+ },
+ {
+  "en": "Max 2048 px",
+  "pt": "Até 2048 px"
+ },
+ {
+  "en": "Max 1024 px",
+  "pt": "Até 1024 px"
  }
 ]

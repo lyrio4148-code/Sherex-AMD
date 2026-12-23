@@ -1,0 +1,227 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -245,6 +245,6 @@
+ add_executable(shvi_overlay_warp tests/overlay/warp_test.cpp)
+ target_link_libraries(shvi_overlay_warp PRIVATE shvi_overlay)
+ add_test(NAME overlay_warp_early COMMAND shvi_overlay_warp early)
+-foreach(mode creationonly late fp16 fault drawfault closefault disable stale recreate)
++foreach(mode idle creationonly late fp16 fault drawfault closefault disable stale recreate)
+   add_test(NAME overlay_warp_${mode} COMMAND shvi_overlay_warp ${mode})
+ endforeach()
+--- a/tests/overlay/warp_test.cpp
++++ b/tests/overlay/warp_test.cpp
+@@ -272,6 +272,30 @@
+ // The review-fix modes. Runs after the first 10 good frames; returns -1 when the mode is done
+ // (success decided by CHECKs), 0 to continue with the common checks, >0 on a fatal error.
+ int ExtraMode(const std::string& mode) {
++    if (mode == "idle") {
++        CHECK(ov::UnregisterPresent(&ReadbackCallback, nullptr) == SHVI_OK);
++        g_ticking = false;
++        g_list->Clear();
++        const auto before = ov::GetStatus().frames;
++        if (int rc = Frames(60)) return rc;
++        std::printf("Empty overlay submissions: %llu / 60\n",
++                    static_cast<unsigned long long>(ov::GetStatus().frames - before));
++        CHECK(ov::GetStatus().frames == before);
++        CHECK(ov::IsDrawing());  // F8 must still be available.
++        g_ticking = true;
++        if (int rc = Frame()) return rc;
++        CHECK(ov::GetStatus().frames == before + 1);
++        g_ticking = false;
++        g_list->Clear();
++        CHECK(ov::RegisterPresent(&ReadbackCallback, nullptr) == SHVI_OK);
++        if (int rc = Frame()) return rc;
++        CHECK(IsColor(ReadPixel(320, 180), 0, 0, 255, 255));
++        g_ticking = true;
++        if (int rc = Frame()) return rc;
++        CHECK(IsColor(ReadPixel(320, 180), 255, 0, 0, 255));
++        CHECK(ov::GetStatus().frames == before + 3);
++        return -1;
++    }
+     if (mode == "drawfault") {  // a fault inside the overlay's own step, not in a callback
+         ov::testing::FaultNextFrame();
+         if (int rc = Frames(1)) return rc;
+@@ -405,10 +429,10 @@
+ 
+ int main(int argc, char** argv) {
+     std::string mode = argc > 1 ? argv[1] : "early";
+-    static const char* modes[] = {"early", "late", "fp16", "fault", "drawfault", "closefault", "disable", "stale",
++    static const char* modes[] = {"idle", "early", "late", "fp16", "fault", "drawfault", "closefault", "disable", "stale",
+                                   "recreate", "creationonly"};
+     if (std::find(std::begin(modes), std::end(modes), mode) == std::end(modes)) {
+-        std::printf("usage: shvi_overlay_warp early|late|fp16|fault|drawfault|closefault|disable|stale|recreate|creationonly\n");
++        std::printf("usage: shvi_overlay_warp idle|early|late|fp16|fault|drawfault|closefault|disable|stale|recreate|creationonly\n");
+         return 2;
+     }
+     int rc = Run(mode);
+--- a/src/core/overlay_d3d12.h
++++ b/src/core/overlay_d3d12.h
+@@ -46,6 +46,8 @@
+     std::uint64_t frames;  // presents the overlay drew on
+     std::uint32_t width, height, format;  // DXGI_FORMAT
+     bool disabled;
++    std::uint64_t idle, presentUs, peakUs;  // cumulative, excluding the original Present
++
+ };
+ 
+ // Once per process; false + log on failure. Creates and releases its own
+@@ -54,7 +56,7 @@
+ bool Install(draw::DrawList* list);
+ Status GetStatus();
+ 
+-// Script ticks must not wait on the present thread or accept input for an invisible menu.
++// A successful submission keeps the menu ready through empty frames, until a failure or disable.
+ inline std::atomic<bool> drawing{false};
+ inline std::int32_t IsDrawing() { return drawing.load(std::memory_order_relaxed) ? 1 : 0; }
+ 
+--- a/src/core/overlay_d3d12.cpp
++++ b/src/core/overlay_d3d12.cpp
+@@ -13,6 +13,7 @@
+ #include <windows.h>
+ 
+ #include <cfloat>
++#include <chrono>
+ #include <cstring>
+ #include <mutex>
+ #include <string>
+@@ -125,6 +126,7 @@
+     bool fallbackGaveUp = false;
+     bool disabled = false;
+     std::uint64_t frames = 0;
++    std::uint64_t idle = 0, presentUs = 0, peakUs = 0;
+     std::vector<std::pair<PresentFn, void*>> callbacks;
+     bool testPattern = false;
+     bool enabled = true;          // SetEnabled: false = pass straight through
+@@ -490,6 +492,7 @@
+ // Everything the step acquires lives here, outside the SEH frame: after a fault OnPresent
+ // still releases the back buffer (a leaked reference would fail the host's ResizeBuffers).
+ struct FrameArgs {
++    bool idle = false;
+     IDXGISwapChain* sc = nullptr;
+     IDXGISwapChain3* sc3 = nullptr;
+     ID3D12Resource* bb = nullptr;
+@@ -546,6 +549,15 @@
+     }
+     if (path == FormatPath::Skip) {
+         c.width = d.Width, c.height = d.Height, c.format = d.Format;
++        return;
++    }
++    // Submit once to prove readiness, including after resize. An empty tick needs
++    // no back buffer, fence wait, ImGui frame or GPU submission. Real callbacks
++    // and test modes must still run even when no UI items were published.
++    a->frame = G->list ? G->list->Front() : nullptr;
++    if (c.built && IsDrawing() && !G->testPattern && !G->faultNextFrame &&
++        G->callbacks.empty() && (!a->frame || a->frame->empty())) {
++        a->idle = true;
+         return;
+     }
+     if (!c.built && !Build(c, d)) {
+@@ -601,7 +613,6 @@
+     ImGui::NewFrame();
+     ImDrawList* dl = ImGui::GetBackgroundDrawList();
+     std::shared_ptr<const draw::Frame>& frame = a->frame;
+-    frame = G->list ? G->list->Front() : nullptr;
+     // Stale cut-off: ticks publish every frame, so a generation that stops moving means ticks stopped.
+     const ULONGLONG now = GetTickCount64();
+     const std::uint64_t gen = G->list ? G->list->Generation() : 0;
+@@ -760,12 +771,18 @@
+     DWORD code = 0;
+     void* addr = nullptr;
+     const auto before = G->frames;
++    const auto start = std::chrono::steady_clock::now();
+     if (!SehRun(&DrawFrame, &a, &code, &addr)) {
+         G->disabled = true;
+         SHVI_LOG("overlay: fault 0x%08lX at %s on the present thread; overlay off for this session",
+                  static_cast<unsigned long>(code), ModuleRva(addr).c_str());
+     }
+-    drawing.store(G->frames != before, std::memory_order_relaxed);
++    drawing.store(!G->disabled && (a.idle || G->frames != before), std::memory_order_relaxed);
++    if (a.idle) ++G->idle;
++    const std::uint64_t us = std::chrono::duration_cast<std::chrono::microseconds>(
++        std::chrono::steady_clock::now() - start).count();
++    G->presentUs += us;
++    if (us > G->peakUs) G->peakUs = us;
+     // Success or fault: nothing the step acquired outlives the present.
+     SafeRelease(a.bb);
+     SafeRelease(a.sc3);
+@@ -1052,6 +1069,9 @@
+     s.attached = G->haveChain;
+     s.source = G->haveChain ? G->chain.source : QueueSource::None;
+     s.frames = G->frames;
++    s.idle = G->idle;
++    s.presentUs = G->presentUs;
++    s.peakUs = G->peakUs;
+     s.width = G->chain.width;
+     s.height = G->chain.height;
+     s.format = static_cast<std::uint32_t>(G->chain.format);
+--- a/src/core/core_main.cpp
++++ b/src/core/core_main.cpp
+@@ -25,6 +25,7 @@
+ #include <windows.h>
+ 
+ #include <atomic>
++#include <chrono>
+ #include <cstring>
+ #include <iterator>
+ #include <memory>
+@@ -108,11 +109,26 @@
+ }
+ 
+ // ------------------------------------------------------------------ tick
+-// Logged from the tick (every 300 ticks) only when something but the frame count changed.
++// Use the existing diagnostic interval, never log per frame from Present.
++struct ScriptTiming {
++    std::uint64_t samples = 0, totalUs = 0, peakUs = 0;
++};
++ScriptTiming scriptTiming;
++
+ void LogOverlayStatusIfChanged() {
+     static overlay::Status last{};
+     static bool logged = false;
+     overlay::Status s = overlay::GetStatus();
++    static overlay::Status previous{};
++    const auto submitted = s.frames - previous.frames;
++    const auto idle = s.idle - previous.idle;
++    SHVI_LOG("coop perf: overlay submitted=%llu idle=%llu mean_us=%.1f session_peak_us=%llu "
++             "script samples=%llu mean_us=%.1f peak_us=%llu",
++             submitted, idle, double(s.presentUs - previous.presentUs) / (submitted + idle ? submitted + idle : 1),
++             s.peakUs, scriptTiming.samples, double(scriptTiming.totalUs) / (scriptTiming.samples ? scriptTiming.samples : 1),
++             scriptTiming.peakUs);
++    previous = s;
++    scriptTiming = {};
+     if (logged && s.attached == last.attached && s.source == last.source && s.width == last.width &&
+         s.height == last.height && s.format == last.format && s.disabled == last.disabled)
+         return;
+@@ -157,6 +173,7 @@
+         if (g->ready.Changed()) draw::FinishTick(false);  // gate just closed: drop the last frame
+         return;
+     }
++    const auto start = std::chrono::steady_clock::now();
+     t_inTickCallback = true;
+     g->tickCallbacks.Run();
+     t_inTickCallback = false;
+@@ -167,6 +184,11 @@
+     g->scheduler.Tick();
+     if (g->guard.Latched()) OverlayOffForLatch();
+     else draw::FinishTick(true);
++    const std::uint64_t us = std::chrono::duration_cast<std::chrono::microseconds>(
++        std::chrono::steady_clock::now() - start).count();
++    ++scriptTiming.samples;
++    scriptTiming.totalUs += us;
++    if (us > scriptTiming.peakUs) scriptTiming.peakUs = us;
+ }
+ 
+ // ------------------------------------------------------------------ C ABI
+--- a/src/engine/draw.cpp
++++ b/src/engine/draw.cpp
+@@ -29,7 +29,9 @@
+ }
+ 
+ void DrawList::Swap(Frame next) {
+-    auto f = std::make_shared<const Frame>(std::move(next));
++    // The empty frame is immutable. Still advance generation on every publication.
++    static const auto empty = std::make_shared<const Frame>();
++    auto f = next.empty() ? empty : std::make_shared<const Frame>(std::move(next));
+     std::shared_ptr<const Frame> old;
+     {
+         std::lock_guard<std::mutex> lock(mu_);

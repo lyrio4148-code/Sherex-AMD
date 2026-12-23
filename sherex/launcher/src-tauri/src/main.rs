@@ -5,12 +5,16 @@ mod cleanup;
 mod compat;
 mod config;
 mod crashreport;
+mod f9look;
 mod hardware;
 mod lafy;
 mod logshare;
+mod modclean;
 mod mods;
+mod modstore;
 mod pipeshare;
 mod pcsetup;
+mod presence;
 mod presets;
 mod process;
 mod runtimes;
@@ -123,7 +127,18 @@ fn check_path(key: String, path: PathBuf) -> Reply<()> {
 fn save_config(state: State<'_, Launcher>, config: Config) -> Reply<()> {
     let _lock = state.settings_io.lock().unwrap();
     truekeys_off_now(&config);
-    reply(config.save(&state.base))
+    let saved = reply(config.save(&state.base));
+    if saved.is_ok() {
+        f9look::theme_saved(&config);
+    }
+    saved
+}
+
+/// O visual do launcher para o F9 e o F10: gravado onde o motor o relê, também com o jogo aberto.
+#[tauri::command]
+fn overlay_look(state: State<'_, Launcher>, look: f9look::Look) -> Reply<()> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply(Config::load(&state.base).and_then(|config| f9look::save(&config, &look)))
 }
 
 #[tauri::command]
@@ -156,10 +171,92 @@ fn mods_set_enabled(larp_exe: PathBuf, id: String, on: bool) -> Reply<mods::Mods
     reply(process::runtime_dir(&larp_exe).and_then(|root| mods::set_enabled(&root, &id, on).and_then(|()| mods::list(&root))))
 }
 
+/// Sherex AMD 2.7.28 (22/12): "Resetar os mods": every mod as if just installed ([`modclean::reset`]).
+#[tauri::command]
+fn mods_reset(state: State<'_, Launcher>, larp_exe: PathBuf) -> Reply<modclean::ResetReport> {
+    if state.runner.busy() {
+        return Err("feche o jogo antes de resetar os mods (aberto, eles gravam tudo de novo ao sair)".into());
+    }
+    reply(process::runtime_dir(&larp_exe).and_then(|root| modclean::reset(&root, &logshare::local_stamp())))
+}
+
 /// Sherex AMD 2.7.28: removes a mod.
 #[tauri::command]
 fn mods_remove(larp_exe: PathBuf, id: String) -> Reply<mods::ModsState> {
     reply(process::runtime_dir(&larp_exe).and_then(|root| mods::remove(&root, &id).and_then(|()| mods::list(&root))))
+}
+
+/// Sherex AMD 3.0.28: one mod as if just installed ([`modclean::reset_one`]).
+#[tauri::command]
+fn mods_reset_one(state: State<'_, Launcher>, larp_exe: PathBuf, id: String) -> Reply<modclean::ResetReport> {
+    if state.runner.busy() {
+        return Err("feche o jogo antes de resetar um mod (aberto, ele grava tudo de novo ao sair)".into());
+    }
+    reply(process::runtime_dir(&larp_exe).and_then(|root| modclean::reset_one(&root, &id, &logshare::local_stamp())))
+}
+
+/// Sherex AMD 3.0.28: the store's catalogue (`modstore`): mods and story saves.
+#[tauri::command]
+fn store_catalog() -> serde_json::Value {
+    modstore::listing()
+}
+
+/// SHEREXXX: looks for a newer list of mods (`modstore::refresh`), apart from the launcher's own updates.
+#[tauri::command]
+async fn store_refresh(state: State<'_, Launcher>) -> Reply<bool> {
+    let base = state.base.clone();
+    reply(async_runtime::spawn_blocking(move || modstore::refresh(&base)).await.map_err(|error| error.to_string())?)
+}
+
+/// Sherex AMD 3.0.28: which mods of the store are here, on or off.
+#[tauri::command]
+fn store_installed(larp_exe: PathBuf) -> Reply<std::collections::BTreeMap<String, mods::Here>> {
+    reply(process::runtime_dir(&larp_exe).and_then(|root| modstore::installed(&root)))
+}
+
+/// Sherex AMD 3.0.28: downloads and installs a mod of the store, telling how it goes in `store-progress`.
+#[tauri::command]
+async fn store_install(app: AppHandle, state: State<'_, Launcher>, larp_exe: PathBuf, game_dir: PathBuf, id: String) -> Reply<modstore::Done> {
+    use tauri::Emitter;
+    if state.runner.busy() {
+        return Err("feche o jogo antes de instalar um mod".into());
+    }
+    let result = async_runtime::spawn_blocking(move || {
+        let root = process::runtime_dir(&larp_exe)?;
+        modstore::install(&root, &modstore::game_folder(&game_dir), &id, &mut |progress| {
+            let _ = app.emit("store-progress", progress);
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    reply(result)
+}
+
+/// Sherex AMD 3.0.28: takes the downloaded co-op out.
+#[tauri::command]
+fn store_remove_coop(state: State<'_, Launcher>, larp_exe: PathBuf) -> Reply<()> {
+    if state.runner.busy() {
+        return Err("feche o jogo antes de remover um mod".into());
+    }
+    reply(process::runtime_dir(&larp_exe).and_then(|root| modstore::remove_coop(&root)))
+}
+
+/// Sherex AMD 3.0.28: downloads a story save and puts it in place of the current one, kept in the library first.
+#[tauri::command]
+async fn store_save(app: AppHandle, state: State<'_, Launcher>, data_dir: PathBuf, id: String) -> Reply<saves::Used> {
+    use tauri::Emitter;
+    if state.runner.busy() {
+        return Err("game-running".into());
+    }
+    let base = state.base.clone();
+    let result = async_runtime::spawn_blocking(move || {
+        modstore::install_save(&base, &data_dir, &id, &mut |progress| {
+            let _ = app.emit("store-progress", progress);
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    reply(result)
 }
 
 /// Sherex AMD 1.17: the Lafy Music radio's settings beside vodka.exe (`lafy`).
@@ -436,7 +533,7 @@ async fn install_update(
                 .map_err(|_| anyhow::anyhow!("Another installation or update is already in progress"))?;
             ensure!(
                 !state.runner.busy(),
-                "Stop VODKA before installing an update"
+                "Close the game before installing an update"
             );
             updater::install_and_restart(&app, &state.base, &larp_exe, tag.as_deref(), test.unwrap_or(false))
         })())
@@ -448,7 +545,6 @@ async fn install_update(
 /// Community links the launcher may open. Only these fixed URLs are accepted.
 const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("fluxer", "https://fluxer.gg/KWtkSeP9"),
-    ("larpcity-releases", "https://github.com/larpcity/larp/releases"),
     ("nvidia-driver", "https://www.nvidia.com/en-us/geforce/drivers/"),
     // Sherex AMD: where the Sherex AMD updates are published (the updater downloads from here).
     ("sherex-releases", "https://github.com/lyrio4148-code/Sherex-AMD/releases"),
@@ -518,6 +614,28 @@ async fn saves_use(state: State<'_, Launcher>, source: PathBuf, data_dir: PathBu
     reply(result)
 }
 
+/// Sherex AMD 3.0.28: the player's own save on the save store's first card ([`saves::mine`]).
+#[tauri::command]
+fn saves_mine(state: State<'_, Launcher>, data_dir: PathBuf) -> saves::Mine {
+    saves::mine(&data_dir, &state.base)
+}
+
+#[tauri::command]
+fn saves_keep_mine(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<saves::Mine> {
+    if state.runner.busy() {
+        return Err("game-running".into());
+    }
+    reply(saves::keep_mine(&data_dir, &state.base))
+}
+
+#[tauri::command]
+fn saves_back_to_mine(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<saves::Used> {
+    if state.runner.busy() {
+        return Err("game-running".into());
+    }
+    reply(saves::back_to_mine(&data_dir, &state.base))
+}
+
 /// Opens a folder of saves (or the library, made if missing) in Explorer.
 #[tauri::command]
 fn open_folder(state: State<'_, Launcher>, path: PathBuf) -> Reply<()> {
@@ -535,6 +653,16 @@ fn open_folder(state: State<'_, Launcher>, path: PathBuf) -> Reply<()> {
     })())
 }
 
+/// Opens a page in the browser. Only for addresses the launcher itself made: the fixed links and the catalogue.
+fn open_page(url: &str) -> Result<()> {
+    let explorer = std::env::var_os("WINDIR")
+        .map(PathBuf::from)
+        .context("The Windows folder could not be located")?
+        .join("explorer.exe");
+    process::command(explorer).arg(url).spawn().context("Opening the link in your browser")?;
+    Ok(())
+}
+
 #[tauri::command]
 fn open_link(name: String) -> Reply<()> {
     reply((|| {
@@ -543,16 +671,14 @@ fn open_link(name: String) -> Reply<()> {
             .find(|(key, _)| *key == name)
             .map(|(_, url)| *url)
             .context("Unknown link")?;
-        let explorer = std::env::var_os("WINDIR")
-            .map(PathBuf::from)
-            .context("The Windows folder could not be located")?
-            .join("explorer.exe");
-        process::command(explorer)
-            .arg(url)
-            .spawn()
-            .context("Opening the link in your browser")?;
-        Ok(())
+        open_page(url)
     })())
+}
+
+/// SHEREXXX: the page of a mod of the store (its repository on GitHub).
+#[tauri::command]
+fn store_page(id: String) -> Reply<()> {
+    reply(modstore::page(&id).and_then(|url| open_page(&url)))
 }
 
 #[tauri::command]
@@ -670,7 +796,7 @@ fn bring_launcher_forward() {
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
             if IsWindowVisible(hwnd).as_bool()
                 && pid != std::process::id()
-                && (title.starts_with("Sherex AMD") || title.starts_with("Sherex RDNA"))
+                && (["SHEREXXX", "Sherex AMD", "Sherex RDNA"].iter().any(|name| title.starts_with(name)))
             {
                 let _ = ShowWindow(hwnd, SW_RESTORE);
                 let _ = SetForegroundWindow(hwnd);
@@ -699,7 +825,7 @@ fn main() {
             if updater::rdna_edition() {
                 for window in app.webview_windows().values() {
                     if let Ok(title) = window.title() {
-                        let _ = window.set_title(&title.replace("Sherex AMD", "Sherex RDNA"));
+                        let _ = window.set_title(&title.replace("SHEREXXX", "SHEREXXX RDNA"));
                     }
                 }
             }
@@ -721,6 +847,7 @@ fn main() {
                 let base = base.clone();
                 std::thread::spawn(move || shortcut::at_start(&base));
             }
+            modstore::load_saved(&base);
             let webview_data = base.join("webview");
             fs::create_dir_all(&webview_data)?;
             app.manage(Launcher {
@@ -747,6 +874,7 @@ fn main() {
             hardware_info,
             check_path,
             save_config,
+            overlay_look,
             load_settings,
             save_settings,
             load_bindings,
@@ -788,7 +916,50 @@ fn main() {
             mods_install,
             mods_set_enabled,
             mods_remove,
+            mods_reset,
+            mods_reset_one,
+            store_catalog,
+            store_page,
+            store_refresh,
+            store_installed,
+            store_install,
+            store_remove_coop,
+            store_save,
+            saves_mine,
+            saves_keep_mine,
+            saves_back_to_mine,
         ])
         .run(tauri::generate_context!())
         .expect("LARP Launcher failed to start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// O que a interface recebe ao abrir, para vê-la num navegador sem o launcher (`ferramentas\tela-do-launcher`):
+    /// `SHEREX_TELA=<dados.json> cargo test the_screens_data -- --ignored`.
+    #[test]
+    #[ignore = "grava os dados das telas para o navegador"]
+    fn the_screens_data() {
+        let to = std::env::var_os("SHEREX_TELA").unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let config = Config::initial(temp.path());
+        let boot = Bootstrap {
+            app_version: updater::CURRENT_VERSION.into(),
+            app_edition: "amd".into(),
+            config,
+            config_path: "launcher-config.json".into(),
+            default_launch: LaunchOptions::default(),
+            definitions: settings::definitions(),
+            notice: None,
+        };
+        let data = serde_json::json!({
+            "boot": boot,
+            "store": modstore::listing(),
+            "presets": presets::list(),
+            "settings": settings::load(temp.path()).unwrap(),
+        });
+        fs::write(to, serde_json::to_string(&data).unwrap()).unwrap();
+    }
 }

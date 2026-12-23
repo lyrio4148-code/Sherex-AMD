@@ -115,11 +115,41 @@ pub(crate) enum Kind {
     CardTilesFixed = 4,
     /// Streamed geometry chunks must not pin the frame's buffer heaps.
     CardGeometryTiles = 5,
+    /// Sherex: the card's memory for pieces of at most [`SMALL_PIECE`], in heaps of
+    /// [`SMALL_PIECE_HEAP`] of their own. Chosen by [`small_kind`] only; callers ask for
+    /// [`Kind::Card`].
+    CardSmall = 6,
 }
 
 /// How many [`Kind`]s there are.
-const KINDS: usize = 6;
-const CARD_KINDS: [Kind; 3] = [Kind::Card, Kind::CardTilesFixed, Kind::CardGeometryTiles];
+const KINDS: usize = 7;
+const CARD_KINDS: [Kind; 4] = [Kind::Card, Kind::CardTilesFixed, Kind::CardGeometryTiles, Kind::CardSmall];
+
+/// Sherex (test 140): the largest piece [`Kind::CardSmall`] takes and its heaps' size. A memory
+/// capture of an RX 6600 in the overflowing hospital fight (AMD's RMV, 21 Dec 2026) had 14
+/// general heaps of 32 MiB (448 MB) holding 76 MB: ten of them held under 4.5 MB each, all in
+/// 64 KiB pieces made while the world loaded and never let go, while the system kept 466 MB of
+/// the driver's own memory (shader code and an internal block) in PC memory for want of room.
+const SMALL_PIECE: u64 = 1 << 20;
+const SMALL_PIECE_HEAP: u64 = 4 << 20;
+/// Empty heaps of [`Kind::CardSmall`] kept for the next frame's pieces (16 MiB in all).
+const SMALL_SPARES: usize = 4;
+
+/// Whether small pieces have heaps of their own (`SHEREX_SMALL_HEAPS`, `0` turns it off). Only
+/// where the general heaps are the small card's: a card with room keeps them as they were.
+fn small_heaps() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    heap_size() == SMALL_CARD_HEAP
+        && crate::perf_flags::env_bool(&ON, "SHEREX_SMALL_HEAPS", "small card pieces in heaps of their own")
+}
+
+fn small_kind(kind: Kind, len: u64) -> Kind {
+    small_kind_with(kind, len, small_heaps)
+}
+
+fn small_kind_with(kind: Kind, len: u64, on: impl FnOnce() -> bool) -> Kind {
+    if kind == Kind::Card && len <= SMALL_PIECE && on() { Kind::CardSmall } else { kind }
+}
 
 /// A heap's size on a card with under [`SMALL_CARD`] of its own memory. A
 /// heap goes back only when every piece of it is free, and the buffers a
@@ -172,6 +202,7 @@ fn selected_heap_size_with(
 ) -> u64 {
     match kind {
         Kind::CardTilesFixed => FIXED_TILE_HEAP,
+        Kind::CardSmall => SMALL_PIECE_HEAP,
         Kind::CardGeometryTiles => {
             let (chunk, tight) = geometry();
             geometry_heap_size(chunk, tight)
@@ -214,7 +245,7 @@ impl Kind {
 
     /// Whether its heaps are in the card's own memory.
     fn on_card(self) -> bool {
-        matches!(self, Kind::Card | Kind::CardTilesFixed | Kind::CardGeometryTiles)
+        matches!(self, Kind::Card | Kind::CardTilesFixed | Kind::CardGeometryTiles | Kind::CardSmall)
     }
 }
 
@@ -341,7 +372,7 @@ fn free_mb<H>(heaps: &[Option<Heap<H>>]) -> u64 {
 
 /// Free pieces including empty spares, in CARD_KINDS order. Omit a busy
 /// kind from the summary instead of waiting for allocations on the frame thread.
-pub(crate) fn card_free_mb() -> [Option<u64>; 3] {
+pub(crate) fn card_free_mb() -> [Option<u64>; 4] {
     CARD_KINDS.map(|kind| POOLS[kind as usize].try_lock().ok().map(|p| free_mb(&p.heaps)))
 }
 
@@ -635,7 +666,7 @@ fn grow(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
     let desc = D3D12_HEAP_DESC {
         SizeInBytes: size,
         Properties: match kind {
-            Kind::Card | Kind::CardTilesFixed | Kind::CardGeometryTiles => {
+            Kind::Card | Kind::CardTilesFixed | Kind::CardGeometryTiles | Kind::CardSmall => {
                 D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() }
             }
             Kind::Upload => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_UPLOAD, ..Default::default() },
@@ -736,6 +767,8 @@ fn put_back(kind: Kind, heap: usize, at: u64, len: u64) {
         let limit = UPLOAD_SPARES.load(Ordering::Relaxed);
         let retire = if kind == Kind::Upload && (retain || limit < UPLOAD_LIMIT) {
             retire_on_return(limit, heap, others)
+        } else if kind == Kind::CardSmall {
+            retire_on_return(SMALL_SPARES, heap, others)
         } else {
             others.next().map(|_| heap)
         };
@@ -811,6 +844,7 @@ mod tests {
 
     const ALL_KINDS: [Kind; KINDS] = [
         Kind::Card, Kind::Upload, Kind::ReadBack, Kind::Shared, Kind::CardTilesFixed, Kind::CardGeometryTiles,
+        Kind::CardSmall,
     ];
 
     #[test]
@@ -1092,6 +1126,23 @@ mod tests {
     }
 
     #[test]
+    fn small_card_pieces_leave_the_large_heaps() {
+        assert_eq!(small_kind_with(Kind::Card, STEP, || true), Kind::CardSmall);
+        assert_eq!(small_kind_with(Kind::Card, SMALL_PIECE, || true), Kind::CardSmall);
+        assert_eq!(small_kind_with(Kind::Card, SMALL_PIECE + STEP, || true), Kind::Card);
+        assert_eq!(small_kind_with(Kind::Card, STEP, || false), Kind::Card);
+        // Every other kind keeps its heaps, and the switch is not even read for it.
+        for kind in ALL_KINDS.into_iter().filter(|&kind| kind != Kind::Card) {
+            assert_eq!(small_kind_with(kind, STEP, || unreachable!()), kind);
+        }
+        assert!(Kind::CardSmall.on_card());
+        assert_eq!(heap_size_of(Kind::CardSmall), SMALL_PIECE_HEAP);
+        const { assert!(SMALL_PIECE_HEAP >= SMALL_PIECE && SMALL_PIECE_HEAP % STEP == 0) };
+        // The captured heap: 64 KiB pieces side by side fill small heaps instead of pinning big ones.
+        assert_eq!((766 * STEP).div_ceil(SMALL_PIECE_HEAP), 12);
+    }
+
+    #[test]
     fn a_ray_tracing_slab_goes_to_a_fixed_heap() {
         assert_eq!(slab_kind(4 << 20, false, true), Some(Kind::CardTilesFixed));
         assert_eq!(slab_kind(4 << 20, false, false), Some(Kind::Card));
@@ -1307,6 +1358,7 @@ pub(crate) fn buffer(
     if len > MOST {
         return None;
     }
+    let kind = small_kind(kind, len);
     let (heap, number, at) = take(device, kind, len)?;
     let desc = D3D12_RESOURCE_DESC {
         Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
@@ -1409,7 +1461,7 @@ pub(crate) fn tiles(device: &ID3D12Device, kind: Kind, pool: crate::hostmem::Poo
     if len == 0 || !len.is_multiple_of(STEP) || len > MOST {
         return None;
     }
-    let kind = fixed_kind(kind, pool, len);
+    let kind = small_kind(fixed_kind(kind, pool, len), len);
     let (heap, number, at) = take(device, kind, len)?;
     crate::hostmem::piece(pool, kind.place(), len);
     Some(Tiles { heap, number, at, len, kind, pool })

@@ -289,10 +289,3 @@ export function applyThemeToDocument(theme: Theme): void {
     }
   }
 }
-
-export function formatCssTokensSnippet(theme: Theme): string {
-  const active = getPreset(detectActivePreset(theme))
-  const resolved = resolveEffectiveTokens(theme)
-  const lines = THEME_TOKENS.map(({ key }) => `  --${key}: ${resolved[key]};`)
-  return `/* VODKA Launcher — ${active.name} Palette */\n:root {\n  color-scheme: ${active.scheme};\n${lines.join('\n')}\n}\n`
-}

@@ -7,7 +7,11 @@
 //! (in the queue before a worker takes the request; from the title's
 //! Submit to the status entry it polls), the queue's depth, the staging
 //! refusals, bypasses of waiting requests and the decoded-result store's
-//! counts. A release build keeps the same calls, which do nothing.
+//! counts.
+//!
+//! Sherex (test 142): a release build counts too with `SHEREX_DSTORAGE_STATS=1`, and prints one line a
+//! minute (`dstorage reads:`): how long a texture or a model waits is what the player sees, and no release
+//! run could say it. Without the key the same calls do nothing.
 
 /// Where a worker's time goes while it runs a request.
 #[derive(Clone, Copy)]
@@ -37,40 +41,8 @@ pub(super) enum Served {
     Failed,
 }
 
-#[cfg(feature = "diagnostics")]
 pub(super) use on::*;
 
-#[cfg(not(feature = "diagnostics"))]
-pub(super) use off::*;
-
-#[cfg(not(feature = "diagnostics"))]
-mod off {
-    use super::{Phase, Served};
-
-    /// When a request or status entry was submitted (nothing kept).
-    #[derive(Clone, Copy)]
-    pub(crate) struct Stamp;
-
-    impl Stamp {
-        pub(crate) fn now() -> Stamp {
-            Stamp
-        }
-    }
-
-    pub(crate) fn timed<T>(_: Phase, f: impl FnOnce() -> T) -> T {
-        f()
-    }
-    pub(crate) fn started(_: Stamp) {}
-    pub(crate) fn finished(_: &super::super::Request, _: Served) {}
-    pub(crate) fn status_written(_: Stamp) {}
-    pub(crate) fn depth(_: usize) {}
-    pub(crate) fn refused() {}
-    pub(crate) fn bypassed(_: usize) {}
-    pub(crate) fn capped_start() {}
-    pub(crate) fn capped_probe() {}
-}
-
-#[cfg(feature = "diagnostics")]
 mod on {
     use std::cell::Cell;
     use std::sync::Mutex;
@@ -79,6 +51,14 @@ mod on {
 
     use super::super::{BCPACK, MEMORY_SOURCE, Request, ZLIB, store};
     use super::{Phase, Served};
+
+    /// Whether anything is counted: a diagnostics build, or `SHEREX_DSTORAGE_STATS=1`.
+    pub(crate) fn enabled() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| {
+            cfg!(feature = "diagnostics") || std::env::var("SHEREX_DSTORAGE_STATS").is_ok_and(|v| v.trim() == "1")
+        })
+    }
 
     /// When a request or status entry was submitted.
     #[derive(Clone, Copy)]
@@ -141,6 +121,9 @@ mod on {
 
     /// Runs `f` in `phase`; a phase inside it takes its own stretch.
     pub(crate) fn timed<T>(phase: Phase, f: impl FnOnce() -> T) -> T {
+        if !enabled() {
+            return f();
+        }
         let outer = boundary(Some(phase));
         let result = f();
         boundary(outer);
@@ -149,6 +132,9 @@ mod on {
 
     /// A worker takes a request submitted at `queued`.
     pub(crate) fn started(queued: Stamp) {
+        if !enabled() {
+            return;
+        }
         push(&QUEUE_US, queued.0.elapsed().as_micros());
         SINCE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Instant::now);
     }
@@ -161,6 +147,9 @@ mod on {
 
     /// A worker has run `request`.
     pub(crate) fn finished(request: &Request, served: Served) {
+        if !enabled() {
+            return;
+        }
         boundary(None);
         let spent = SPENT.replace([0; PHASES]);
         let options = request.options;
@@ -194,6 +183,9 @@ mod on {
     }
 
     pub(crate) fn status_written(submitted: Stamp) {
+        if !enabled() {
+            return;
+        }
         push(&STATUS_US, submitted.0.elapsed().as_micros());
     }
 
@@ -275,9 +267,65 @@ mod on {
         )
     }
 
+    /// A release build's line, once a minute and as the readers of an A/B change ([`super::super::ab_tick`]).
+    pub(crate) fn release_report() {
+        if let Some(line) = release_line() {
+            tracing::info!("{line}");
+        }
+    }
+
+    /// [`release_report`]'s line, if one is due (`ferramentas/carregamento-ler.py` reads it): the queue is a
+    /// request's wait for a reader, and ready the time from the title's Submit to its status entry.
+    pub(crate) fn release_line() -> Option<String> {
+        const EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+        let readers = super::super::readers_now();
+        let changing = super::super::ab_tick();
+        let seconds = {
+            let mut interval = SINCE.lock().unwrap_or_else(|e| e.into_inner());
+            let since = interval.as_ref()?.elapsed();
+            if !changing && since < EVERY {
+                return None;
+            }
+            *interval = None;
+            since.as_secs_f64()
+        };
+        let requests: [u64; KINDS] = std::array::from_fn(|k| take(&REQUESTS[k]));
+        let bytes: u64 = BYTES.iter().map(take).sum();
+        let phases = PHASE_NS.each_ref().map(|served| served.each_ref().map(take));
+        let busy = |phase: Phase| phases.iter().map(|p| p[phase as usize]).sum::<u64>() as f64 / 1e9;
+        let [plain, decoded, stored] = SERVED_N.each_ref().map(take);
+        let [plain_mb, decoded_mb, stored_mb] = SERVED_BYTES.each_ref().map(|b| mb(take(b)));
+        let (over_cap, dropped) = store::refused();
+        for unread in BY_SIZE.iter().chain(&SOURCES) {
+            take(unread);
+        }
+        HEADS.drain();
+        Some(format!(
+            "dstorage reads: readers={readers} seconds={seconds:.0} requests={} mb={:.0} zlib={} plain={plain} \
+             plain_mb={plain_mb:.0} decoded={decoded} decoded_mb={decoded_mb:.0} from_store={stored} \
+             from_store_mb={stored_mb:.0} not_stored_cap={over_cap} not_stored_queue={dropped} failed={} \
+             most_waiting={} staging_refused={} busy_s=read {:.2}, inflate {:.2}, unpack {:.2}, write {:.2}, \
+             store {:.2} queue={} ready={} (SHEREX_DSTORAGE_STATS=1)",
+            requests.iter().sum::<u64>(),
+            mb(bytes),
+            requests[1],
+            take(&FAILED),
+            take(&DEPTH),
+            take(&REFUSED),
+            busy(Phase::Read),
+            busy(Phase::Inflate),
+            busy(Phase::Unpack),
+            busy(Phase::Write),
+            busy(Phase::Store),
+            spread(&QUEUE_US),
+            spread(&STATUS_US),
+        ))
+    }
+
     /// The lines, every five seconds while requests run. An interval
     /// starts at the first request after an idle one, else at the last
     /// report.
+    #[cfg(feature = "diagnostics")]
     pub(crate) fn report() {
         let mut interval = SINCE.lock().unwrap_or_else(|e| e.into_inner());
         let Some(since) = interval.take() else {

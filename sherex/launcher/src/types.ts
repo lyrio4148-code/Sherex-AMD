@@ -1,7 +1,7 @@
 export type Values = Record<string, string>
-export type Tab = 'Play' | 'Setup' | 'Saves' | 'Settings' | 'Runtimes' | 'Console' | 'Shaders'
+export type Tab = 'Play' | 'Setup' | 'Mods' | 'Saves' | 'Settings' | 'Runtimes' | 'Console' | 'Shaders'
 export type ProcessKind = 'play' | 'shaders' | 'profile'
-export type SettingsTab = 'graphics' | 'upscaling' | 'keybinds' | 'game' | 'music' | 'mods' | 'advanced'
+export type SettingsTab = 'graphics' | 'upscaling' | 'keybinds' | 'look' | 'game' | 'advanced'
 export type SprintMode = 'click' | 'hold' | 'tap' | 'holda'
 export type PromptStyle = 'auto' | 'keys' | 'xbox' | 'playstation'
 export type AutoCenterMode = 'auto' | 'off' | 'on'
@@ -85,6 +85,18 @@ export interface LaunchOptions {
   kerosene: boolean
   /** Sherex AMD 1.17: the bundled Lafy Music radio (on VISE) beside vodka.exe. */
   lafyMusic: boolean
+  /** Sherex AMD 2.7.28: the bundled 4PlayersCoop local co-op (ScriptHook VI in `coop\shvi`). */
+  coop: boolean
+  /** Sherex AMD 2.7.28 (21/12): Kerosene starts clean at every game start (Portuguese, remembers nothing). */
+  keroseneFresh: boolean
+  /** SHEREXXX 3.0.28: "Playing Grand Theft Auto VI" on Discord while the game is open. */
+  discordStatus: boolean
+  /** Sherex AMD 2.7.28 (teste 138): the menu makes only the pipelines drawn before (less pipeline code on the card). */
+  pipelinesDrawnOnly: boolean
+  protectTargets: boolean
+  smallHeaps: boolean
+  texturesYield: boolean
+  driverPriority: boolean
 }
 
 /** Sherex AMD 1.17: the Lafy Music radio's own settings (launcher `lafy.rs`). */
@@ -96,12 +108,89 @@ export interface ModItem {
   enabled: boolean
   managed: boolean
   files: number
+  /** The store's id of the mod, when it came from there. */
+  store?: string
+  version?: string
+}
+
+export interface ModResetReport {
+  removed: string[]
+  failed: string[]
+  freed: number
+  copy: string | null
+}
+
+/** SHEREXXX 3.0.28: the store (`modstore.rs`). */
+export interface StoreMod {
+  id: string
+  name: string
+  cat: string
+  desc: string
+  repo: string
+  stars: number
+  license: string
+  version: string
+  date: string
+  size: number
+  keys?: string
+  /** The keys our preset puts in place of the author's. */
+  keysNew?: string
+  /** First steps, for a mod that does nothing until they are taken. */
+  start?: string
+  note?: string
+  /** Players who said it works, of those who said anything (PortWatch). */
+  works?: [number, number]
+  clash?: string[]
+  needs?: string[]
+  blocked?: string
+  special?: 'coop' | 'logos' | 's21'
+  /** The author's page, for a mod that is not on GitHub: the player downloads there and installs the .zip. */
+  page?: string
+  br?: boolean
+}
+
+export interface StoreSave {
+  id: string
+  pack: string
+  chapter: number
+  name: string
+  mission: number
+  percent: number
+  next: string
+}
+
+export interface StoreCatalog {
+  categories: { id: string; name: string }[]
+  mods: StoreMod[]
+  saves: StoreSave[]
+  savesRepo: string
+}
+
+export interface StoreHere {
+  id: string
+  enabled: boolean
+  version: string
+}
+
+export interface StoreProgress {
+  id: string
+  stage: 'download' | 'install' | 'build'
+  bytes: number
+  total: number
+}
+
+export interface SavesMine {
+  current: SaveSource | null
+  kept: SaveSource | null
+  borrowed: string | null
 }
 
 export interface ModsState {
   items: ModItem[]
   vicehook: boolean
   vise: boolean
+  /** The package carries the 4PlayersCoop (`coop\shvi\shvi_core.dll`). */
+  coop: boolean
 }
 
 export interface ModInstallReport {
@@ -121,6 +210,35 @@ export interface LafySettings {
   spotify: boolean
   spotifyLaunch: boolean
   youtubeAutoDownload: boolean
+  volume: number
+  boost: number
+  eqBass: number
+  eqMid: number
+  eqTreble: number
+  paredao: number
+  paredaoAlways: boolean
+  streetVolume: number
+  streetRange: number
+  shake: number
+  shakeCar: boolean
+  shakeCamera: boolean
+  shakePad: boolean
+  wind: number
+  windScene: boolean
+  windClothes: number
+  echo: number
+  /** The neighbours call the police: 0 never, 1 patient .. 3 short of patience. */
+  police: number
+  /** People who like the sound come and dance: 0 nobody .. 3 many. */
+  crowd: number
+  /** `radio.ini`'s key names and their keys; empty: none. */
+  keys: Record<string, string>
+  /** 0 none, 1 what fits in the trunk, 2..13 one of the game's speakers. */
+  speakerBox: number
+  speakerTurn: boolean
+  remote: boolean
+  /** `auto`, `keyboard` or `controller`. */
+  keyIcons: string
 }
 
 export interface Theme {

@@ -213,6 +213,21 @@ pub(crate) fn shed_dxil() {
     if count > 0 {
         tracing::info!(count, freed_mb = format_args!("{:.1}", freed as f64 / (1024.0 * 1024.0)), "shader translations: shed DXIL blobs after warmup (reloaded from shader cache on demand)");
     }
+    // Sherex AMD (teste 134): what stays, and why (see SHED_MISS); the kept totals were a debug line only.
+    let miss: Vec<u64> = SHED_MISS.iter().map(|m| m.swap(0, std::sync::atomic::Ordering::Relaxed)).collect();
+    let k = kept();
+    tracing::info!(
+        shed = count,
+        replaced = miss[1],
+        already_shed = miss[2],
+        not_on_disk = miss[3],
+        differs_on_disk = miss[4],
+        containers = k[0],
+        containers_mb = format_args!("{:.0}", k[1] as f64 / (1024.0 * 1024.0)),
+        translations = k[2],
+        translations_mb = format_args!("{:.0}", k[3] as f64 / (1024.0 * 1024.0)),
+        "shader translations: what the shed left in memory and why (Sherex AMD)"
+    );
 }
 /// The shared container for `bytes`.
 fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
@@ -652,19 +667,31 @@ impl Shader {
 }
 
 /// Only a read of the persisted variant can justify dropping the held bytes.
+/// Sherex AMD (teste 134): why a translation's code stayed in memory at [`shed_dxil`], for its log line (index 0
+/// unused): a replacement's code, already let go, not in the shader cache on disk, in it with other bytes.
+/// In teste 133 the shed freed 0.2 MB (44 translations) where Clancy 1.11 lets 0.6 to 0.9 GB go: this says why.
+static SHED_MISS: [std::sync::atomic::AtomicU64; 5] = [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+fn shed_miss(reason: usize) -> Option<u64> {
+    SHED_MISS[reason].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    None
+}
+
 fn shed_slot(
     slot: &OnceLock<Option<Translated>>,
     container: &[u8],
     quad: bool,
     probe: &dyn Fn(&[u8], bool) -> Option<Vec<u8>>,
 ) -> Option<u64> {
-    let t = slot.get()?.as_ref()?;
+    // An empty slot (no quad variant, no unreplaced translation) holds nothing: not counted.
+    let Some(t) = slot.get().and_then(Option::as_ref) else { return None };
     if t.replaced {
-        return None;
+        return shed_miss(1);
     }
-    let held = t.dxil.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
-    if probe(container, quad).as_deref() != Some(&held[..]) {
-        return None;
+    let Some(held) = t.dxil.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return shed_miss(2) };
+    match probe(container, quad) {
+        None => return shed_miss(3),
+        Some(disk) if disk[..] != held[..] => return shed_miss(4),
+        Some(_) => {}
     }
     let taken = t.dxil.lock().unwrap_or_else(|e| e.into_inner()).take()?;
     let len = taken.len() as u64;

@@ -54,6 +54,9 @@ pub struct When {
     pub max_ram_gb: Option<f64>,
     pub min_cores: Option<usize>,
     pub max_cores: Option<usize>,
+    /// The newest launcher the rule is for: the bridge to 2.5.28 was only for launchers up to 2.4.28, and this one,
+    /// not reading the field, offered it to everybody.
+    pub max_launcher_version: Option<String>,
 }
 
 /// The PC, as the rules see it.
@@ -79,6 +82,11 @@ impl Pc {
             cores: std::thread::available_parallelism().map_or(1, usize::from),
         }
     }
+}
+
+/// This PC's card maker: "amd", "nvidia", "intel" or nothing when it is not known.
+pub fn card_maker() -> &'static str {
+    vendor_of(crate::hardware::detect().gpu.as_deref().unwrap_or(""), &crate::hardware::gpu_driver_identity())
 }
 
 /// The card's maker from its name (the card games run on), else from the first adapter's
@@ -134,6 +142,7 @@ impl When {
             && within(pc.ram_gb, self.min_ram_gb, self.max_ram_gb)
             && self.min_cores.is_none_or(|m| pc.cores >= m)
             && self.max_cores.is_none_or(|m| pc.cores <= m)
+            && self.max_launcher_version.as_deref().is_none_or(|v| !crate::updater::is_newer(v, crate::updater::CURRENT_VERSION))
     }
 }
 

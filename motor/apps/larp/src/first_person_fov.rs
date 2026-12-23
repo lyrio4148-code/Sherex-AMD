@@ -193,12 +193,22 @@ fn supported(hash: &str) -> bool {
     hash.eq_ignore_ascii_case(BUILD)
 }
 
+// SHVI validates PUBLISH_CALL and identifies the caller by its return address.
+// Even with first person off, installing the lens override redirects that call.
+fn reserve_for_coop(hosted: Option<&std::ffi::OsStr>) -> bool {
+    hosted == Some("1".as_ref())
+}
+
 /// Called only after the selector hook succeeds, before title startup.
 ///
 /// # Safety
 /// `base` is the mapped title image identified by `hash`, still idle.
 pub(super) unsafe fn install(hash: &str, base: usize) {
     if base == 0 || !supported(hash) {
+        return;
+    }
+    if reserve_for_coop(std::env::var_os("VICTORY_SCRIPTHOOK").as_deref()) {
+        tracing::info!("COOP camera: scene publisher reserved for SHVI; first-person FOV override inactive");
         return;
     }
     // lea rcx,[rsp+1d0h] immediately before the sole call to the publisher.
@@ -233,6 +243,13 @@ pub(super) unsafe fn install(hash: &str, base: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_coop_reserves_scene_publication() {
+        assert!(reserve_for_coop(Some("1".as_ref())));
+        assert!(!reserve_for_coop(None));
+        assert!(!reserve_for_coop(Some("0".as_ref())));
+    }
 
     const GAME: Selection = Selection {
         gameplay: 1,

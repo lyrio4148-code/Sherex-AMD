@@ -12,6 +12,7 @@
 
 pub mod canvas;
 pub mod geometry;
+pub mod look;
 pub mod notice;
 pub mod perf;
 pub mod settings;
@@ -19,8 +20,19 @@ pub mod text;
 pub mod theme;
 pub mod widgets;
 
+/// Sherex AMD (2.7.28): the panels carry Sherex AMD's name and mark. VODKA (GPL-3.0), the base, keeps its credit
+/// with its version in the F10 footer ("feito da VODKA 0.8.1"); F9's header is too narrow for both.
+pub const BRAND: &str = "SHEREXXX";
+/// Sherex AMD's version (the base's is `CARGO_PKG_VERSION` of `vodka.exe`).
+pub const BRAND_VERSION: &str = "3.0.28";
+/// What F9 shows beside the brand: Sherex AMD's version (`base`, VODKA's, goes to the F10 footer).
+pub fn brand_version(_base: &str) -> String {
+    BRAND_VERSION.to_owned()
+}
+
 pub use canvas::{Canvas, Picture};
 pub use geometry::{Point, Rect, Size};
+pub use look::{Look, Paint};
 pub use notice::Notice;
 pub use perf::PerfView;
 pub use settings::SettingsView;

@@ -34,6 +34,7 @@ mod heaps;
 mod refill;
 mod sparse;
 pub mod cardmem;
+mod driver_priority;
 mod hostmem;
 mod poolheap;
 mod ownedslab;
@@ -89,6 +90,8 @@ pub mod frame;
 pub mod hdr;
 mod finals;
 pub mod cardzones;
+/// The graphics pipe drained between listed mesh programs' dispatches.
+mod meshdrain;
 mod fillclose;
 mod formatviews;
 mod halves;

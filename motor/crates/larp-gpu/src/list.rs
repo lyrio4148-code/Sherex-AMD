@@ -1926,6 +1926,7 @@ pub(crate) fn copy_into_block(
     let (Some(list), Some(copy)) = (recording_host(this), crate::resource::host_copy(resource)) else {
         return false;
     };
+    copy.note_drawn();
     let texture = &copy.texture;
     // The title's `gctx_copy_from_texture_memory_q` uses `CopyMemoryToMemoryX`
     // on the console and may not transition the texture into a copy-source
@@ -1991,6 +1992,83 @@ extern "system" fn copy_texture_region_x(
     copy_texture_region(this, dst, x, y, z, src, source_box);
 }
 
+/// Sherex AMD (teste 134, from Clancy 1.11 9346b15): the width and height of subresource `sub` of a texture
+/// described by `desc` with `shape = [mips, slices, planes]`, as a resolve's rectangle takes them; Err: why the
+/// resolve cannot be recorded.
+fn resolve_extent(
+    desc: &windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_DESC,
+    shape: [u32; 3],
+    sub: u32,
+) -> Result<[i32; 2], &'static str> {
+    if shape[0] == 0 || !crate::barriers::subresource_in_range(shape, crate::barriers::WHOLE, sub) {
+        return Err("subresource index out of range");
+    }
+    // Each array slice and depth/stencil plane repeats the same mip chain.
+    let mip = sub % shape[0];
+    const OVERFLOW: &str = "resolve extent overflow";
+    let width = desc.Width.checked_shr(mip).ok_or(OVERFLOW)?;
+    let height = u64::from(desc.Height).checked_shr(mip).ok_or(OVERFLOW)?;
+    Ok([
+        i32::try_from(width.max(1)).map_err(|_| OVERFLOW)?,
+        i32::try_from(height.max(1)).map_err(|_| OVERFLOW)?,
+    ])
+}
+
+/// How a resolve is recorded: the whole subresource, or the region both selected subresources cover.
+#[derive(Debug, PartialEq)]
+enum ResolveDispatch {
+    Full,
+    Region(windows::Win32::Foundation::RECT),
+}
+
+/// Sherex AMD (from Clancy 1.11): how the title's resolve of subresource `src_sub` of `src` into `dst_sub` of `dst`
+/// is recorded; Err: why it cannot be (D3D12 refuses it, and a driver may fault on it or remove the device). Up to
+/// teste 133 a resolve went whole whenever the bases matched and as a region otherwise, without looking at the
+/// dimension, the sample counts, the array sizes, the selected mips or the subresource numbers.
+fn resolve_dispatch(
+    dst: &windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_DESC,
+    dst_shape: [u32; 3],
+    dst_sub: u32,
+    src: &windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_DESC,
+    src_shape: [u32; 3],
+    src_sub: u32,
+) -> Result<ResolveDispatch, &'static str> {
+    use windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    if src.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || dst.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D {
+        return Err("non-Texture2D resource");
+    }
+    if src.SampleDesc.Count <= 1 || dst.SampleDesc.Count != 1 {
+        return Err("invalid MSAA sample counts");
+    }
+    let dst_extent = resolve_extent(dst, dst_shape, dst_sub)?;
+    let src_extent = resolve_extent(src, src_shape, src_sub)?;
+    // ResolveSubresource needs matching base dimensions as well as matching mip extents.
+    if dst.Width == src.Width && dst.Height == src.Height && dst.DepthOrArraySize == src.DepthOrArraySize && dst_extent == src_extent {
+        return Ok(ResolveDispatch::Full);
+    }
+    Ok(ResolveDispatch::Region(windows::Win32::Foundation::RECT {
+        left: 0,
+        top: 0,
+        right: dst_extent[0].min(src_extent[0]),
+        bottom: dst_extent[1].min(src_extent[1]),
+    }))
+}
+
+/// `LARP_RESOLVE_CHECK` (on unless `0` / `off` / `false` / `no`): the title's MSAA resolves are checked before they
+/// are recorded ([`resolve_dispatch`]) and one D3D12 refuses is skipped. Off: recorded as before. Read once.
+fn resolve_check() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = resolve_check_for(std::env::var("LARP_RESOLVE_CHECK").ok().as_deref());
+        tracing::info!(on, "resolves: an MSAA resolve is checked before it is recorded (LARP_RESOLVE_CHECK; Clancy 1.11)");
+        on
+    })
+}
+
+fn resolve_check_for(value: Option<&str>) -> bool {
+    !matches!(value.map(|v| v.trim().to_ascii_lowercase()).as_deref(), Some("0" | "off" | "false" | "no"))
+}
+
 extern "system" fn resolve(
     this: This,
     dst: This,
@@ -2001,9 +2079,9 @@ extern "system" fn resolve(
 ) {
     let _zone = larp_tracy::zone_fine!("list: resolve");
     if let Some(list) = recording_host(this)
-        && let (Some(to), Some(from)) = (
-            crate::resource::host_resource(dst),
-            crate::resource::host_resource(src),
+        && let (Some(to_copy), Some(from_copy)) = (
+            crate::resource::host_copy(dst),
+            crate::resource::host_copy(src),
         )
     {
         use windows::Win32::Foundation::RECT;
@@ -2017,6 +2095,32 @@ extern "system" fn resolve(
         if unlike(dst, src) {
             return;
         }
+        let (to, from) = (&to_copy.texture, &from_copy.texture);
+        // SAFETY: both host copies own their live textures.
+        let (a, b) = unsafe { (to.GetDesc(), from.GetDesc()) };
+        let dispatch = if resolve_check() {
+            match resolve_dispatch(&a, to_copy.shape(), dst_sub, &b, from_copy.shape(), src_sub) {
+                Ok(dispatch) => dispatch,
+                Err(reason) => {
+                    // Refused before anything of it is recorded.
+                    static ONCE: std::sync::Once = std::sync::Once::new();
+                    ONCE.call_once(|| {
+                        tracing::warn!(?dst, dst_sub, ?src, src_sub, "resolves: a resolve skipped: {reason} (LARP_RESOLVE_CHECK; said once)");
+                    });
+                    return;
+                }
+            }
+        } else if (a.Width, a.Height) == (b.Width, b.Height) {
+            ResolveDispatch::Full
+        } else {
+            // The console clips a larger source to the destination.
+            ResolveDispatch::Region(RECT {
+                left: 0,
+                top: 0,
+                right: a.Width.min(u64::from(b.Width)) as i32,
+                bottom: a.Height.min(b.Height) as i32,
+            })
+        };
         uses(list, dst, RESOLVE_DEST);
         uses(list, src, RESOLVE_SOURCE);
         crate::texture::host_written(dst);
@@ -2024,32 +2128,17 @@ extern "system" fn resolve(
         list.note_op(|| format!("resolve {src:?} to {dst:?} format {format}"));
         list.note_gpu_work();
         list.bump_indirect_epoch();
-        // SAFETY: an open list and live textures; the region is inside both.
+        let format = if crate::resource::stands_in(dst) { a.Format } else { DXGI_FORMAT(format as i32) };
+        // SAFETY: an open list and live textures; with the check on, resolve_dispatch checked both
+        // subresources and bounded any region by both selected mips.
         unsafe {
-            let (a, b) = (to.GetDesc(), from.GetDesc());
-            let format = if crate::resource::stands_in(dst) { a.Format } else { DXGI_FORMAT(format as i32) };
-            if (a.Width, a.Height) == (b.Width, b.Height) {
-                list.list
-                    .ResolveSubresource(to, dst_sub, from, src_sub, format);
-            } else if let Ok(list1) = list.list.cast::<ID3D12GraphicsCommandList1>() {
-                // The console clips a larger source to the destination.
-                let rect = RECT {
-                    left: 0,
-                    top: 0,
-                    right: a.Width.min(b.Width) as i32,
-                    bottom: a.Height.min(b.Height) as i32,
-                };
-                list1.ResolveSubresourceRegion(
-                    to,
-                    dst_sub,
-                    0,
-                    0,
-                    from,
-                    src_sub,
-                    Some(&rect),
-                    format,
-                    D3D12_RESOLVE_MODE_AVERAGE,
-                );
+            match dispatch {
+                ResolveDispatch::Full => list.list.ResolveSubresource(to, dst_sub, from, src_sub, format),
+                ResolveDispatch::Region(rect) => {
+                    if let Ok(list1) = list.list.cast::<ID3D12GraphicsCommandList1>() {
+                        list1.ResolveSubresourceRegion(to, dst_sub, 0, 0, from, src_sub, Some(&rect), format, D3D12_RESOLVE_MODE_AVERAGE);
+                    }
+                }
             }
         }
     }
@@ -3815,5 +3904,112 @@ mod lease_tests {
         drop(borrowed);
         assert!(leases.iter().all(|lease| lease.upgrade().is_none()));
         assert!(back.recorded.get_mut().unwrap().taken, "no reset was needed");
+    }
+}
+
+#[cfg(test)]
+mod resolve_check_tests {
+    //! Sherex AMD (teste 134): Clancy 1.11's resolve tests (9346b15), on our port.
+    use super::{ResolveDispatch, resolve_check_for, resolve_dispatch};
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Direct3D12::{D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_TEXTURE2D};
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
+
+    fn resolve_texture(width: u64, height: u32, mips: u16, slices: u16, samples: u32) -> D3D12_RESOURCE_DESC {
+        D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            Width: width,
+            Height: height,
+            MipLevels: mips,
+            DepthOrArraySize: slices,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: samples, Quality: 0 },
+            ..Default::default()
+        }
+    }
+
+    fn region(right: i32, bottom: i32) -> Result<ResolveDispatch, &'static str> {
+        Ok(ResolveDispatch::Region(RECT { left: 0, top: 0, right, bottom }))
+    }
+
+    #[test]
+    fn resolve_clips_equal_bases_to_the_selected_mip() {
+        let dst = resolve_texture(257, 3, 4, 3, 1);
+        let src = resolve_texture(257, 3, 1, 3, 4);
+        // Four mips per slice, three slices per plane: plane 1, slice 2, mip 2.
+        assert_eq!(resolve_dispatch(&dst, [4, 3, 2], 22, &src, [1, 3, 2], 5), region(64, 1));
+        assert_eq!(
+            resolve_dispatch(&dst, [4, 3, 2], 24, &src, [1, 3, 2], 5),
+            Err("subresource index out of range")
+        );
+        assert_eq!(
+            resolve_dispatch(&dst, [4, 3, 2], 22, &src, [1, 3, 2], 6),
+            Err("subresource index out of range")
+        );
+    }
+
+    #[test]
+    fn resolve_uses_a_region_for_matching_mips_of_different_bases() {
+        let dst = resolve_texture(512, 256, 3, 2, 1);
+        let src = resolve_texture(256, 128, 1, 2, 4);
+        // Slice 1, mip 1 of the destination matches slice 1 of the MSAA source.
+        assert_eq!(resolve_dispatch(&dst, [3, 2, 1], 4, &src, [1, 2, 1], 1), region(256, 128));
+    }
+
+    #[test]
+    fn resolve_is_whole_for_matching_bases_and_selected_slices() {
+        let dst = resolve_texture(512, 256, 3, 3, 1);
+        let src = resolve_texture(512, 256, 1, 3, 4);
+        assert_eq!(resolve_dispatch(&dst, [3, 3, 1], 6, &src, [1, 3, 1], 1), Ok(ResolveDispatch::Full));
+    }
+
+    #[test]
+    fn resolve_uses_a_region_for_different_array_sizes() {
+        let dst = resolve_texture(128, 64, 1, 1, 1);
+        let src = resolve_texture(128, 64, 1, 2, 4);
+        assert_eq!(resolve_dispatch(&dst, [1, 1, 1], 0, &src, [1, 2, 1], 1), region(128, 64));
+    }
+
+    #[test]
+    fn resolve_clips_each_axis_to_the_smaller_extent() {
+        let dst = resolve_texture(256, 64, 1, 1, 1);
+        let src = resolve_texture(128, 128, 1, 1, 4);
+        assert_eq!(resolve_dispatch(&dst, [1; 3], 0, &src, [1; 3], 0), region(128, 64));
+    }
+
+    #[test]
+    fn resolve_needs_an_msaa_source_and_a_single_sampled_2d_destination() {
+        use windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_DIMENSION_TEXTURE3D;
+
+        let dst = resolve_texture(128, 64, 1, 1, 1);
+        let src = resolve_texture(128, 64, 1, 1, 4);
+        let volume_dst = D3D12_RESOURCE_DESC { Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE3D, ..dst };
+        let volume_src = D3D12_RESOURCE_DESC { Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE3D, ..src };
+        let dispatch = |to, from| resolve_dispatch(to, [1; 3], 0, from, [1; 3], 0);
+        assert_eq!(dispatch(&dst, &src), Ok(ResolveDispatch::Full));
+        assert_eq!(dispatch(&volume_dst, &src), Err("non-Texture2D resource"));
+        assert_eq!(dispatch(&dst, &volume_src), Err("non-Texture2D resource"));
+        assert_eq!(dispatch(&dst, &dst), Err("invalid MSAA sample counts"));
+        assert_eq!(dispatch(&src, &src), Err("invalid MSAA sample counts"));
+    }
+
+    #[test]
+    fn resolve_refuses_extents_outside_a_rectangle_before_clipping() {
+        let dst = resolve_texture(128, 64, 1, 1, 1);
+        let src = resolve_texture(128, 64, 1, 1, 4);
+        let wide = resolve_texture(i32::MAX as u64 + 1, 64, 1, 1, 1);
+        let tall = resolve_texture(128, i32::MAX as u32 + 1, 1, 1, 4);
+        let dispatch = |to, from| resolve_dispatch(to, [1; 3], 0, from, [1; 3], 0);
+        assert_eq!(dispatch(&dst, &src), Ok(ResolveDispatch::Full));
+        assert_eq!(dispatch(&wide, &src), Err("resolve extent overflow"));
+        assert_eq!(dispatch(&dst, &tall), Err("resolve extent overflow"));
+    }
+
+    #[test]
+    fn the_resolve_check_is_on_unless_an_off_word() {
+        assert!(resolve_check_for(None));
+        assert!(resolve_check_for(Some("1")));
+        assert!(resolve_check_for(Some("maybe")));
+        assert!(!resolve_check_for(Some("0")));
+        assert!(!resolve_check_for(Some(" Off ")));
     }
 }

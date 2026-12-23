@@ -79,6 +79,9 @@ extern std::atomic<bool> g_LarpTlsfNarrowSearch;
 // `larp_d3d12ma_create`'s flags.
 static const UINT32 LARP_D3D12MA_INFO_CACHE = 1;
 static const UINT32 LARP_D3D12MA_NARROW_SEARCH = 2;
+// Sherex: the pools of the textures the title streams (every one but the targets') make their heaps
+// at LOW residency priority (`larp_gpu::perf_flags::textures_yield`).
+static const UINT32 LARP_D3D12MA_YIELD = 4;
 
 // A description as a key: every field, no padding.
 struct InfoKey {
@@ -269,6 +272,7 @@ static HRESULT create(ID3D12Device* device, IDXGIAdapter* adapter, UINT64 block,
         pool.HeapProperties.Type = D3D12_HEAP_TYPE_DEFAULT;
         pool.HeapFlags = holds(i == 1) | D3D12MA_RECOMMENDED_HEAP_FLAGS;
         pool.BlockSize = made->sizes[i];
+        if ((flags & LARP_D3D12MA_YIELD) != 0 && i != 1) pool.ResidencyPriority = D3D12_RESIDENCY_PRIORITY_LOW;
         hr = made->allocator->CreatePool(&pool, &made->pools[i]);
     }
     if (FAILED(hr)) {

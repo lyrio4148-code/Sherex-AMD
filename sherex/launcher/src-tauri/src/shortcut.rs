@@ -10,6 +10,11 @@ use anyhow::{Context, Result, bail};
 const STATE: &str = "desktop-shortcut.txt";
 
 fn name() -> &'static str {
+    if crate::updater::rdna_edition() { "SHEREXXX RDNA.lnk" } else { "SHEREXXX.lnk" }
+}
+
+/// The name the shortcut had until 2.7.28.
+fn old_name() -> &'static str {
     if crate::updater::rdna_edition() { "Sherex RDNA.lnk" } else { "Sherex AMD.lnk" }
 }
 
@@ -59,6 +64,13 @@ pub fn at_start(base: &Path) {
     let made_for = state.strip_prefix("on ").map(PathBuf::from);
     let Some(desktop) = desktop() else { return };
     let link = desktop.join(name());
+    // The one this launcher made under the old name takes the new name and the new icon.
+    if made_for.is_some() && !link.is_file() && desktop.join(old_name()).is_file() {
+        if std::fs::rename(desktop.join(old_name()), &link).is_ok() && make(&link, &exe).is_ok() {
+            let _ = std::fs::write(base.join(STATE), format!("on {}", exe.display()));
+        }
+        return;
+    }
     if made_for.as_deref() == Some(exe.as_path()) && link.is_file() {
         return;
     }

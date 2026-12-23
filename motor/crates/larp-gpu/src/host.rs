@@ -2136,11 +2136,11 @@ pub fn on_report(report: fn()) {
 
 /// What the runtime prints with each report in every build, release too
 /// (`larp-hle` gameinput's line).
-static ON_EVERY_REPORT: OnceLock<fn()> = OnceLock::new();
+static ON_EVERY_REPORT: Mutex<Vec<fn()>> = Mutex::new(Vec::new());
 
-/// Sets what the runtime prints with each report, in every build.
+/// Adds to what the runtime does with each report, in every build.
 pub fn on_every_report(report: fn()) {
-    let _ = ON_EVERY_REPORT.set(report);
+    ON_EVERY_REPORT.lock().unwrap_or_else(|e| e.into_inner()).push(report);
 }
 
 /// What each of the layer's threads that does a frame's work beside the
@@ -2707,6 +2707,10 @@ type SelectedDevice = (ID3D12Device, IDXGIAdapter1, DXGI_ADAPTER_DESC1);
 /// Wine versions only provide EnumAdapters1, in display order. Prefer
 /// dedicated memory there, and keep a usable UMA device as a fallback.
 fn select_device(usage: HostUse) -> Result<SelectedDevice, DeviceFailure> {
+    if usage == HostUse::Gameplay {
+        // Sherex: before DXGI and D3D12 start, so its plugin finds Intel's library as it loads.
+        crate::streamline::load_optiscaler();
+    }
     // SAFETY: each interface and descriptor is returned by this factory.
     let factory = unsafe { CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0))? };
     let preferred = factory.cast::<IDXGIFactory6>().ok();
@@ -2791,6 +2795,15 @@ fn checked_device(
             crate::aftermath::enable();
             crate::nvprofile::apply();
         });
+    } else if usage == HostUse::Gameplay {
+        // Sherex: without OptiScaler the launcher asks for the MFG Unlocker alone, which takes the
+        // swap chain over on an AMD or Intel card: there before any swap chain is made.
+        crate::streamline::load_mfg_unlocker();
+    }
+    // Sherex (test 141): before the driver makes its first block (its scratch and shader code come later).
+    #[cfg(windows)]
+    if crate::vendor::Vendor::from(vendor).driver_blocks_unprioritized() {
+        crate::driver_priority::install();
     }
     // SAFETY: a hardware adapter and feature buffers of the indicated sizes.
     unsafe {
@@ -11579,6 +11592,7 @@ impl Host {
             if !seen.insert(std::sync::Arc::as_ptr(&u.host) as usize) {
                 continue;
             }
+            u.host.note_drawn();
             crate::barriers::append_bracket(&u.host, crate::barriers::ACCESS_COPY_DEST, &mut to_copy, &mut back);
         }
         let coalesce = coalesce.filter(|_| {
@@ -15355,6 +15369,7 @@ impl HostList {
 
     #[cfg_attr(feature = "diagnostics", track_caller)]
     pub(crate) fn uses(&self, resource: crate::object::This, copy: &std::sync::Arc<crate::resource::HostTexture>, wanted: u32) -> bool {
+        copy.note_drawn();
         let write = wanted & WRITE_STATES != 0;
         let legal = legal_for(copy.flags(), wanted);
         let copy_ptr = std::sync::Arc::as_ptr(copy) as usize;
@@ -18686,9 +18701,8 @@ impl Meter {
                 making = crate::pipeline::making(),
             );
             crate::cardzones::report();
-            if let Some(report) = ON_EVERY_REPORT.get() {
-                report();
-            }
+            let every = ON_EVERY_REPORT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            every.iter().for_each(|report| report());
             #[cfg(feature = "diagnostics")]
             {
                 crate::copystat::log(std::mem::take(&mut self.copy_stats_frames) as f64);
@@ -18714,7 +18728,7 @@ impl Meter {
             self.caption = Some(buffer);
         }
         let Some(caption) = &self.caption else { return };
-        let text = format!(" | VODKA {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
+        let text = format!(" | Sherex AMD {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
         let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
         text.push(0);
         // Setting the text waits for the window's thread (a title thread,
@@ -21350,7 +21364,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
-            w!("VODKA"),
+            w!("Sherex AMD"),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             CW_USEDEFAULT,
             CW_USEDEFAULT,

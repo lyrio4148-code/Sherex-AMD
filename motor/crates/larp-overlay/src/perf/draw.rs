@@ -1,24 +1,25 @@
 use super::layout::{Block, COLUMN_GAP, LABEL, Layout, PAD, POOL_GAP, POOL_LABEL_X, ROW, TITLE, VALUE, gb, pool_rows};
 use super::{FrameGeneration, Lows, Vram, graph};
 use crate::text::{Face, TextStyle, baseline, fit, measure};
-use crate::{Canvas, Picture, Point, Rect, Rgb, Theme, widgets};
+use crate::{Canvas, Paint, Picture, Point, Rect, Rgb, Theme, widgets};
 
 impl Layout<'_> {
-    pub fn draw(self, t: &Theme, scale: f32, opacity: u32) -> Picture {
+    pub fn draw(self, paint: &Paint, scale: f32, opacity: u32) -> Picture {
+        let t = &paint.theme;
         let mut canvas = Canvas::panel(self.size, scale, t.bg, opacity);
+        widgets::lights(&mut canvas, paint, self.size, 1.0);
         for (r, block) in self.blocks {
             let y = r.center().y;
             match block {
                 Block::Header(version) => {
-                    widgets::logo(&mut canvas, t, Point::new(r.x, r.y), ROW);
-                    let brand = TextStyle::new(Face::ItalicBlack, 15.0);
-                    let end = left(&mut canvas, r.x + ROW + 7.0, y, "VODKA", brand, t.fg);
-                    let version = fit(version, VALUE, r.right() - end - 10.0);
+                    widgets::logo_in(&mut canvas, t, &paint.wave, Point::new(r.x, r.y), ROW);
+                    let end = brand(&mut canvas, paint, r.x + ROW + 7.0, y);
+                    let version = fit(&crate::brand_version(version), VALUE, r.right() - end - 10.0);
                     right(&mut canvas, r.right(), y, &version, VALUE, t.muted);
                 }
                 Block::Rate { displayed, real } => rate(&mut canvas, t, r, displayed, real),
                 Block::Resolution(render, fg) => resolution(&mut canvas, t, r, render, fg),
-                Block::Graph(view) => graph::draw(&mut canvas, t, r, view),
+                Block::Graph(view) => graph::draw(&mut canvas, paint, r, view),
                 Block::Lows(lows) => trio(&mut canvas, t, r, lows),
                 Block::Limiter { heading, tip, urgent } => {
                     canvas.surface(r, 0.0, t.surface);
@@ -35,7 +36,7 @@ impl Layout<'_> {
                 Block::Meter { label, value, fraction, warn } => {
                     let bar = Rect::new(r.x + 106.0, y - 2.5, r.width - 106.0 - 72.0, 5.0);
                     if let Some(f) = fraction.filter(|f| f.is_finite()) {
-                        widgets::meter(&mut canvas, t, bar, f.clamp(0.0, 1.0), false);
+                        widgets::meter_in(&mut canvas, t, &paint.wave, bar, f.clamp(0.0, 1.0), paint.dressed);
                     }
                     left(&mut canvas, r.x, y, label, LABEL, t.muted);
                     let colour = if warn { t.warn } else { t.fg };
@@ -47,12 +48,28 @@ impl Layout<'_> {
                     let colour = if warn { t.warn } else { t.fg };
                     right(&mut canvas, r.right(), y, &fit(&value, VALUE, width), VALUE, colour);
                 }
-                Block::Memory(vram) => memory(&mut canvas, t, r, vram),
+                Block::Memory(vram) => memory(&mut canvas, paint, r, vram),
                 Block::Divider => canvas.fill(r, t.line),
             }
         }
-        canvas.outline(Rect::new(0.0, 0.0, self.size.width, self.size.height), 10.0, 1.0, t.line);
-        canvas.finish(10.0)
+        widgets::border(&mut canvas, paint, self.size);
+        canvas.finish(paint.radius)
+    }
+}
+
+/// The name as the launcher's logo has it: its last two letters in the accent. Where it ends.
+fn brand(c: &mut Canvas, paint: &Paint, x: f32, y: f32) -> f32 {
+    let style = TextStyle::new(Face::ItalicBlack, 15.0);
+    let t = &paint.theme;
+    match crate::BRAND.strip_suffix("XX").filter(|_| paint.dressed) {
+        Some(name) => {
+            // Measured whole: the letters stay where they were.
+            let x = left(c, x, y, name, style, t.fg);
+            let mut end = x;
+            c.shaded(&paint.wave, |c| end = left(c, x, y, "XX", style, t.accent));
+            end
+        }
+        None => left(c, x, y, crate::BRAND, style, t.fg),
     }
 }
 
@@ -139,7 +156,8 @@ fn trio(c: &mut Canvas, t: &Theme, r: Rect, lows: Lows) {
     }
 }
 
-fn memory(c: &mut Canvas, t: &Theme, r: Rect, vram: &Vram) {
+fn memory(c: &mut Canvas, paint: &Paint, r: Rect, vram: &Vram) {
+    let t = &paint.theme;
     let y = r.y + ROW / 2.0;
     left(c, r.x, y, "VRAM", LABEL, t.muted);
     let target = vram.target.filter(|&n| n > 0).unwrap_or(vram.budget);
@@ -149,7 +167,7 @@ fn memory(c: &mut Canvas, t: &Theme, r: Rect, vram: &Vram) {
     right(c, end, y, &format!("{:.1}", gb(vram.used)), VALUE, colour);
 
     let bar = Rect::new(r.x, r.y + ROW + 6.0, r.width, 8.0);
-    widgets::vram_bar(c, t, bar, vram);
+    widgets::vram_bar_in(c, t, &paint.wave, bar, vram);
     let mut index = 0;
     let mut y = bar.bottom() + 8.0 + ROW / 2.0;
     for row in pool_rows(&vram.pools, r.width) {
